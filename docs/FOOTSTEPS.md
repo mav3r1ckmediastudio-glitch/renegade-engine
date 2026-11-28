@@ -10,7 +10,7 @@ The player advances the step rhythm with horizontal distance travelled relative 
 
 The engine installs its defaults under `Content/Audio/Footsteps`. To replace a clip in one project, place a WAV at the matching path inside the project. For example, `Content/Audio/Footsteps/08 Wood Planks/wood-planks-walk-2.wav` overrides one walking variation. Trim leading silence to the contact when preparing a replacement. Test Game snapshots and Windows exports carry project replacements with them.
 
-The shared library contains 222 recordings. Crouch steps, loops, scuffs, stops, footwear, stairs and ladder recordings are available for authored use. The player currently selects walk, run, jump-off and landing actions automatically. The eight shallow-water walk and run variations include a layer from the owner-created splash recordings in `Runtime/Content/Audio/Impacts/Original`.
+The shared library contains 222 recordings. Crouch steps, loops, scuffs, stops, footwear, stairs and ladder recordings are available for authored use. The player currently selects walk, run, jump-off and landing actions automatically. The shallow-water walk and run slots use three owner-supplied recordings. Slot four repeats the first recording for each gait.
 
 ## Verification
 
