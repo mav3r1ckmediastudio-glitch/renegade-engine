@@ -7,6 +7,22 @@
 #include <cmath>
 namespace renegade::bridge {
 namespace { bool Finite(const XMFLOAT3& p){return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z);} }
+namespace {
+void ApplyMeteorLightPulse(wi::scene::Scene& scene, wi::ecs::Entity light, float peak) {
+    auto& keys = scene.animation_datas.Create(light);
+    keys.keyframe_times = {0.f,.08f,.32f,.85f};
+    keys.keyframe_data = {peak,peak*.71f,peak*.20f,0.f};
+    auto& pulse = scene.animations.Create(light);
+    pulse.samplers.emplace_back().data = light;
+    auto& channel = pulse.channels.emplace_back();
+    channel.target = light;
+    channel.samplerIndex = 0;
+    channel.path = wi::scene::AnimationComponent::AnimationChannel::Path::LIGHT_INTENSITY;
+    pulse.end = .85f;
+    pulse.SetPlayOnce();
+    pulse.Play();
+}
+}
 ParticleEffectRuntimeService::ParticleEffectRuntimeService(wi::scene::Scene& s,std::string r,StableId p):scene_(s),root_(std::move(r)),project_(std::move(p)){}
 ParticleEffectRuntimeService::~ParticleEffectRuntimeService(){Clear();}
 const std::vector<ParticleEffect>& ParticleEffectRuntimeService::Presets(std::string& error){
@@ -63,22 +79,31 @@ wi::ecs::Entity ParticleEffectRuntimeService::Spawn(const std::string& key,const
          AttachMeteorBody(scene_, e);
          const auto glow = scene_.Entity_CreateLight("Meteor glow", {}, {1.f,.35f,.045f}, 65.f, 18.f);
          scene_.Component_Attach(glow,e,true);
+         auto* airborne = scene_.lights.GetComponent(glow);
+         airborne->SetVolumetricsEnabled(true);
+         airborne->SetVolumetricCloudsEnabled(true);
+         airborne->volumetric_boost = .12f;
      } else {
          const auto flash = scene_.Entity_CreateLight("Meteor impact flash", {0,2,0},
              {1.f,.48f,.14f}, 480.f, 32.f);
          scene_.Component_Attach(flash,e,true);
-         auto& keys = scene_.animation_datas.Create(flash);
-         keys.keyframe_times = {0.f,.08f,.32f,.85f};
-         keys.keyframe_data = {480.f,340.f,95.f,0.f};
-         auto& pulse = scene_.animations.Create(flash);
-         pulse.samplers.emplace_back().data = flash;
-         auto& channel = pulse.channels.emplace_back();
-         channel.target = flash;
-         channel.samplerIndex = 0;
-         channel.path = wi::scene::AnimationComponent::AnimationChannel::Path::LIGHT_INTENSITY;
-         pulse.end = .85f;
-         pulse.SetPlayOnce();
-         pulse.Play();
+         ApplyMeteorLightPulse(scene_,flash,480.f);
+         auto* blast = scene_.lights.GetComponent(flash);
+         blast->SetVolumetricsEnabled(true);
+         blast->volumetric_boost = 1.4f;
+
+         // A local bounce at cloud base lets high cloud decks catch the same pulse.
+         const auto& weather = scene_.weather;
+         if (weather.IsVolumetricClouds()) {
+             const float base = weather.volumetricCloudParameters.cloudStartHeight;
+             const float height = std::max(0.f,base-position.y);
+             const float radius = std::clamp(height*.42f,70.f,850.f);
+             const auto bounce = scene_.Entity_CreateLight("Meteor cloud reflection",
+                 {0,height+radius*.14f,0},{1.f,.42f,.13f},60.f,radius);
+             scene_.Component_Attach(bounce,e,true);
+             scene_.lights.GetComponent(bounce)->SetVolumetricCloudsEnabled(true);
+             ApplyMeteorLightPulse(scene_,bounce,60.f);
+         }
      }
      const auto folder = std::filesystem::u8path(wi::helper::GetExecutablePath()).parent_path() /
          "Content/Particles/Meteor";
