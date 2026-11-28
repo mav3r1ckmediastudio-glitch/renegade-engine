@@ -50,7 +50,13 @@ return {
         self.age = self.age + dt
         if self.trail then
             local remaining = math.max(0, 1-self.age/self.properties.seconds)
-            assert(renegade.particles.set_transform(self.trail, position(self, remaining)))
+            local pose = position(self, remaining)
+            if self.properties.flight == "builtin:meteor-trail" then
+                local angle = self.age * .95
+                pose.qx, pose.qy = .8 * math.sin(angle), .6 * math.sin(angle)
+                pose.qz, pose.qw = 0, math.cos(angle)
+            end
+            assert(renegade.particles.set_transform(self.trail, pose))
             if remaining > 0 then return end
             clear(self)
             self.age = 0

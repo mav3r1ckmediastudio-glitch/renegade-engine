@@ -4,9 +4,9 @@ The stock scripts ship with Studio. Open the script library in any project, sele
 
 ## Meteor range
 
-Attach **Meteor Strike** to an entity at the intended impact point. Enable **Strike On Start** for a quick preview, or send the behaviour the event `strike` during play. The approach offset and flight time control the incoming path. Shake strength and radius control the response near the impact. The default trail and explosion are built in. A project can supply its own effects and impact sound source.
+Attach **Meteor Strike** to an entity at the intended impact point. Enable **Strike On Start** for a quick preview, or send the behaviour the event `strike` during play. The approach offset and flight time control the incoming path. Shake strength and radius control the response near the impact. The default flight effect carries a tumbling rock with a glowing fissure, followed by embers and a widening smoke trail. The stock impact throws embers and dust outwards as fire and smoke rise above the landing point. A project can supply its own effects and impact sound source.
 
-The review fixture creates a playable project with an automatic first strike and an Interact prompt to repeat it. Build the `RenegadeMeteorReviewFixture` target and run it with a new output directory and the path to the stock RenegadeAlphaActions library. Open the generated project in Studio.
+The review fixture creates a playable project with an automatic first strike and an Interact prompt to repeat it. Build the `RenegadeMeteorReviewFixture` target and run it with a new output directory and the path to Library/Scripts/RenegadeAlphaActions/renegade-script-package.json. Open the generated project in Studio.
 
 ## Alpha additions
 

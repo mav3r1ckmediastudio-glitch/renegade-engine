@@ -49,7 +49,7 @@ int main(int argc, char** argv)
             cube("Range marker", {x,.9f,z}, {.15f,.9f,.15f}, {.75f,.46f,.13f,1});
     }
     const auto landing = scene.Entity_CreateTransform("Meteor landing point");
-    scene.transforms.GetComponent(landing)->Translate(XMFLOAT3{0,.4f,16});
+    scene.transforms.GetComponent(landing)->Translate(XMFLOAT3{-5,.4f,29});
     scene.transforms.GetComponent(landing)->UpdateTransform();
     if (!AssignNewPersistentEntityId(scene, landing, error)) return fail();
     { wi::Archive output(path, false, false); scene.Serialize(output); if (!output.SaveFile(path)) return 5; }
@@ -63,6 +63,12 @@ int main(int argc, char** argv)
     if (!descriptor.succeeded) { std::cerr << "Meteor metadata rejected"; return 6; }
     auto attachment = CreateScriptAttachment(ScriptScope::Entity, PersistentEntityId(scene,landing), adoption.binding);
     if (!ApplyScriptMetadataDefaults(descriptor.descriptor, attachment, error)) return fail();
+    // Frame the diagonal approach from player start.
+    for (auto& property : attachment.properties) {
+        if (property.name == "offset") {
+            property.x = 35; property.y = 21; property.z = 21;
+        }
+    }
     doc.attachments.push_back(attachment);
     ScriptSourceBinding control;
     control.sourceId = GenerateStableId();

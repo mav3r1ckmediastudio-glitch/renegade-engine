@@ -152,6 +152,21 @@ return {
  for (const auto* key : {"builtin:meteor-trail", "builtin:meteor-impact"}) {
      const auto spawned = foreign.Spawn(key, {}, error);
      Check(spawned != wi::ecs::INVALID_ENTITY, std::string("stock effect in fresh project: ") + key + " " + error);
+     if (spawned != wi::ecs::INVALID_ENTITY && std::string(key) == "builtin:meteor-trail") {
+         const auto flight = CaptureParticleEffect(scene, spawned);
+         Check(flight.layers.size() == 4, "stock flight has fire, smoke, head and embers");
+         if (flight.layers.size() == 4)
+             Check(flight.layers[1].emitter.life > flight.layers[0].emitter.life &&
+                 flight.layers[0].emitter.life > flight.layers[2].emitter.life,
+                 "meteor smoke outlasts the flame and hot head");
+     } else if (spawned != wi::ecs::INVALID_ENTITY) {
+         const auto impact = CaptureParticleEffect(scene, spawned);
+         Check(impact.layers.size() == 5, "stock impact has fire, smoke, flash, dust and ejecta");
+         if (impact.layers.size() == 5)
+             Check(impact.layers[2].emitter.life < impact.layers[0].emitter.life &&
+                 impact.layers[0].emitter.life < impact.layers[1].emitter.life &&
+                 impact.layers[4].emitter.gravity.y < 0, "impact timing and falling ejecta");
+     }
  }
  foreign.Clear();
  // Governed catalog dependency closure works after originals are unavailable.

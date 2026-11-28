@@ -42,9 +42,15 @@ sent={}
 local meteor
 owner,event,tick,meteor=load_action("MeteorStrike")
 event("strike"); event("strike"); assert(#particles==1 and particles[1].y==51)
-tick(1.25); assert(particles[1].y==27); tick(1.25)
+tick(1.25)
+local pose = particles[1]
+assert(pose.y == 27 and pose.qx > 0)
+assert(math.abs(pose.qx^2 + pose.qy^2 + pose.qz^2 + pose.qw^2 - 1) < 1e-6)
+tick(1.25)
 assert(deleted[1] and particles[2].y==3 and sent[1]=="meteor.impact")
 tick(4); assert(deleted[2]); event("strike"); meteor.on_stop(owner); assert(deleted[3])
+owner.properties.flight = "custom-project-trail"
+event("strike"); tick(.25); assert(particles[#particles].qx == nil); meteor.on_stop(owner)
 print("PASS: countdown, timed switch, switch sequence, multi-switch and meteor lifecycles")
 -- Exercise the interactive Actions at a known player position.
 local plays,breaks,prompts=0,0,{}

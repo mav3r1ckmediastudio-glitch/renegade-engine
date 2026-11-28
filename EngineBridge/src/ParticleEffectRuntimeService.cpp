@@ -1,6 +1,7 @@
 #include "renegade/bridge/ParticleEffectRuntimeService.h"
 #include "renegade/bridge/MaterialTextureAssetService.h"
 #include "StockMeteorEffects.h"
+#include "StockMeteorBody.h"
 #include <filesystem>
 #include <algorithm>
 #include <cmath>
@@ -58,12 +59,33 @@ wi::ecs::Entity ParticleEffectRuntimeService::Spawn(const std::string& key,const
  if(!command.Execute()){error=command.Error();return wi::ecs::INVALID_ENTITY;}
  const auto e=command.Entity();auto* v=Track(e,error);if(!v){scene_.Entity_Remove(e);return wi::ecs::INVALID_ENTITY;}v->spawned=true;
  if (preset == &stock && wi::graphics::GetDevice()) {
+     if (key == "builtin:meteor-trail") {
+         AttachMeteorBody(scene_, e);
+         const auto glow = scene_.Entity_CreateLight("Meteor glow", {}, {1.f,.35f,.045f}, 65.f, 18.f);
+         scene_.Component_Attach(glow,e,true);
+     } else {
+         const auto flash = scene_.Entity_CreateLight("Meteor impact flash", {0,2,0},
+             {1.f,.48f,.14f}, 480.f, 32.f);
+         scene_.Component_Attach(flash,e,true);
+         auto& keys = scene_.animation_datas.Create(flash);
+         keys.keyframe_times = {0.f,.08f,.32f,.85f};
+         keys.keyframe_data = {480.f,340.f,95.f,0.f};
+         auto& pulse = scene_.animations.Create(flash);
+         pulse.samplers.emplace_back().data = flash;
+         auto& channel = pulse.channels.emplace_back();
+         channel.target = flash;
+         channel.samplerIndex = 0;
+         channel.path = wi::scene::AnimationComponent::AnimationChannel::Path::LIGHT_INTENSITY;
+         pulse.end = .85f;
+         pulse.SetPlayOnce();
+         pulse.Play();
+     }
      const auto folder = std::filesystem::u8path(wi::helper::GetExecutablePath()).parent_path() /
          "Content/Particles/Meteor";
      for (size_t i=0;i<v->layers.size();++i) {
          auto* material=scene_.materials.GetComponent(v->layers[i]);
          if (!material) continue;
-         const auto file=folder / (i==0 ? "01_fire_1.png" : "07_smoke_14.png");
+         const auto file=folder / ((i==1 || (key=="builtin:meteor-impact" && i==3)) ? "07_smoke_14.png" : "01_fire_1.png");
          auto texture=wi::resourcemanager::Load(file.generic_u8string());
          if (texture.IsValid()) {
              material->textures[wi::scene::MaterialComponent::BASECOLORMAP].resource=texture;
