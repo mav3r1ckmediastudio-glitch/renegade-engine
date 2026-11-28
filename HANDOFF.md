@@ -1,3 +1,9 @@
+# UI Designer alpha wizard and contextual help | 28 November 2026
+
+Implementation `4be652a9` adds guided Screen creation, destination routing, HUD indicators and contextual tooltips on the shared behaviour and footstep branch. The owner approved the replacement water sounds for alpha. See docs/UI_DESIGNER_GUIDANCE_RELEASE_REQUIREMENTS.md for the authoring workflow and remaining release coverage.
+
+The native Release Studio build linked on DESIGN. ProjectUiScaffoldTests passed, including Pause route-copy and Resume entry coverage. Five Studio and Story Flow source contracts passed. In a disposable project, the wizard opened from the UI Designer, created a separate Screen and continued in its editor. On the final build the new Main Menu opened Options in interactive Preview. Screenshots of the wizard, tooltip and working route are in docs/evidence/ui-designer-wizard-alpha. Gameplay Resume requires Test Game. Hosted Debug and Release checks are separate. Next alpha item is the NPC firearm authoring and Test Game workflow, followed by the AI assistant update.
+
 # Shared material footsteps | 28 November 2026
 
 Implementation `a7e1438` follows the licensed recording import `d3f3984`. The runtime, Studio object Surface inspector, Test Level snapshot service, Windows exporter and shared asset staging changes are listed by `git show --stat a7e1438`. See docs/FOOTSTEPS.md for clip replacement and runtime behaviour.
