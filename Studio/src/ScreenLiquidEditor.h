@@ -1,5 +1,6 @@
 #pragma once
 #include "StudioModalWindow.h"
+#include "ScreenControlTour.h"
 #include "RenegadeStudioChrome.h"
 #include "RenegadeScreenColorPicker.h"
 #include "renegade/bridge/ScreenLiquidMaskService.h"
@@ -26,6 +27,7 @@ class ScreenLiquidEditor final : public StudioModalWindow, public std::enable_sh
     RenegadeSlider previewValue_;
     RenegadeScreenColorPicker picker_;
     wi::Resource maskImage_;
+    ScreenControlTour tour_;
     std::vector<wi::gui::Widget*> controls_;
     Accept accept_; Preview preview_; std::function<void()> closed_;
     bridge::ScreenBinding binding_;
@@ -132,6 +134,15 @@ class ScreenLiquidEditor final : public StudioModalWindow, public std::enable_sh
     {wi::font::Params p(x,y,size);p.color=colour;p.bolden=.12f;wi::font::Draw(text,p,cmd);}
 public:
     ~ScreenLiquidEditor(){RemoveWidgets();}
+    void StartGuide() { tour_.Start({
+            {&enabled_,&mask_,"Shape the liquid","The Liquid layer fills the white area of the mask.","Glass and metal stay on a separate artwork layer."},
+            {&fit_,&direction_,"Set the fill direction","Fit the fill area to the mask. Click the direction","control to make the bottle fill from bottom to top."},
+            {&health_,&strength_,"Bind a player value","Choose Health for a health potion, or Mana for mana.","The preset fills in the current and maximum values."},
+            {&colour_,&colour_,"Tint the liquid","Click Choose colour to tint the liquid layer.","The glass and frame retain their original colours."},
+            {&animated_,&bubbles_,"Animate the surface","Enable animation, then adjust wave height and bubbles.","Zero bubbles gives a cleaner gauge."},
+            {&previewValue_,&previewValue_,"Try a partial fill","Drag Preview fill to compare low and full levels.","This slider leaves the player's health unchanged."},
+            {&save_,&save_,"Save the bottle","Click the highlighted Save to apply the liquid settings.","Try taking damage with the health vial on your HUD.",0,true}
+        }); }
     void Create()
     {
         StudioModalWindow::Create("Liquid fill component",WindowControls::CLOSE|WindowControls::MOVE);SetSize({940,820});SetControlSize(32);SetShadowRadius(0);
@@ -169,13 +180,14 @@ public:
         Bounds();Direction();Sounds();MaskImage();SetVisible(true);
     }
     void Close()
-    {++generation_;picker_.Close();for(auto* f:Fields())f->Deactivate();previewValue_.Deactivate();SetVisible(false);accept_={};preview_={};maskImage_={};if(closed_){auto cb=std::move(closed_);cb();}}
+    {tour_.Stop();++generation_;picker_.Close();for(auto* f:Fields())f->Deactivate();previewValue_.Deactivate();SetVisible(false);accept_={};preview_={};maskImage_={};if(closed_){auto cb=std::move(closed_);cb();}}
     void Update(const wi::Canvas& canvas,float dt)override
     {
         if(!IsVisible())return;
         if(picker_.IsOpen()){const auto p=GetPos(),s=GetSize();picker_.SetLayout(p.x+(s.x-400)*.5f,p.y+50,400,std::min(500.f,s.y-90));picker_.Update(canvas,dt);return;}
         if(wi::input::Press(wi::input::MOUSE_BUTTON_LEFT))
         {const auto pointer=wi::input::GetPointer();for(auto* f:Fields()){const auto p=f->GetPos(),s=f->GetSize();if(f->GetState()==wi::gui::ACTIVE&&(pointer.x<p.x||pointer.x>=p.x+s.x||pointer.y<p.y||pointer.y>=p.y+s.y)){const auto text=f->GetCurrentInputValue();f->Deactivate();f->SetValue(text);}}}
+        if (tour_.Consume(canvas,*this)) return;
         StudioModalWindow::Update(canvas,dt);
     }
     void Render(const wi::Canvas& canvas,wi::graphics::CommandList cmd)const override
@@ -199,6 +211,7 @@ public:
         for(auto* w:controls_){ApplyScissor(canvas,w==&save_||w==&cancel_?scissorRect:bodyClip,cmd);w->Render(canvas,cmd);}
         ApplyScissor(canvas,scissorRect,cmd);Label(Short(status_,115),p.x+18,p.y+s.y-24,12,theme::Muted,cmd);
         const auto cp=closeButton.GetPos(),cz=closeButton.GetSize();theme::DrawButton(cp.x,cp.y,cz.x,cz.y,"X",{true,closeButton.GetState()==wi::gui::FOCUS,false},14,cmd);
+        if (tour_.Active() && !picker_.IsOpen()) { tour_.Render(canvas,*this,cmd); return; }
         for(auto* w:controls_){ApplyScissor(canvas,scissorRect,cmd);w->RenderTooltip(canvas,cmd);}picker_.Render(canvas,cmd);
     }
 };

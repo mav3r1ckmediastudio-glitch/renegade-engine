@@ -219,7 +219,6 @@ namespace renegade::studio
         void UpdateControls(const wi::Canvas& canvas, float dt);
         void OpenScreenWizard();
         void OpenWizardTasks();
-        void OpenHudGuide(bool minimap, unsigned page);
         void ChooseHudGuideLayer(bool minimap);
         bool CreateMinimap();
         void ChooseWizardWidget(bool route);

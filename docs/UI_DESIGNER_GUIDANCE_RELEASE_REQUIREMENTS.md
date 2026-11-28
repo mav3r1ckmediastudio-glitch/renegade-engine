@@ -6,7 +6,7 @@ From the task menu, select a layer to edit its ordinary Inspector properties, ch
 
 ### Try a minimap or animated bottle
 
-Open the Screen used as the gameplay HUD. Choose **Wizard > Current screen** and then **Set up a minimap** or **Set up an animated bottle**. Read each page with Next and Back. On the last page, choose an existing layer to edit or explicitly add a new one. Reading the guide leaves the Screen untouched. Adding a component uses the normal editor history. Save in the settings window to apply the settings draft.
+Open the Screen used as the gameplay HUD. Choose **Wizard > Current screen** and then **Set up a minimap** or **Set up an animated bottle**. Choose an existing layer or add one. Studio opens the settings with the current controls outlined in orange and the rest of the screen dimmed. Follow the numbered annotation and try the highlighted controls. Use Next and Back to move between controls, Exit guide to edit freely, or the highlighted Save at the final step to apply the draft. Adding a new component uses normal editor history.
 
 For the minimap, start with Live view and a range that fits your level. Add a Location Zone tagged `vendor` or `questgiver`, choose its category icon, then walk into range in Test Game. For an illustrated map, supply the artwork and its world-coordinate bounds. See [Minimap authoring](UI_MINIMAP_AUTHORING.md).
 

@@ -430,7 +430,7 @@ namespace renegade::studio
         screenSettingsPicker_.Open("SET UP THIS SCREEN",std::move(choices),{},[this](const std::string& value) {
             if (value == "preview") { if (previewRequested_) previewRequested_(); }
             else if (value=="back") OpenScreenWizard();
-            else if (value=="minimap-guide" || value=="bottle-guide") OpenHudGuide(value=="minimap-guide",0);
+            else if (value=="minimap-guide" || value=="bottle-guide") ChooseHudGuideLayer(value=="minimap-guide");
             else if (value=="indicator") {
                 screenSettingsPicker_.Open("ADD HUD INDICATOR",{{"Player health bar","health"},{"Player ammo count","ammo"},
                     {"Animated liquid vial","vial"},{"Back","back"}},{},[this](const std::string& item) {
@@ -458,51 +458,6 @@ namespace renegade::studio
         return true;
     }
 
-    void RenegadeScreenEditorWorkspace::OpenHudGuide(bool minimap, unsigned page)
-    {
-        struct Page { const char* title; const char* lines[3]; };
-        static constexpr Page maps[] = {
-            {"MINIMAP 1/3 - PLACE IT ON THE HUD", {
-                "Start on the HUD used by your level.",
-                "Move and resize the map on the canvas.",
-                "Live view follows the player in Test Game."}},
-            {"MINIMAP 2/3 - VIEW AND ARTWORK", {
-                "Choose Live or import Minimap artwork.",
-                "For artwork, enter X/Z bounds at its edges.",
-                "Set range in metres and choose rotation."}},
-            {"MINIMAP 3/3 - MARKERS AND FULL MAP", {
-                "Choose icons for enemies, vendors and quests.",
-                "Tag Location Zones as vendor or questgiver.",
-                "Enable full map; press M in Test Game."}}
-        };
-        static constexpr Page bottles[] = {
-            {"BOTTLE 1/3 - UNDERSTAND ITS LAYERS", {
-                "Start on your gameplay HUD. Expand the vial.",
-                "Move the root to position the whole bottle.",
-                "Glass and metal is artwork; Liquid is fill."}},
-            {"BOTTLE 2/3 - SHAPE AND ANIMATION", {
-                "In Fill settings, white mask pixels fill.",
-                "Pick colour and fill direction. Enable waves",
-                "and bubbles, then adjust Preview fill."}},
-            {"BOTTLE 3/3 - CONNECT A PLAYER VALUE", {
-                "Choose Health for current / maximum health.",
-                "Choose Mana for a player with mana values.",
-                "Save. In Test Game, take damage to test HP."}}
-        };
-        const auto& step = minimap ? maps[page] : bottles[page];
-        std::vector<RenegadeScreenChoicePicker::Choice> rows;
-        for (auto line : step.lines) rows.push_back({line, {}, false});
-        rows.push_back({page == 2 ? "Choose a layer or add one..." : "Next", "next"});
-        rows.push_back({"Back","back"});
-        screenSettingsPicker_.Open(step.title, std::move(rows), {}, [this,minimap,page](const std::string& action) {
-            if (action=="back") {
-                if (page) OpenHudGuide(minimap,page-1);
-                else OpenWizardTasks();
-            } else if (page<2) OpenHudGuide(minimap,page+1);
-            else ChooseHudGuideLayer(minimap);
-        });
-    }
-
     void RenegadeScreenEditorWorkspace::ChooseHudGuideLayer(bool minimap)
     {
         if (!session_ || !session_->IsLoaded()) return;
@@ -515,7 +470,7 @@ namespace renegade::studio
         rows.push_back({"Back","@back"});
         screenSettingsPicker_.Open(minimap ? "CHOOSE MINIMAP" : "CHOOSE LIQUID LAYER", std::move(rows), {},
             [this,minimap](const std::string& id) {
-                if (id=="@back") { OpenHudGuide(minimap,2); return; }
+                if (id=="@back") { OpenWizardTasks(); return; }
                 if (id=="@add") {
                     if (minimap) { if (!CreateMinimap()) return; }
                     else {
@@ -525,8 +480,8 @@ namespace renegade::studio
                         if (session_->Document().widgets.size()==count) return;
                     }
                 } else SelectWidget(id);
-                if (minimap) OpenNavigationEditor();
-                else OpenLiquidEditor();
+                if (minimap) { OpenNavigationEditor(); if (minimapEditor_->IsVisible()) minimapEditor_->StartGuide(); }
+                else { OpenLiquidEditor(); if (liquidEditor_->IsVisible()) liquidEditor_->StartGuide(); }
             });
     }
 
