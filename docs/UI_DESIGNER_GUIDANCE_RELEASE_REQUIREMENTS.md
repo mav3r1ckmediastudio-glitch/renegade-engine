@@ -4,6 +4,14 @@ The alpha wizard is available from **Wizard** beside Search, the usage menu, or 
 
 From the task menu, select a layer to edit its ordinary Inspector properties, choose a button and its destination, add a bound health bar, ammo count or editable liquid vial, or open interactive Preview. Use Test Game for gameplay actions such as Resume. Back changes the wizard step and Escape dismisses its picker. Completed edits use the usual editor operations.
 
+### Try a minimap or animated bottle
+
+Open the Screen used as the gameplay HUD. Choose **Wizard > Current screen** and then **Set up a minimap** or **Set up an animated bottle**. Read each page with Next and Back. On the last page, choose an existing layer to edit or explicitly add a new one. Reading the guide leaves the Screen untouched. Adding a component uses the normal editor history. Save in the settings window to apply the settings draft.
+
+For the minimap, start with Live view and a range that fits your level. Add a Location Zone tagged `vendor` or `questgiver`, choose its category icon, then walk into range in Test Game. For an illustrated map, supply the artwork and its world-coordinate bounds. See [Minimap authoring](UI_MINIMAP_AUTHORING.md).
+
+For a bottle, expand the group in Layers. The frame artwork is separate from the Liquid layer. In Fill settings, pick a colour and inspect the mask at several Preview fill levels. Choose Health, save, then take damage in Test Game with a possessed player. See [Liquid fill authoring](SCREEN_LIQUID_FILL_AUTHORING.md).
+
 Hover over the toolbar, library, layer list, Basic editing fields or Advanced page tabs for guidance. The release work below also covers specialist inspector fields, extended composition tutorials and scripting examples. Those remain open beyond this alpha pass.
 
 ## Owner requirements and context

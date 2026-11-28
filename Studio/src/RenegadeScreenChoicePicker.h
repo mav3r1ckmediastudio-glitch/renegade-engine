@@ -19,6 +19,7 @@ namespace renegade::studio
         {
             std::string label;
             std::string value;
+            bool selectable = true;
         };
 
         void Open(
@@ -120,6 +121,7 @@ namespace renegade::studio
             if (row >= visible) return;
             const std::size_t index = scroll_ + row;
             if (index >= choices_.size()) return;
+            if (!choices_[index].selectable) return;
             const std::string value = choices_[index].value;
             if (accept_)
             {
@@ -150,7 +152,7 @@ namespace renegade::studio
                 if (index >= choices_.size()) break;
                 const auto& choice = choices_[index];
                 const float rowY = rowsTop + static_cast<float>(row) * RowHeight;
-                if (choice.value == currentValue_)
+                if (choice.selectable && choice.value == currentValue_)
                 {
                     DrawRect(x_ + 7.0f, rowY + 2.0f, width_ - 14.0f,
                         RowHeight - 4.0f, wi::Color(13, 35, 45, 255), cmd);
