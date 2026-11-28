@@ -2315,3 +2315,8 @@ add_test(NAME RenegadeAlphaActionLibraryTests COMMAND RenegadeAlphaActionLibrary
 
 add_executable(RenegadeMeteorReviewFixture EXCLUDE_FROM_ALL MeteorReviewFixture.cpp)
 target_link_libraries(RenegadeMeteorReviewFixture PRIVATE Renegade::EngineBridge)
+
+add_executable(RenegadeFootstepLibraryTests FootstepLibraryTests.cpp)
+target_link_libraries(RenegadeFootstepLibraryTests PRIVATE Renegade::EngineBridge)
+add_dependencies(RenegadeBridgeTests RenegadeFootstepLibraryTests)
+add_test(NAME RenegadeFootstepLibraryTests COMMAND RenegadeFootstepLibraryTests "${CMAKE_SOURCE_DIR}")

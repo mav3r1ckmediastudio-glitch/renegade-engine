@@ -5,7 +5,7 @@
 #include "Phase7Gate7DNativeTimelineInspector.h"
 #include "Phase7Gate7ESpecialistInspector.h"
 #include "Phase7Gate7FMeshBlendInspector.h"
-#include "renegade/bridge/ObjectImpactSurfaceService.h"
+#include "renegade/bridge/FootstepSurface.h"
 #include "renegade/bridge/CollisionService.h"
 #include "renegade/bridge/PhysicsGameplayService.h"
 #include "renegade/bridge/DestructibleBlastPreset.h"
@@ -192,9 +192,10 @@ namespace renegade::studio
                         session_->Scenes().GetScene(),
                         session_->Selection().SelectedEntity());
             },
-            [](const InspectorSectionContext&, float) { return 58.0f; },
+            [](const InspectorSectionContext&, float) { return 90.0f; },
             [this](const InspectorSectionContext&)
             {
+                objectFootstepSurface_.SetVisible(false);
                 materialImpactSurface_.SetVisible(false);
             },
             [this](const InspectorSectionContext&, const InspectorSectionLayout& layout)
@@ -207,6 +208,10 @@ namespace renegade::studio
                 materialImpactSurface_.SetSize(XMFLOAT2(layout.width, 28.0f));
                 const auto& scene = session_->Scenes().GetScene();
                 const auto entity = session_->Selection().SelectedEntity();
+                objectFootstepSurface_.SetVisible(true);
+                objectFootstepSurface_.SetPos(XMFLOAT2(12.f,layout.contentTop+56.f));
+                objectFootstepSurface_.SetSize(XMFLOAT2(layout.width,28.f));
+                objectFootstepSurface_.SetSelectedByUserdataWithoutCallback(bridge::AuthoredFootstepSurface(scene,entity));
                 materialImpactSurface_.SetSelectedByUserdataWithoutCallback(
                     static_cast<std::uint64_t>(
                         bridge::ResolveObjectImpactSurface(scene, entity, 0)));
@@ -1012,6 +1017,7 @@ namespace renegade::studio
         LayoutEnvironmentSections();
         LayoutTerrainSections();
         objectSurfaceLabel_.SetVisible(false);
+        objectFootstepSurface_.SetVisible(false);
         materialImpactSurface_.SetVisible(false);
         PreparePhase7Gate7AAnimationInspector(*this);
         PrepareS4BScriptAttachmentInspector(*this);

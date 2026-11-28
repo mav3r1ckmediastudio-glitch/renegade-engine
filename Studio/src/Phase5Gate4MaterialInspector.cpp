@@ -2,7 +2,7 @@
 
 #include "renegade/bridge/AssetRegistryService.h"
 #include "renegade/bridge/CreatorTextureWorkflowService.h"
-#include "renegade/bridge/ObjectImpactSurfaceService.h"
+#include "renegade/bridge/FootstepSurface.h"
 #include "renegade/bridge/MaterialTextureAssetService.h"
 
 #include <algorithm>
@@ -210,6 +210,23 @@ namespace renegade::studio
                 static_cast<bridge::ImpactSurfaceType>(args.userdata));
         });
         inspectorPanel_.AddWidget(&materialImpactSurface_);
+        objectFootstepSurface_.Create("Footstep surface");
+        objectFootstepSurface_.SetVisible(false);
+        objectFootstepSurface_.AddItem("Footsteps: Automatic",0);
+        for (size_t i = 0; i < std::size(bridge::FootstepSurfaces); ++i) {
+            const auto label = std::string("Footsteps: ") + (bridge::FootstepSurfaces[i].folder + 3);
+            objectFootstepSurface_.AddItem(label, i + 1);
+        }
+        objectFootstepSurface_.SetTooltip("Choose the sound of footsteps on this object and its children.");
+        objectFootstepSurface_.OnSelect([this](const wi::gui::EventArgs& args) {
+            if (!session_ || !session_->Selection().HasSelection()) return;
+            if (session_->Commands().Execute(std::make_unique<bridge::SetFootstepSurfaceCommand>(
+                session_->Scenes().GetScene(),session_->Selection().SelectedEntity(),size_t(args.userdata)))) {
+                QueueInspectorRefresh();
+                RefreshStatus();
+            }
+        });
+        inspectorPanel_.AddWidget(&objectFootstepSurface_);
 
         createSection(materialCoreLabel_, "Gate 4 Material Core",
             "PBR // CORE PROPERTIES");

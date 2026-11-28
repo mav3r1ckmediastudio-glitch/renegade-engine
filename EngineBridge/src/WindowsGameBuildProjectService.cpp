@@ -1,5 +1,6 @@
 #include "renegade/bridge/ParticleEffectRuntimeDependencies.h"
 #include "renegade/bridge/WindowsGameBuildProjectService.h"
+#include "renegade/bridge/FootstepOverrides.h"
 #include "renegade/bridge/ImpactAudioService.h"
 #include "renegade/bridge/ScriptDocumentService.h"
 #include "renegade/bridge/SceneDocumentService.h"
@@ -202,6 +203,15 @@ namespace renegade::bridge
                 companion.requirement = DependencyRequirement::Required;
                 companion.provenance = "lp06.scene_identity_companion";
                 emit(companion);
+                if (!VisitFootstepOverrides(context.projectRoot, [&](const std::string& path, const DependencyPathResult&) {
+                    DependencyCandidate clip;
+                    clip.declaredPath = path;
+                    clip.dependencyClass = DependencyClass::Audio;
+                    clip.requirement = DependencyRequirement::Required;
+                    clip.provenance = "player.footstep_override";
+                    emit(clip);
+                    return true;
+                }, error)) return false;
                 const auto scriptPath = ScriptDocumentPathForScene(context.source->projectRelativePath);
                 const auto safe = ResolveDependencyPath(context.projectRoot,scriptPath);
                 if (!safe.accepted) { error="Invalid scene script companion path."; return false; }

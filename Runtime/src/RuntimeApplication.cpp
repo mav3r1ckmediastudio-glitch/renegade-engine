@@ -866,6 +866,7 @@ namespace renegade::runtime
         // benchmark environment, never active for real players.
         const char* g13e14Trace=std::getenv("RENEGADE_G13E14_PLAYER_TRACE");
         static std::uint64_t g13e14Frame=0;
+        if (!gameplayFrame) footsteps_.Suspend();
         if(g13e14Trace && gameplayFrame) ++g13e14Frame;
         bridge::WorldPickupFrame pickupFrame;
         // The inventory Screen owns input while open, even if ordinary
@@ -972,6 +973,7 @@ namespace renegade::runtime
                 vehicleTrial.Sync(scenes_.GetScene(), scenes_.Revision());
                 vehicleTrial.Tick(scenes_.GetScene(), player_, gameplayInput_,
                     gameplayInputAllowed && !paused_ && !inventoryOverlayOpen_ && !combatState_.playerDead, dt);
+                if (!player_.IsSpawned() || vehicleTrial.Active()) footsteps_.Suspend();
                 if (player_.IsSpawned() && !vehicleTrial.Active())
                 {
                     if (!paused_)
@@ -1010,6 +1012,16 @@ namespace renegade::runtime
                         (paused_||!collisionReady) ? 0.0f : dt);
                     auto* body = scenes_.GetScene().rigidbodies.GetComponent(player_.entity);
                     const bool grounded = body == nullptr || wi::physics::IsCharacterGroundSupported(*body);
+                    XMFLOAT3 footstepPosition{};
+                    if (gameplayInputAllowed && !paused_ && !inventoryOverlayOpen_ && !combatState_.playerDead &&
+                        bridge::GetPhysicsPosition(scenes_.GetScene(), player_.entity, footstepPosition)) {
+                        const auto& movement = gameplayInput.player;
+                        const bool moving = proofWalkForward_ || g13e14Trace ||
+                            movement.moveForward != 0.f || movement.moveRight != 0.f;
+                        footsteps_.Update(scenes_.GetScene(), player_.entity,
+                            std::filesystem::u8path(startupResult_.project.rootPath), footstepPosition, moving,
+                            (proofWalkForward_ || movement.sprintDown), movement.jumpPressed, playerSettings_.walkSpeed, dt);
+                    } else footsteps_.Suspend();
                     auto triggerInput=gameplayInput;
                     if(activeWeaponSlot_<preparedWeapons_.size())triggerInput.firePressed=RuntimeWeaponEffects::Trigger(
                         gameplayInput.firePressed,gameplayInput.fireDown,preparedWeapons_[activeWeaponSlot_].shotProfile,playerViewAnimation_.loadedShells);
@@ -2257,6 +2269,7 @@ namespace renegade::runtime
         if (playerSceneRevision_ == scenes_.Revision())
             return;
 
+        footsteps_.Reset();
         combatState_.hurt.Reset();renderer_.SetHurtCameraShake({});
         player_ = {};
         playerViewRig_ = {};

@@ -3,6 +3,7 @@
 #include "RuntimeGameplayAttributeWorld.h"
 #pragma once
 #include <future>
+#include "RuntimeFootsteps.h"
 #include "renegade/bridge/SceneDocumentService.h"
 
 #include <optional>
@@ -424,6 +425,7 @@ namespace renegade::runtime
             bool ready = false;
         };
         std::vector<PreparedWeaponSlot> preparedWeapons_;
+        RuntimeFootsteps footsteps_;
         void SelectWeaponSlot(size_t);
         void ApplyWeaponMaterials(const std::string&);
 

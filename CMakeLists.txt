@@ -220,6 +220,14 @@ if(WIN32)
     include(Studio/Phase5Gate9.cmake)
     include(Studio/Phase6Gate3.cmake)
     add_subdirectory(Runtime)
+    foreach(footstep_target RenegadeRuntime RenegadeStudio)
+        add_custom_target(${footstep_target}FootstepAudio
+            COMMAND ${CMAKE_COMMAND} -E copy_directory
+                "${CMAKE_SOURCE_DIR}/Library/Audio/Footsteps"
+                "$<TARGET_FILE_DIR:${footstep_target}>/Content/Audio/Footsteps"
+            VERBATIM)
+        add_dependencies(${footstep_target} ${footstep_target}FootstepAudio)
+    endforeach()
     foreach(meteor_target RenegadeRuntime RenegadeStudio)
         add_custom_target(${meteor_target}MeteorTextures
             COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${meteor_target}>/Content/Particles/Meteor"

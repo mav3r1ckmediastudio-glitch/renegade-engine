@@ -2,6 +2,7 @@
 #include "../../EngineBridge/src/PlaceableWaterfallAuthoring.h"
 #include "../../EngineBridge/src/WindowsFileIoPath.h"
 #include "WindowsGameBuildController.h"
+#include "renegade/bridge/FootstepLibrary.h"
 
 #include "renegade/bridge/PackageIntegrityService.h"
 #include "renegade/bridge/StudioSession.h"
@@ -1075,6 +1076,13 @@ namespace renegade::studio
         // explicitly mutable delivery list.
         std::vector<bridge::WindowsGameBundledResource> deliveryResources(
             bundledResources.begin(), bundledResources.end());
+        for (const auto& clip : bridge::FootstepRecordings) {
+            const auto relative = fs::path("Content/Audio/Footsteps") / clip.relativePath;
+            const auto id = "footstep-" + relative.stem().generic_u8string();
+            deliveryResources.push_back({id, (studioDirectory / relative).generic_u8string(), relative.generic_u8string()});
+        }
+        const std::string footstepLicence = "Content/Audio/Footsteps/Distribution Licence.txt";
+        deliveryResources.push_back({"footstep-licence", (studioDirectory / footstepLicence).generic_u8string(), footstepLicence});
         for (const char* file : {"01_fire_1.png", "07_smoke_14.png"}) {
             const std::string relative=std::string("Content/Particles/Meteor/")+file;
             deliveryResources.push_back({std::string("renegade-meteor-")+file,
