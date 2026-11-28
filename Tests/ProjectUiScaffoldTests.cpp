@@ -356,6 +356,24 @@ int main(int argc,char** argv)
         check(created.succeeded&&bridge::ReadScreenDocument(created.screenPath,metadata.projectId,restored,error)&&
             restored.widgets.size()>=4&&restored.envelope.documentId==created.screenDocumentId,
             "Governed recreated template is editable and owns its new identity");
+        if (created.succeeded) {
+            request.flow=created.committedFlow;
+            request.screenName="Second Pause";request.screenPathHint="Content/Screens/SecondPause.renegade-screen";
+            const auto& names=bridge::ProjectUiScaffoldTemplateNames();
+            const auto pause=std::find(names.begin(),names.end(),"Pause");
+            request.screenTemplate=static_cast<bridge::StoryFlowScreenTemplate>(
+                static_cast<int>(bridge::StoryFlowScreenTemplate::ProjectScaffold)+static_cast<int>(pause-names.begin()));
+            const auto copy=bridge::StoryFlowScreenLifecycleService{}.CreateFromProjectTemplate(request);
+            check(copy.succeeded,"Wizard creates a separate Pause screen: "+copy.message);
+            const auto source=std::find_if(flow.nodes.begin(),flow.nodes.end(),[](const auto& n){return n.name=="Pause";});
+            if (source!=flow.nodes.end()) for(const auto& old:flow.routes) {
+                if(old.sourceNodeId!=source->id)continue;
+                check(std::any_of(copy.committedFlow.routes.begin(),copy.committedFlow.routes.end(),[&](const auto& r){
+                    return r.id!=old.id && r.sourceNodeId==copy.screenNodeId && r.outcome==old.outcome &&
+                        r.destinationNodeId==old.destinationNodeId && r.destinationEntry==old.destinationEntry;
+                }),"Wizard preserves Pause route and destination entry for "+old.outcome);
+            }
+        }
     }
     // A conflict must preserve the current project and all files.
     const auto originalId=project.CurrentProject().projectId;

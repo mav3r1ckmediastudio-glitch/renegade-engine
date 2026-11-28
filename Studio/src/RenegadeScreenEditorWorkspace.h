@@ -98,6 +98,8 @@ namespace renegade::studio
         }
 
         const bridge::StableId& PreviewRouteContext() const {return routeContext_;}
+        void OnCreateWizardScreen(std::function<void(size_t)> create) { createWizardScreen_ = std::move(create); }
+        void ContinueWizardOn(const bridge::StableId& id) { wizardDocument_ = id; }
         void OnPreviewRequested(std::function<void()> callback){previewRequested_=std::move(callback);}
         void OnUiBudgetsRequested(std::function<void()> callback){uiBudgetsRequested_=std::move(callback);}
         void OnPortableLibraryRequested(std::function<void(bool)> callback){portableLibraryRequested_=std::move(callback);}
@@ -215,6 +217,13 @@ namespace renegade::studio
         void CreateControls();
         void LayoutControls();
         void UpdateControls(const wi::Canvas& canvas, float dt);
+        void OpenScreenWizard();
+        void OpenWizardTasks();
+        void ChooseWizardWidget(bool route);
+        icons::Tooltip designerHelp_;
+        RenegadeButton wizardButton_;
+        bridge::StableId wizardDocument_;
+        std::function<void(size_t)> createWizardScreen_;
         void RenderControls(
             const wi::Canvas& canvas,
             wi::graphics::CommandList cmd) const;
@@ -243,7 +252,7 @@ namespace renegade::studio
         void NotifyPreferencesChanged();
         void CreatePalettePreset(int preset);
         void OpenBasicActionPicker();
-        void OpenDestinationPicker();
+        void OpenDestinationPicker(bool wizard = false);
         void DrawToolbox(wi::graphics::CommandList cmd) const;
         void HandleToolboxPointer(const XMFLOAT4& pointer);
         void UpdateLayerDrag(const XMFLOAT4& pointer, bool holdingLeft);

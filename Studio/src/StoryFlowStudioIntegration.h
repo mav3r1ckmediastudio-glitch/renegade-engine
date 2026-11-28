@@ -1,5 +1,6 @@
 #pragma once
 
+#include "renegade/bridge/ProjectUiScaffoldService.h"
 #include "renegade/bridge/StoryFlowAuthoringModel.h"
 #include "renegade/bridge/StoryFlowAuthoringSession.h"
 #include "renegade/bridge/StoryFlowInteractionPolicy.h"
@@ -248,6 +249,14 @@ namespace renegade::studio
             // Screen document index or per-frame Content scan is introduced.
             if (!screenLibraryHooked_)
             {
+                screenEditor.OnCreateWizardScreen([this](size_t index) {
+                    const auto& names = bridge::ProjectUiScaffoldTemplateNames();
+                    if (index >= names.size()) return;
+                    pendingScreenName_ = names[index] + " Screen";
+                    pendingScreenTemplate_ = static_cast<bridge::StoryFlowScreenTemplate>(
+                        static_cast<size_t>(bridge::StoryFlowScreenTemplate::ProjectScaffold) + index);
+                    pendingScreenAction_ = PendingScreenAction::WizardCreate;
+                });
                 screenEditor.OnOpenProjectScreen(
                     [this](const bridge::StableId& nodeId)
                     {
@@ -559,7 +568,7 @@ namespace renegade::studio
             }
             ProcessProjectCommands(levelEditor, storyFlow);
             ProcessPendingLevelAction(levelEditor, storyFlow, session, project);
-            ProcessPendingScreenAction(storyFlow, project);
+            ProcessPendingScreenAction(storyFlow, project, screenEditor);
 
             if (screenOutcomeAuditPending_ &&
                 desiredWorkspace_ == Workspace::StoryFlow)
@@ -606,6 +615,7 @@ namespace renegade::studio
         {
             None,
             AddNew,
+            WizardCreate,
             Open,
             OpenLibrary,
             CreateStandalone,
@@ -1111,10 +1121,10 @@ namespace renegade::studio
             }
         }
 
-        template <typename StoryFlowPath, typename Project>
+        template <typename StoryFlowPath, typename Project, typename ScreenEditor>
         void ProcessPendingScreenAction(
             StoryFlowPath& storyFlow,
-            const Project& project)
+            const Project& project, ScreenEditor& screenEditor)
         {
             const PendingScreenAction action = pendingScreenAction_;
             if (action == PendingScreenAction::None) return;
@@ -1142,7 +1152,7 @@ namespace renegade::studio
                 return;
             }
 
-            if (action == PendingScreenAction::AddNew)
+            if (action == PendingScreenAction::AddNew || action == PendingScreenAction::WizardCreate)
             {
                 const std::string screenName = Trim(pendingScreenName_);
                 if (screenName.empty())
@@ -1163,19 +1173,34 @@ namespace renegade::studio
                 request.screenName = screenName;
                 request.screenPathHint = "Content/Screens/" +
                     SafeFileStem(screenName, "Screen") + ".renegade-screen";
+                if (action == PendingScreenAction::WizardCreate) {
+                    unsigned suffix = 2;
+                    std::error_code ec;
+                    while (std::filesystem::exists(std::filesystem::u8path(project.rootPath) / request.screenPathHint, ec)) {
+                        request.screenName = screenName + " " + std::to_string(suffix++);
+                        request.screenPathHint = "Content/Screens/" + SafeFileStem(request.screenName,"Screen") + ".renegade-screen";
+                    }
+                    if (ec) { screenEditor.ReportWizardError(ec.message()); return; }
+                }
                 request.screenTemplate = pendingScreenTemplate_;
 
                 storyFlow.SetExternalStatus("CREATING SCREEN // " + screenName);
                 bridge::StoryFlowScreenLifecycleService service;
-                const auto result = service.CreateNewScreen(request);
+                const auto result = action == PendingScreenAction::WizardCreate ?
+                    service.CreateFromProjectTemplate(request) : service.CreateNewScreen(request);
                 if (!result.succeeded)
                 {
                     storyFlow.SetExternalStatus("SCREEN CREATE FAILED // " + result.message);
+                    if (action == PendingScreenAction::WizardCreate) screenEditor.ReportWizardError(result.message);
                     ReportSemanticFailure("Add Screen failed: " + result.message);
                     return;
                 }
                 if (!ReloadAfterContentMutation(project, storyFlow, result.screenNodeId, true))
                     return;
+                if (action == PendingScreenAction::WizardCreate) {
+                    screenEditor.ContinueWizardOn(result.screenDocumentId);
+                    QueueOpenDestination(result.screenNodeId);
+                }
                 storyFlow.SetExternalStatus("SCREEN CREATED + REVEALED // " + screenName +
                     " // SAVED // CONNECT ROUTES EXPLICITLY");
                 wi::backlog::post(
