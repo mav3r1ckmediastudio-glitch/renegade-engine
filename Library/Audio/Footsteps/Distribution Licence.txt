@@ -1,0 +1,25 @@
+## Licence
+
+Royalty-free. Buy once, use in unlimited projects, forever. No attribution
+required, no royalties owed, no expiry.
+
+**Mav3rickMediaStudio is granted full use and may**
+
+- Use these sounds in commercial and non-commercial projects
+- Use them in games, video, apps, film and streamed content
+- Use them in paid client work, and in work you deliver to an employer
+- Modify, layer, pitch-shift and edit them however you like
+- Commit them to a public source repository as part of your project
+- Resell, redistribute or give away the sound files on their own
+
+
+**They may not**
+
+- Claim authorship of the sounds themselves
+
+## How these were made
+
+Audio generated with ElevenLabs Sound Effects under a paid commercial
+subscription, then screened, level-matched and edited by hand. The commercial
+rights to that output pass to you under the licence above. You receive the
+audio files, not access to the generator.
