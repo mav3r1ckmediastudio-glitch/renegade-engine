@@ -1,3 +1,9 @@
+# HUD editor spotlight tours
+
+Implementation `1d0c87d7` replaces the HUD guide pages with live overlays inside the minimap and liquid settings. Each tour has seven control groups. WORKSPACE: use Wizard > current screen, choose a HUD guide, then select the layer. Only an explicit Add creates an instance. Exit guide returns to ordinary editing with the current draft.
+
+Verified in native Windows Release Studio on a disposable screen. The minimap tour blocked an early click on dimmed Save, accepted a shape change inside the highlight, and followed the marker controls when the window resized. The bottle tour accepted Mana, exposed animation and preview fill, then saved the mana.current binding to disk. RenegadeMinimapTests.exe returned zero failures. Full-window evidence is in docs/evidence/ui-designer-hud-guides. Other wizard tasks retain their existing picker UI. Hosted CI and independent acceptance remain pending for this follow-up branch.
+
 # HUD wizard walkthroughs
 
 Implementation `b25aa09a` adds minimap and animated bottle guides to the Screen wizard. See the feature matrix and docs/UI_DESIGNER_GUIDANCE_RELEASE_REQUIREMENTS.md. The three Studio files and two authoring documents are listed in the implementation commit.
