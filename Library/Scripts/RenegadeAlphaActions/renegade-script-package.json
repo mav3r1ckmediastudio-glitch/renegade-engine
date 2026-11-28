@@ -1,0 +1,287 @@
+{
+  "schema": "renegade-script-package",
+  "schema_version": 1,
+  "package_id": "renegade.alpha.actions",
+  "package_version": "1.0.0",
+  "display_name": "Renegade Gameplay Actions",
+  "files": [
+    {
+      "path": "Airlock.lua",
+      "content_hash": "fnv1a64:7bcfea5ee7b404a9",
+      "dependencies": []
+    },
+    {
+      "path": "AlarmBeacon.lua",
+      "content_hash": "fnv1a64:5b7e8dcefed2f168",
+      "dependencies": []
+    },
+    {
+      "path": "AmmoPickup.lua",
+      "content_hash": "fnv1a64:0344d6954f6d1055",
+      "dependencies": []
+    },
+    {
+      "path": "Apparition.lua",
+      "content_hash": "fnv1a64:92457e93f55ec6f9",
+      "dependencies": []
+    },
+    {
+      "path": "ArrowTrap.lua",
+      "content_hash": "fnv1a64:7a58ae7d177bb466",
+      "dependencies": []
+    },
+    {
+      "path": "CollapsingFloor.lua",
+      "content_hash": "fnv1a64:1256a1da60fc90a7",
+      "dependencies": []
+    },
+    {
+      "path": "CollectObjective.lua",
+      "content_hash": "fnv1a64:1ef613061ee4b00a",
+      "dependencies": []
+    },
+    {
+      "path": "CombinationLock.lua",
+      "content_hash": "fnv1a64:f399382a31cfb1c5",
+      "dependencies": []
+    },
+    {
+      "path": "Conveyor.lua",
+      "content_hash": "fnv1a64:55b0d24520811552",
+      "dependencies": []
+    },
+    {
+      "path": "Countdown.lua",
+      "content_hash": "fnv1a64:9776fc15e6b92847",
+      "dependencies": []
+    },
+    {
+      "path": "Crusher.lua",
+      "content_hash": "fnv1a64:61ff54183acf9746",
+      "dependencies": []
+    },
+    {
+      "path": "DamageableObject.lua",
+      "content_hash": "fnv1a64:c1407b952f388b95",
+      "dependencies": []
+    },
+    {
+      "path": "DestroyObjective.lua",
+      "content_hash": "fnv1a64:5955d090d5ce9fd3",
+      "dependencies": []
+    },
+    {
+      "path": "Dispenser.lua",
+      "content_hash": "fnv1a64:06b61241ff8d096a",
+      "dependencies": []
+    },
+    {
+      "path": "ElectricalHazard.lua",
+      "content_hash": "fnv1a64:c92f62c5ae9515d2",
+      "dependencies": []
+    },
+    {
+      "path": "FlickeringLight.lua",
+      "content_hash": "fnv1a64:4c7d14d7c7571183",
+      "dependencies": []
+    },
+    {
+      "path": "Fusebox.lua",
+      "content_hash": "fnv1a64:23dcb6e9424f6b67",
+      "dependencies": []
+    },
+    {
+      "path": "GarageDoor.lua",
+      "content_hash": "fnv1a64:92558e2f20b8d249",
+      "dependencies": []
+    },
+    {
+      "path": "HealthPickup.lua",
+      "content_hash": "fnv1a64:e61ede0266af8b51",
+      "dependencies": []
+    },
+    {
+      "path": "HingedDoor.lua",
+      "content_hash": "fnv1a64:9a3fa31b85be8fb3",
+      "dependencies": []
+    },
+    {
+      "path": "InventoryPickup.lua",
+      "content_hash": "fnv1a64:6818fc62d4b03364",
+      "dependencies": []
+    },
+    {
+      "path": "ItemLock.lua",
+      "content_hash": "fnv1a64:2f01d318b430b4ae",
+      "dependencies": []
+    },
+    {
+      "path": "JumpScare.lua",
+      "content_hash": "fnv1a64:5df75d5abce31dec",
+      "dependencies": []
+    },
+    {
+      "path": "Ladder.lua",
+      "content_hash": "fnv1a64:4b3850da9ae776ec",
+      "dependencies": []
+    },
+    {
+      "path": "Lift.lua",
+      "content_hash": "fnv1a64:384f3477782acb54",
+      "dependencies": []
+    },
+    {
+      "path": "MeteorStrike.lua",
+      "content_hash": "fnv1a64:de70fbf15824fe8b",
+      "dependencies": []
+    },
+    {
+      "path": "MovingPlatform.lua",
+      "content_hash": "fnv1a64:74490aea168a4cc1",
+      "dependencies": []
+    },
+    {
+      "path": "MultiSwitch.lua",
+      "content_hash": "fnv1a64:7fe87e340e13c092",
+      "dependencies": []
+    },
+    {
+      "path": "OneWayDoor.lua",
+      "content_hash": "fnv1a64:e22c4c7baa2ad823",
+      "dependencies": []
+    },
+    {
+      "path": "PressurePlate.lua",
+      "content_hash": "fnv1a64:712e3aee65a16c86",
+      "dependencies": []
+    },
+    {
+      "path": "ProximityMine.lua",
+      "content_hash": "fnv1a64:48f2005bc5f0dfe0",
+      "dependencies": []
+    },
+    {
+      "path": "RandomAmbientSound.lua",
+      "content_hash": "fnv1a64:1c76f77418ed46e8",
+      "dependencies": []
+    },
+    {
+      "path": "ReadableDocument.lua",
+      "content_hash": "fnv1a64:72c0a9a8076fe232",
+      "dependencies": []
+    },
+    {
+      "path": "Rockfall.lua",
+      "content_hash": "fnv1a64:cbd18db81c0eafee",
+      "dependencies": []
+    },
+    {
+      "path": "RotatingMachinery.lua",
+      "content_hash": "fnv1a64:4e1dcb146d81dbc5",
+      "dependencies": []
+    },
+    {
+      "path": "SearchableContainer.lua",
+      "content_hash": "fnv1a64:6505228d3de7bc5f",
+      "dependencies": []
+    },
+    {
+      "path": "SecretArea.lua",
+      "content_hash": "fnv1a64:eb32abb737ad390f",
+      "dependencies": []
+    },
+    {
+      "path": "SpikeTrap.lua",
+      "content_hash": "fnv1a64:e98949869aa25fe2",
+      "dependencies": []
+    },
+    {
+      "path": "SwitchableLight.lua",
+      "content_hash": "fnv1a64:809212200335a807",
+      "dependencies": []
+    },
+    {
+      "path": "SwitchSequence.lua",
+      "content_hash": "fnv1a64:f65b7328a4988c87",
+      "dependencies": []
+    },
+    {
+      "path": "TimedSwitch.lua",
+      "content_hash": "fnv1a64:ff66d74c4f983ab1",
+      "dependencies": []
+    },
+    {
+      "path": "ToxicZone.lua",
+      "content_hash": "fnv1a64:458235f42264cf13",
+      "dependencies": []
+    },
+    {
+      "path": "Trapdoor.lua",
+      "content_hash": "fnv1a64:d2f70f2c8c73bef9",
+      "dependencies": []
+    },
+    {
+      "path": "TriggeredCameraShake.lua",
+      "content_hash": "fnv1a64:bedabfb9ddfc08fe",
+      "dependencies": []
+    },
+    {
+      "path": "TriggeredParticle.lua",
+      "content_hash": "fnv1a64:fd5b2c8df9332ca0",
+      "dependencies": []
+    },
+    {
+      "path": "TripAlarm.lua",
+      "content_hash": "fnv1a64:0181fdfcd7f340d0",
+      "dependencies": []
+    }
+  ],
+  "entries": [
+    "Airlock.lua",
+    "AlarmBeacon.lua",
+    "AmmoPickup.lua",
+    "Apparition.lua",
+    "ArrowTrap.lua",
+    "CollapsingFloor.lua",
+    "CollectObjective.lua",
+    "CombinationLock.lua",
+    "Conveyor.lua",
+    "Countdown.lua",
+    "Crusher.lua",
+    "DamageableObject.lua",
+    "DestroyObjective.lua",
+    "Dispenser.lua",
+    "ElectricalHazard.lua",
+    "FlickeringLight.lua",
+    "Fusebox.lua",
+    "GarageDoor.lua",
+    "HealthPickup.lua",
+    "HingedDoor.lua",
+    "InventoryPickup.lua",
+    "ItemLock.lua",
+    "JumpScare.lua",
+    "Ladder.lua",
+    "Lift.lua",
+    "MeteorStrike.lua",
+    "MovingPlatform.lua",
+    "MultiSwitch.lua",
+    "OneWayDoor.lua",
+    "PressurePlate.lua",
+    "ProximityMine.lua",
+    "RandomAmbientSound.lua",
+    "ReadableDocument.lua",
+    "Rockfall.lua",
+    "RotatingMachinery.lua",
+    "SearchableContainer.lua",
+    "SecretArea.lua",
+    "SpikeTrap.lua",
+    "SwitchableLight.lua",
+    "SwitchSequence.lua",
+    "TimedSwitch.lua",
+    "ToxicZone.lua",
+    "Trapdoor.lua",
+    "TriggeredCameraShake.lua",
+    "TriggeredParticle.lua",
+    "TripAlarm.lua"
+  ]
+}

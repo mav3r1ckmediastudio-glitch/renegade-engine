@@ -202,6 +202,15 @@ if(WIN32)
         FOLDER "Renegade/Packaging"
     )
 
+    set(alpha_actions_output "${CMAKE_BINARY_DIR}/Studio/$<CONFIG>/Content/ScriptLibrary/RenegadeAlphaActions")
+    add_custom_target(RenegadeAlphaActionLibrary
+        COMMAND ${CMAKE_COMMAND} -E remove_directory "${alpha_actions_output}"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/Library/Scripts/RenegadeAlphaActions" "${alpha_actions_output}"
+        VERBATIM
+    )
+    add_dependencies(RenegadeStudio RenegadeAlphaActionLibrary)
+
     include(Studio/S1AInspectorSectionFramework.cmake)
     include(Studio/S1BInspectorMigration.cmake)
     include(Studio/S4BScriptAttachmentInspector.cmake)
@@ -211,6 +220,16 @@ if(WIN32)
     include(Studio/Phase5Gate9.cmake)
     include(Studio/Phase6Gate3.cmake)
     add_subdirectory(Runtime)
+    foreach(meteor_target RenegadeRuntime RenegadeStudio)
+        add_custom_target(${meteor_target}MeteorTextures
+            COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${meteor_target}>/Content/Particles/Meteor"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${CMAKE_SOURCE_DIR}/assets/particles/TextureLibrary/01_fire_1.png"
+                "${CMAKE_SOURCE_DIR}/assets/particles/TextureLibrary/07_smoke_14.png"
+                "$<TARGET_FILE_DIR:${meteor_target}>/Content/Particles/Meteor"
+            VERBATIM)
+        add_dependencies(${meteor_target} ${meteor_target}MeteorTextures)
+    endforeach()
     include(Runtime/S3GovernedLuaRuntime.cmake)
     add_custom_target(RenegadeZoneScriptLibrary
         COMMAND ${CMAKE_COMMAND} -E copy_directory

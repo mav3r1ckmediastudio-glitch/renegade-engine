@@ -231,6 +231,113 @@ namespace renegade::runtime
             const bridge::StableId&, const bridge::StableId&)> inventoryGatewayProvider;
         RuntimeDialogueScriptApi dialogueApi;
         bridge::HurtFeedbackService hurtFeedback;
+        std::function<void(XMFLOAT3,float,bool)> groundImpact;
+        static int GroundImpactLua(lua_State* state)
+        {
+            auto* host=FromUpvalue(state);
+            XMFLOAT3 position;
+            std::string error;
+            if (!host || !host->groundImpact) return PushFalseError(state,"No effect presentation host.");
+            if (!ReadVector3Table(state,1,position,error)) return PushFalseError(state,error);
+            const double radius=lua_tonumber(state,2);
+            if (lua_type(state,2)!=LUA_TNUMBER || !std::isfinite(radius) || radius<=0 || radius>50 ||
+                !lua_isboolean(state,3)) return PushFalseError(state,"Expected radius and a sound toggle.");
+            host->groundImpact(position,static_cast<float>(radius),lua_toboolean(state,3)!=0);
+            lua_pushboolean(state,1);return 1;
+        }
+        std::function<bool(int)> addAmmo;
+        static int AddAmmoLua(lua_State* state)
+        {
+            auto* host = FromUpvalue(state);
+            if (!host || !host->addAmmo || !lua_isinteger(state,1) || lua_gettop(state)!=1)
+                return PushFalseError(state,"Ammo needs an integer and an equipped firearm.");
+            const auto rounds = lua_tointeger(state,1);
+            if (rounds<1 || rounds>10000 || !host->addAmmo(static_cast<int>(rounds)))
+                return PushFalseError(state,"No ammunition accepted.");
+            lua_pushboolean(state,1); return 1;
+        }
+        template<bool player>
+        static int SetVelocityLua(lua_State* state)
+        {
+            auto* host=FromUpvalue(state);
+            if (!host || !host->scene) return PushFalseError(state,"No active level.");
+            wi::ecs::Entity entity=wi::ecs::INVALID_ENTITY;
+            if (lua_gettop(state) != (player ? 1 : 2))
+                return PushFalseError(state,"Unexpected velocity arguments.");
+            std::string error;
+            if (player && host->playerState) entity=host->playerState->entity;
+            if (!player) {
+                RuntimeScriptEntityReference ref;
+                RuntimeScriptEntityApi api(*host->scene,host->entitiesById,host->generation);
+                if (!host->ReadEntityReferenceForApi(state,1,ref,error) || !api.Resolve(ref,entity,error))
+                    return PushFalseError(state,error);
+            }
+            XMFLOAT3 velocity;
+            if (!ReadVector3Table(state,player?1:2,velocity,error)) return PushFalseError(state,error);
+            auto* body=host->scene->rigidbodies.GetComponent(entity);
+            if (!body || !body->physicsobject) return PushFalseError(state,"Physics body unavailable.");
+            wi::physics::SetLinearVelocity(*body,velocity);
+            lua_pushboolean(state,1); return 1;
+        }
+        std::function<bool(float)> changeHealth;
+        static int ChangeHealthLua(lua_State* state)
+        {
+            auto* host = FromUpvalue(state);
+            const double amount = lua_tonumber(state,1);
+            if (!host || !host->changeHealth || lua_gettop(state) != 1 ||
+                lua_type(state,1) != LUA_TNUMBER || !std::isfinite(amount) || std::abs(amount) > 1e6)
+                return PushFalseError(state,"Expected a finite health change and a running player.");
+            if (!host->changeHealth(static_cast<float>(amount)))
+                return PushFalseError(state,"No live player is available.");
+            lua_pushboolean(state,1);
+            return 1;
+        }
+
+        static int RaycastLua(lua_State* state)
+        {
+            auto* host = FromUpvalue(state);
+            XMFLOAT3 start, end;
+            std::string error;
+            if (!host || !host->scene) return PushNilError(state,"Physics needs an active scene.");
+            if (!ReadVector3Table(state,1,start,error) || !ReadVector3Table(state,2,end,error))
+                return PushNilError(state,error);
+            const XMFLOAT3 delta = {end.x-start.x,end.y-start.y,end.z-start.z};
+            const float length = wi::math::Length(delta);
+            if (!std::isfinite(length) || length < .00001f || length > 1000000)
+                return PushNilError(state,"Specify two distinct finite endpoints within physics range.");
+            const wi::primitive::Ray ray(start,delta,0,length);
+            const auto hit = wi::physics::Intersects(*host->scene,ray);
+            if (!hit.IsValid()) { lua_pushnil(state); return 1; }
+            lua_newtable(state);
+            PushVector3Table(state,hit.position); lua_setfield(state,-2,"position");
+            PushVector3Table(state,hit.normal); lua_setfield(state,-2,"normal");
+            const auto id = bridge::PersistentEntityId(*host->scene,hit.entity);
+            if (!id.empty()) { host->PushEntityRef(id); lua_setfield(state,-2,"entity"); }
+            return 1;
+        }
+
+        float shakeStrength = 0;
+        float shakeRemaining = 0;
+        float shakeDuration = 0;
+        static int CameraShakeLua(lua_State* state)
+        {
+            auto* owner = FromUpvalue(state);
+            const double strength = lua_tonumber(state, 1);
+            const double seconds = lua_tonumber(state, 2);
+            if (!owner || !owner->running || lua_gettop(state) != 2 ||
+                lua_type(state, 1) != LUA_TNUMBER || lua_type(state, 2) != LUA_TNUMBER ||
+                !std::isfinite(strength) || !std::isfinite(seconds) ||
+                strength < 0 || strength > 1 || seconds <= 0 || seconds > 10)
+                return PushFalseError(state, "Pass strength (0 to 1 metre) and duration (up to 10 seconds).");
+            const float current = owner->shakeDuration > 0
+                ? owner->shakeStrength * owner->shakeRemaining / owner->shakeDuration : 0;
+            if (strength >= current) {
+                owner->shakeStrength = static_cast<float>(strength);
+                owner->shakeDuration = owner->shakeRemaining = static_cast<float>(seconds);
+            }
+            lua_pushboolean(state, 1);
+            return 1;
+        }
         std::function<bool(float,std::optional<float>,std::string&)> hurtPulse;std::function<void()> hurtClear;
         std::function<bool(bool,std::string&)> worldMapSet;
         std::function<bool()> worldMapGet;
@@ -843,6 +950,33 @@ namespace renegade::runtime
                 owner->entitiesById,
                 owner->generation);
             if (!api.SetLocalScale(reference, scale, error))
+                return PushFalseError(state, error);
+
+            lua_pushboolean(state, 1);
+            return 1;
+        }
+        static int TransformRotateLocalLua(lua_State* state)
+        {
+            Impl* owner = FromUpvalue(state);
+            if (owner == nullptr || owner->scene == nullptr)
+                return PushFalseError(
+                    state,
+                    "Transform API is not bound to an active Level.");
+
+            RuntimeScriptEntityReference reference;
+            XMFLOAT3 radians;
+            std::string error;
+            if (!owner->ReadEntityReferenceForApi(state, 1, reference, error) ||
+                !ReadVector3Table(state, 2, radians, error))
+            {
+                return PushFalseError(state, error);
+            }
+
+            RuntimeScriptEntityApi api(
+                *owner->scene,
+                owner->entitiesById,
+                owner->generation);
+            if (!api.RotateLocal(reference, radians, error))
                 return PushFalseError(state, error);
 
             lua_pushboolean(state, 1);
@@ -1815,6 +1949,9 @@ namespace renegade::runtime
             lua_pushlightuserdata(lua, this);
             lua_pushcclosure(lua, TransformSetLocalScaleLua, 1);
             lua_setfield(lua, -2, "set_local_scale");
+            lua_pushlightuserdata(lua, this);
+            lua_pushcclosure(lua, TransformRotateLocalLua, 1);
+            lua_setfield(lua, -2, "rotate_local");
             lua_setfield(lua, -2, "transform");
 
             lua_newtable(lua);
@@ -1822,10 +1959,23 @@ namespace renegade::runtime
             lua_pushlightuserdata(lua,this);lua_pushcclosure(lua,LightGetStateLua,1);lua_setfield(lua,-2,"get_state");
             lua_pushlightuserdata(lua,this);lua_pushcclosure(lua,LightSetStateLua,1);lua_setfield(lua,-2,"set_state");
             lua_setfield(lua,-2,"light");
+            lua_newtable(lua);
+            lua_pushlightuserdata(lua, this);
+            lua_pushcclosure(lua, CameraShakeLua, 1);
+            lua_setfield(lua, -2, "shake");
+            lua_setfield(lua, -2, "camera");
+            lua_newtable(lua);
+            lua_pushlightuserdata(lua, this);
+            lua_pushcclosure(lua, GroundImpactLua, 1);
+            lua_setfield(lua,-2,"ground_impact");
+            lua_setfield(lua,-2,"effects");
             RegisterParticleLua();
             RegisterNavigationLua();RegisterLocationLua();RegisterMinimapLua();RegisterWorldMapLua();RegisterHurtLua();
 
             lua_newtable(lua);
+            lua_pushlightuserdata(lua, this);
+            lua_pushcclosure(lua, RaycastLua, 1);
+            lua_setfield(lua, -2, "raycast");
             lua_pushlightuserdata(lua, this);
             lua_pushcclosure(lua, BreakDestructibleLua, 1);
             lua_setfield(lua, -2, "break_destructible");
@@ -1835,6 +1985,9 @@ namespace renegade::runtime
             lua_pushlightuserdata(lua, this);
             lua_pushcclosure(lua, DriveScriptedFlightLua, 1);
             lua_setfield(lua, -2, "vtol_pilot_drive");
+            lua_pushlightuserdata(lua, this);
+            lua_pushcclosure(lua, SetVelocityLua<false>, 1);
+            lua_setfield(lua, -2, "set_velocity");
             lua_setfield(lua, -2, "physics");
 
             lua_newtable(lua);
@@ -1856,6 +2009,15 @@ namespace renegade::runtime
             lua_pushcclosure(lua, PlayerGetPitchLua, 1);
             lua_setfield(lua, -2, "get_pitch");
             lua_pushlightuserdata(lua,this);lua_pushcclosure(lua,PlayerWeaponAmmoLua,1);lua_setfield(lua,-2,"weapon_ammo");
+            lua_pushlightuserdata(lua, this);
+            lua_pushcclosure(lua, ChangeHealthLua, 1);
+            lua_setfield(lua, -2, "change_health");
+            lua_pushlightuserdata(lua, this);
+            lua_pushcclosure(lua, SetVelocityLua<true>, 1);
+            lua_setfield(lua, -2, "set_velocity");
+            lua_pushlightuserdata(lua, this);
+            lua_pushcclosure(lua, AddAmmoLua, 1);
+            lua_setfield(lua, -2, "add_ammo");
             lua_setfield(lua, -2, "player");
 
             lua_newtable(lua);
@@ -2627,6 +2789,7 @@ namespace renegade::runtime
 
         void StopScene() noexcept
         {
+            shakeRemaining = shakeDuration = shakeStrength = 0;
 
             entityOwnersBySource.clear();
             weatherTransition = bridge::WeatherTransitionController{};
@@ -2868,6 +3031,7 @@ namespace renegade::runtime
             std::isfinite(dt) ? dt : 0.0f,
             0.0f,
             0.25f);
+        impl_->shakeRemaining = std::max(0.f, impl_->shakeRemaining - safeDelta);
         if (impl_->weatherTransition.IsActive())
         {
             // Advance with the same clamped, pause-aware game delta as creator
@@ -2949,6 +3113,26 @@ namespace renegade::runtime
     {
         if (impl_ != nullptr)
             impl_->Shutdown();
+    }
+
+    void RuntimeScriptRuntime::SetGroundImpact(std::function<void(XMFLOAT3,float,bool)> present)
+    {
+        impl_->groundImpact=std::move(present);
+    }
+
+    void RuntimeScriptRuntime::SetAmmoPickup(std::function<bool(int)> grant)
+    {
+        impl_->addAmmo=std::move(grant);
+    }
+
+    void RuntimeScriptRuntime::SetPlayerHealthChange(std::function<bool(float)> change)
+    {
+        impl_->changeHealth = std::move(change);
+    }
+
+    float RuntimeScriptRuntime::CameraShakeStrength() const noexcept
+    {
+        return impl_->shakeDuration > 0 ? impl_->shakeStrength * impl_->shakeRemaining / impl_->shakeDuration : 0;
     }
 
     bool RuntimeScriptRuntime::IsInitialized() const noexcept

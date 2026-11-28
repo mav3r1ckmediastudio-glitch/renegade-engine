@@ -1075,6 +1075,11 @@ namespace renegade::studio
         // explicitly mutable delivery list.
         std::vector<bridge::WindowsGameBundledResource> deliveryResources(
             bundledResources.begin(), bundledResources.end());
+        for (const char* file : {"01_fire_1.png", "07_smoke_14.png"}) {
+            const std::string relative=std::string("Content/Particles/Meteor/")+file;
+            deliveryResources.push_back({std::string("renegade-meteor-")+file,
+                (studioDirectory / fs::u8path(relative)).generic_u8string(),relative});
+        }
         // Effect-owned vector field variants are required Runtime support.
         for(int variant=0;variant<7;++variant) {
             const auto relative="Content/particles/MovementField"+std::to_string(variant)+".cso";
