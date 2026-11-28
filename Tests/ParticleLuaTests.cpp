@@ -161,11 +161,13 @@ return {
                  "meteor smoke outlasts the flame and hot head");
      } else if (spawned != wi::ecs::INVALID_ENTITY) {
          const auto impact = CaptureParticleEffect(scene, spawned);
-         Check(impact.layers.size() == 5, "stock impact has fire, smoke, flash, dust and ejecta");
-         if (impact.layers.size() == 5)
+         Check(impact.layers.size() == 6, "stock impact has fire, smoke, flash, dust, ejecta and rising embers");
+         if (impact.layers.size() == 6)
              Check(impact.layers[2].emitter.life < impact.layers[0].emitter.life &&
                  impact.layers[0].emitter.life < impact.layers[1].emitter.life &&
-                 impact.layers[4].emitter.gravity.y < 0, "impact timing and falling ejecta");
+                 impact.layers[4].emitter.gravity.y < 0 && impact.layers[5].emitter.gravity.y > 0 &&
+                 impact.layers[5].emitter.life > impact.layers[0].emitter.life,
+                 "ejecta fall while long-lived embers rise after the fireball");
      }
  }
  foreign.Clear();

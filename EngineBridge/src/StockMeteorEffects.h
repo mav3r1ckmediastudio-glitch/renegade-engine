@@ -169,6 +169,32 @@ namespace renegade::bridge
             effect.layers.push_back(flash);
             effect.layers.push_back(dust);
             effect.layers.push_back(embers);
+
+            auto updraft = embers;
+            updraft.id = GenerateStableId();
+            updraft.name = "Rising embers";
+            updraft.shape.type = ParticleShapeType::Cylinder;
+            updraft.shape.radius = 5.2f;
+            updraft.shape.surface = true;
+            updraft.shape.height = .9f;
+            updraft.emitter.burstOnCreate = 260;
+            updraft.emitter.size = .38f;
+            updraft.emitter.scaleY = 1.3f;
+            updraft.emitter.velocity = {-.65f,2.9f,.28f};
+            updraft.emitter.normalFactor = 3.2f;
+            updraft.emitter.gravity = {-.18f,.85f,.12f};
+            updraft.emitter.drag = .99f;
+            updraft.emitter.life = 3.1f;
+            updraft.emitter.randomLife = .65f;
+            updraft.emitter.color = {1.f,.52f,.09f,1.f};
+            updraft.emitter.emissiveColor = {1.f,.51f,.085f};
+            updraft.emitter.emissiveStrength = 13.f;
+            updraft.sizeVariation = .52f;
+            updraft.speedVariation = .43f;
+            updraft.lifetime.enabled = true;
+            updraft.lifetime.keys = {{0,.32f,{1,1,1,0}}, {.16f,1.f,{1,1,1,1}},
+                {.72f,.92f,{1,.88f,.44f,1}}, {1,.24f,{1,.22f,.04f,0}}};
+            effect.layers.push_back(updraft);
         }
         return effect;
     }
