@@ -1,3 +1,9 @@
+# HUD wizard walkthroughs
+
+Implementation `b25aa09a` adds minimap and animated bottle guides to the Screen wizard. See the feature matrix and docs/UI_DESIGNER_GUIDANCE_RELEASE_REQUIREMENTS.md. The three Studio files and two authoring documents are listed in the implementation commit.
+
+On DESIGN the Release Studio executable linked, RenegadeMinimapTests.exe reported zero failures, and both guides were exercised in a disposable Screen. Added a minimap, opened its native settings and saved. Added an animated bottle, chose Health, previewed at 46%, saved and inspected the Screen on disk for the minimap and player binding. Native screenshots are in docs/evidence/ui-designer-hud-guides. Gameplay playback was not repeated for this editor-only change. Follow-up branch preserves the CI run for PR 207; integrate with the next alpha work.
+
 # UI Designer alpha wizard and contextual help | 28 November 2026
 
 Implementation `4be652a9` adds guided Screen creation, destination routing, HUD indicators and contextual tooltips on the shared behaviour and footstep branch. The owner approved the replacement water sounds for alpha. See docs/UI_DESIGNER_GUIDANCE_RELEASE_REQUIREMENTS.md for the authoring workflow and remaining release coverage.
