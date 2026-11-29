@@ -9,6 +9,14 @@ namespace renegade::studio
 class ScreenControlTour
 {
 public:
+    // A modal clips scrolling controls; a canvas tour may also spotlight a live region.
+    struct Surface {
+        const wi::gui::Window* modal = nullptr;
+        XMFLOAT4 region{};
+        Surface() = default;
+        Surface(const wi::gui::Window& window) : modal(&window) {}
+        Surface(XMFLOAT4 bounds) : region(bounds) {}
+    };
     struct Step {
         const wi::gui::Widget* first;
         const wi::gui::Widget* last;
@@ -19,10 +27,11 @@ public:
         bool footer = false;
     };
     void Start(std::vector<Step> steps) { steps_ = std::move(steps); index_ = 0; swallow_ = true; }
+    bool Last() const { return Active() && index_+1==steps_.size(); }
     void Stop() { steps_.clear(); }
     bool Active() const { return !steps_.empty(); }
 
-    bool Consume(const wi::Canvas& canvas,const wi::gui::Window& modal)
+    bool Consume(const wi::Canvas& canvas,const Surface& surface)
     {
         if (!Active()) return false;
         const bool down = wi::input::Down(wi::input::MOUSE_BUTTON_LEFT);
@@ -32,7 +41,7 @@ public:
         }
         if (!wi::input::Press(wi::input::MOUSE_BUTTON_LEFT)) return false;
         const auto mouse = wi::input::GetPointer();
-        const auto layout = Layout(canvas,modal);
+        const auto layout = Layout(canvas,surface);
         if (layout.card.Contains(mouse.x,mouse.y)) {
             if (layout.exit.Contains(mouse.x,mouse.y)) Stop();
             else if (index_ && layout.back.Contains(mouse.x,mouse.y)) --index_;
@@ -42,13 +51,13 @@ public:
         return true;
     }
 
-    void Render(const wi::Canvas& canvas,const wi::gui::Window& modal,wi::graphics::CommandList cmd) const
+    void Render(const wi::Canvas& canvas,const Surface& surface,wi::graphics::CommandList cmd) const
     {
         if (!Active()) return;
         wi::graphics::Rect full{0,0,long(canvas.GetPhysicalWidth()),long(canvas.GetPhysicalHeight())};
         wi::graphics::GetDevice()->BindScissorRects(1,&full,cmd);
         const float w=float(canvas.GetLogicalWidth()), h=float(canvas.GetLogicalHeight());
-        const auto layout=Layout(canvas,modal);
+        const auto layout=Layout(canvas,surface);
         const auto t=layout.target, c=layout.card;
         const wi::Color shade(20,21,23,205), orange(255,147,61,255), white(246,246,246,255);
         Rect({0,0,w,t.y},shade,cmd);
@@ -61,7 +70,7 @@ public:
         }
         Rect(c,wi::Color(29,31,35,255),cmd); Rect({c.x,c.y,c.w,3},orange,cmd);
         const auto& s=steps_[index_];
-        Text(std::to_string(index_+1)+" / "+std::to_string(steps_.size())+"   "+s.heading,c.x+14,c.y+10,18,orange,cmd);
+        Text((steps_.size()>1 ? std::to_string(index_+1)+" / "+std::to_string(steps_.size())+"   " : std::string{})+s.heading,c.x+14,c.y+10,18,orange,cmd);
         Text(s.instruction,c.x+14,c.y+40,15,white,cmd);
         Text(t.h>0 && t.w>0 ? s.detail : "Scroll the editor to reveal this control.",c.x+14,c.y+61,15,white,cmd);
         Button(layout.exit,"Exit guide",cmd);
@@ -74,24 +83,28 @@ private:
         bool Contains(float px,float py) const {return px>=x && px<x+w && py>=y && py<y+h;}
     };
     struct Placement {Box target,card,exit,back,next;};
-    Placement Layout(const wi::Canvas& canvas,const wi::gui::Window& modal) const
+    Placement Layout(const wi::Canvas& canvas,const Surface& surface) const
     {
         const float w=float(canvas.GetLogicalWidth()), h=float(canvas.GetLogicalHeight());
         const auto& step=steps_[index_];
-        const auto a=step.first->GetPos(), b=step.last->GetPos();
-        const auto as=step.first->GetSize(), bs=step.last->GetSize();
-        const auto origin=modal.GetPos(), size=modal.GetSize();
-        float left=std::clamp(std::min(a.x,b.x)-6,origin.x,origin.x+size.x);
-        float right=std::clamp(std::max(a.x+as.x,b.x+bs.x)+6+step.extraRight,origin.x,origin.x+size.x);
-        const float topLimit=origin.y+(step.footer?0:38);
-        const float bottomLimit=std::max(topLimit,origin.y+size.y-(step.footer?0:76));
-        float top=std::clamp(std::min(a.y,b.y)-5,topLimit,bottomLimit);
-        float bottom=std::clamp(std::max(a.y+as.y,b.y+bs.y)+5,topLimit,bottomLimit);
-        Box t{left,top,right-left,bottom-top};
+        Box t{surface.region.x,surface.region.y,surface.region.z,surface.region.w};
+        if(step.first && step.last) {
+            const auto a=step.first->GetPos(), b=step.last->GetPos();
+            const auto as=step.first->GetSize(), bs=step.last->GetSize();
+            const auto origin=surface.modal?surface.modal->GetPos():XMFLOAT2(0,0);
+            const auto size=surface.modal?surface.modal->GetSize():XMFLOAT2(w,h);
+            float left=std::clamp(std::min(a.x,b.x)-6,origin.x,origin.x+size.x);
+            float right=std::clamp(std::max(a.x+as.x,b.x+bs.x)+6+step.extraRight,origin.x,origin.x+size.x);
+            const float topLimit=origin.y+(!surface.modal||step.footer?0:38);
+            const float bottomLimit=std::max(topLimit,origin.y+size.y-(!surface.modal||step.footer?0:76));
+            float top=std::clamp(std::min(a.y,b.y)-5,topLimit,bottomLimit);
+            float bottom=std::clamp(std::max(a.y+as.y,b.y+bs.y)+5,topLimit,bottomLimit);
+            t={left,top,right-left,bottom-top};
+        }
         const float cw=std::min(430.f,w-16), ch=126.f;
-        float cy=bottom+10;
-        if(cy+ch>h-8) cy=std::max(8.f,top-ch-10);
-        Box c{std::clamp(left,8.f,std::max(8.f,w-cw-8)),cy,cw,ch};
+        float cy=t.y+t.h+10;
+        if(cy+ch>h-8) cy=std::max(8.f,t.y-ch-10);
+        Box c{std::clamp(t.x,8.f,std::max(8.f,w-cw-8)),cy,cw,ch};
         return {t,c,{c.x+14,c.y+88,92,28},{c.x+c.w-158,c.y+88,66,28},{c.x+c.w-82,c.y+88,68,28}};
     }
     static void Rect(Box b,wi::Color col,wi::graphics::CommandList cmd) {

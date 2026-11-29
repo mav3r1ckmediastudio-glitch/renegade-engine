@@ -27,6 +27,10 @@ source for a requirement or decision.
 - Keep work bounded to one clear outcome with acceptance criteria.
 - Do not silently broaden platform scope beyond Windows x64/DX12.
 
+## Studio wizard authoring
+
+Guide creators on the screen where they perform the task. Use the shared control tour to dim the surrounding interface, outline the live choice or control, and attach an instruction to it. Keep the highlighted controls usable and let creators exit and replay guidance. Verify the real path from entry to completion in Studio. See docs/UI_DESIGNER_GUIDANCE_RELEASE_REQUIREMENTS.md.
+
 ## Required completion evidence
 
 - Build or test the intended configuration when the environment supports it.

@@ -57,7 +57,8 @@ namespace renegade::studio
             closePreview_.SetTooltip("Return to editing this screen. You can also press Esc.");
             closePreview_.SetSize(XMFLOAT2(160,32));
             closePreview_.OnClick([this](const wi::gui::EventArgs&){closeRequested_=true;});
-            workspace_.OnPreviewRequested([this](){startRequested_=true;});
+            workspace_.OnPreviewRequested([this](bool guided){wizardPreview_=guided;startRequested_=true;});
+            workspace_.OnWizardBasicInspector([this](){advancedInspector_.ShowBasicForWizard();SyncAdvancedInspectorMode();});
             workspace_.OnUiBudgetsRequested([this](){advancedInspector_.OpenUiBudgets();advancedExpanded_=true;workspace_.SetInspectorSuppressed(true);});
             workspace_.OnPortableLibraryRequested([this](bool publish){PortableLibrary(publish);});
             workspace_.OnGameplayAttributesRequested([this](){advancedInspector_.OpenGameplayAttributes();advancedExpanded_=true;workspace_.SetInspectorSuppressed(true);});
@@ -188,6 +189,7 @@ namespace renegade::studio
                 closePreview_.SetPos(XMFLOAT2(std::max(0.f,GetLogicalWidth()-168.f),8));
                 if(closeRequested_ || wi::input::Press(wi::input::KEYBOARD_BUTTON_ESCAPE))
                 {EndInteractivePreview();return;}
+                if(closePreview_.tour.Consume(*this,PreviewCloseButton::Area(*this))) return;
                 wi::RenderPath2D::Update(dt);
                 if(closeRequested_){EndInteractivePreview();return;}
                 livePresenter_.UpdateInput(*this,liveController_,true,dt);
@@ -587,7 +589,18 @@ namespace renegade::studio
         bridge::ScreenAuthoringSession session_;
         runtime::RuntimeScreenController liveController_;
         runtime::RuntimeScreenPresenter livePresenter_;
-        RenegadeButton closePreview_;
+        class PreviewCloseButton : public RenegadeButton {
+        public:
+            ScreenControlTour tour;
+            static XMFLOAT4 Area(const wi::Canvas& c) {
+                return {0,48,float(c.GetLogicalWidth()),std::max(1.f,float(c.GetLogicalHeight())-48)};
+            }
+            void Render(const wi::Canvas& c,wi::graphics::CommandList cmd) const override {
+                RenegadeButton::Render(c,cmd);
+                tour.Render(c,Area(c),cmd);
+            }
+        } closePreview_;
+        bool wizardPreview_ = false;
         PreviewRoute previewRoute_;
         std::string previewNode_, authorNode_, previewAction_, previewWidget_;
         std::optional<bridge::ScreenDocument> nextPreview_;
@@ -601,6 +614,8 @@ namespace renegade::studio
             nextPreview_.reset();
             previewOverride_.reset();
             previewAction_.clear();
+            closePreview_.tour.Stop();
+            const bool resumeWizard=std::exchange(wizardPreview_,false);
             if(!interactive_)return;
             GetGUI().RemoveWidget(&closePreview_);
             livePresenter_.Reset(*this);
@@ -611,6 +626,7 @@ namespace renegade::studio
             workspace_.SetVisible(open_);
             workspace_.SetEnabled(false);
             resumeAfterRelease_=true;
+            if(resumeWizard) workspace_.ResumeWizardTasks();
             // Reattachment is a layout lifecycle change even when the native
             // window dimensions match the cached pre-preview dimensions.
             lastWidth_=lastHeight_=-1;
@@ -624,7 +640,12 @@ namespace renegade::studio
         {
             bridge::ScreenDocument screen;
             std::string error;
-            if(!interactive_)workspace_.FinishEditingGesture();
+            if(!interactive_) {
+                workspace_.FinishEditingGesture();
+                if(wizardPreview_) closePreview_.tour.Start({
+                    {nullptr,nullptr,"Test the screen","Try a button to follow its destination.","Choose Next when you want to return to editing."},
+                    {&closePreview_,&closePreview_,"Return to the editor","Click Close preview or press Esc.","The wizard returns to this screen's setup choices."}});
+            }
             if(interactive_)GetGUI().RemoveWidget(&closePreview_);
             livePresenter_.Reset(*this);
             GetGUI().AddWidget(&closePreview_);

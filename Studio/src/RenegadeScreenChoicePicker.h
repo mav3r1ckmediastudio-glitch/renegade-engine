@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ScreenControlTour.h"
 #include <algorithm>
 #include <cmath>
 #include <set>
@@ -38,6 +39,31 @@ namespace renegade::studio
             openingPointerDown_ = wi::input::Down(wi::input::MOUSE_BUTTON_LEFT);
         }
 
+        void OpenGuided(const char* heading,const char* instruction,const char* detail,
+            std::string title,std::vector<Choice> choices,std::string currentValue,
+            std::function<void(const std::string&)> selected)
+        {
+            Open(std::move(title),std::move(choices),std::move(currentValue),std::move(selected));
+            Annotate(heading,instruction,detail);
+        }
+        void Annotate(const char* heading,const char* instruction,const char* detail)
+        {
+            guide_.Start({{nullptr,nullptr,heading,instruction,detail}});
+        }
+        void UpdateGuided(const wi::Canvas& canvas)
+        {
+            if (guide_.Consume(canvas,GuideBounds())) {
+                if (!guide_.Active()) Close();
+                return;
+            }
+            Update();
+        }
+        void RenderGuided(const wi::Canvas& canvas,wi::graphics::CommandList cmd) const
+        {
+            Render(cmd);
+            if (open_) guide_.Render(canvas,GuideBounds(),cmd);
+        }
+
         using Checked = std::set<std::string>;
         void OpenChecklist(std::string title, std::vector<Choice> choices,
             std::function<void(const Checked&)> accept)
@@ -48,6 +74,7 @@ namespace renegade::studio
 
         void Close() noexcept
         {
+            guide_.Stop();
             checked_.clear();
             accept_ = {};
             open_ = false;
@@ -175,6 +202,8 @@ namespace renegade::studio
         }
 
     private:
+        ScreenControlTour guide_;
+        XMFLOAT4 GuideBounds() const {return {x_-2,y_-2,width_+4,height_+4};}
         Checked checked_;
         std::function<void(const Checked&)> accept_;
         static constexpr float HeaderHeight = 48.0f;
