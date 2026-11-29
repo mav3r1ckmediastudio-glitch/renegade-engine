@@ -54,6 +54,7 @@ namespace renegade::studio
             workspace_.Create();
             closePreview_.Create("Close interactive preview");
             closePreview_.SetText("Close preview (Esc)");
+            closePreview_.SetTooltip("Return to editing this screen. You can also press Esc.");
             closePreview_.SetSize(XMFLOAT2(160,32));
             closePreview_.OnClick([this](const wi::gui::EventArgs&){closeRequested_=true;});
             workspace_.OnPreviewRequested([this](){startRequested_=true;});
@@ -416,6 +417,9 @@ namespace renegade::studio
         void SetProjectDefaultHud(bridge::StableId id)
         {workspace_.SetProjectDefaultHud(std::move(id));}
 
+        void OnCreateWizardScreen(std::function<void(size_t)> callback) { workspace_.OnCreateWizardScreen(std::move(callback)); }
+        void ContinueWizardOn(const bridge::StableId& document) { workspace_.ContinueWizardOn(document); }
+        void ReportWizardError(const std::string& error) { workspace_.ReportLibraryStatus(error); }
         void OnOpenProjectScreen(
             std::function<void(const bridge::StableId&)> callback)
         {
@@ -639,6 +643,7 @@ namespace renegade::studio
                     [this](runtime::RuntimeActionRequest event){previewAction_=event.actionId;previewWidget_=event.widgetId;},error))
                 {
                     closePreview_.SetText("Close preview (Esc)");
+                    closePreview_.SetTooltip("Return to editing this screen. You can also press Esc.");
                     closePreview_.priority_change=true;
                     return;
                 }

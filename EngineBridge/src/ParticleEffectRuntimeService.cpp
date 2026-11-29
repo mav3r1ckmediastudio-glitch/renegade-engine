@@ -1,9 +1,28 @@
 #include "renegade/bridge/ParticleEffectRuntimeService.h"
 #include "renegade/bridge/MaterialTextureAssetService.h"
+#include "StockMeteorEffects.h"
+#include "StockMeteorBody.h"
+#include <filesystem>
 #include <algorithm>
 #include <cmath>
 namespace renegade::bridge {
 namespace { bool Finite(const XMFLOAT3& p){return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z);} }
+namespace {
+void ApplyMeteorLightPulse(wi::scene::Scene& scene, wi::ecs::Entity light, float peak) {
+    auto& keys = scene.animation_datas.Create(light);
+    keys.keyframe_times = {0.f,.08f,.32f,.85f};
+    keys.keyframe_data = {peak,peak*.71f,peak*.20f,0.f};
+    auto& pulse = scene.animations.Create(light);
+    pulse.samplers.emplace_back().data = light;
+    auto& channel = pulse.channels.emplace_back();
+    channel.target = light;
+    channel.samplerIndex = 0;
+    channel.path = wi::scene::AnimationComponent::AnimationChannel::Path::LIGHT_INTENSITY;
+    pulse.end = .85f;
+    pulse.SetPlayOnce();
+    pulse.Play();
+}
+}
 ParticleEffectRuntimeService::ParticleEffectRuntimeService(wi::scene::Scene& s,std::string r,StableId p):scene_(s),root_(std::move(r)),project_(std::move(p)){}
 ParticleEffectRuntimeService::~ParticleEffectRuntimeService(){Clear();}
 const std::vector<ParticleEffect>& ParticleEffectRuntimeService::Presets(std::string& error){
@@ -30,9 +49,23 @@ ParticleEffectRuntimeService::Live* ParticleEffectRuntimeService::Track(wi::ecs:
 }
 wi::ecs::Entity ParticleEffectRuntimeService::Spawn(const std::string& key,const XMFLOAT3& position,std::string& error){
  if(!Finite(position)){error="Particle position must be finite.";return wi::ecs::INVALID_ENTITY;}
- const auto& catalog=Presets(error);if(!error.empty())return wi::ecs::INVALID_ENTITY;
+ ParticleEffect stock;
  const ParticleEffect* preset=nullptr;
- for(auto& p:catalog)if(p.id==key||p.name==key){if(preset&&preset->id!=p.id){error="Preset name is ambiguous; use its preset ID.";return wi::ecs::INVALID_ENTITY;}preset=&p;}
+ if (key == "builtin:meteor-trail" || key == "builtin:meteor-impact") {
+     stock = MakeStockMeteorEffect(key == "builtin:meteor-impact");
+     preset = &stock;
+ } else {
+     const auto& catalog = Presets(error);
+     if (!error.empty()) return wi::ecs::INVALID_ENTITY;
+     for (const auto& candidate : catalog) {
+         if (candidate.id != key && candidate.name != key) continue;
+         if (preset && preset->id != candidate.id) {
+             error = "Preset name is ambiguous; use its preset ID.";
+             return wi::ecs::INVALID_ENTITY;
+         }
+         preset = &candidate;
+     }
+ }
  if(!preset){error="Particle preset was not found in this project.";return wi::ecs::INVALID_ENTITY;}
  // Explicit spawn reclaims references removed by native parent/NPC deletion.
  for(auto i=live_.begin();i!=live_.end();)if(!scene_.transforms.Contains(i->first)||PersistentEntityId(scene_,i->first)!=i->second.id)i=live_.erase(i);else ++i;
@@ -40,7 +73,52 @@ wi::ecs::Entity ParticleEffectRuntimeService::Spawn(const std::string& key,const
  if(spawned>=1024){error="Runtime particle instance limit reached.";return wi::ecs::INVALID_ENTITY;}
  ParticleEffectCommand command(scene_,root_,project_,*preset,wi::ecs::INVALID_ENTITY,position);
  if(!command.Execute()){error=command.Error();return wi::ecs::INVALID_ENTITY;}
- const auto e=command.Entity();auto* v=Track(e,error);if(!v){scene_.Entity_Remove(e);return wi::ecs::INVALID_ENTITY;}v->spawned=true;return e;
+ const auto e=command.Entity();auto* v=Track(e,error);if(!v){scene_.Entity_Remove(e);return wi::ecs::INVALID_ENTITY;}v->spawned=true;
+ if (preset == &stock && wi::graphics::GetDevice()) {
+     if (key == "builtin:meteor-trail") {
+         AttachMeteorBody(scene_, e);
+         const auto glow = scene_.Entity_CreateLight("Meteor glow", {}, {1.f,.35f,.045f}, 65.f, 18.f);
+         scene_.Component_Attach(glow,e,true);
+         auto* airborne = scene_.lights.GetComponent(glow);
+         airborne->SetVolumetricsEnabled(true);
+         airborne->SetVolumetricCloudsEnabled(true);
+         airborne->volumetric_boost = .12f;
+     } else {
+         const auto flash = scene_.Entity_CreateLight("Meteor impact flash", {0,2,0},
+             {1.f,.48f,.14f}, 480.f, 32.f);
+         scene_.Component_Attach(flash,e,true);
+         ApplyMeteorLightPulse(scene_,flash,480.f);
+         auto* blast = scene_.lights.GetComponent(flash);
+         blast->SetVolumetricsEnabled(true);
+         blast->volumetric_boost = 1.4f;
+
+         // A local bounce at cloud base lets high cloud decks catch the same pulse.
+         const auto& weather = scene_.weather;
+         if (weather.IsVolumetricClouds()) {
+             const float base = weather.volumetricCloudParameters.cloudStartHeight;
+             const float height = std::max(0.f,base-position.y);
+             const float radius = std::clamp(height*.42f,70.f,850.f);
+             const auto bounce = scene_.Entity_CreateLight("Meteor cloud reflection",
+                 {0,height+radius*.14f,0},{1.f,.42f,.13f},60.f,radius);
+             scene_.Component_Attach(bounce,e,true);
+             scene_.lights.GetComponent(bounce)->SetVolumetricCloudsEnabled(true);
+             ApplyMeteorLightPulse(scene_,bounce,60.f);
+         }
+     }
+     const auto folder = std::filesystem::u8path(wi::helper::GetExecutablePath()).parent_path() /
+         "Content/Particles/Meteor";
+     for (size_t i=0;i<v->layers.size();++i) {
+         auto* material=scene_.materials.GetComponent(v->layers[i]);
+         if (!material) continue;
+         const auto file=folder / ((i==1 || (key=="builtin:meteor-impact" && i==3)) ? "07_smoke_14.png" : "01_fire_1.png");
+         auto texture=wi::resourcemanager::Load(file.generic_u8string());
+         if (texture.IsValid()) {
+             material->textures[wi::scene::MaterialComponent::BASECOLORMAP].resource=texture;
+             material->SetDirty();
+         }
+     }
+ }
+ return e;
 }
 void ParticleEffectRuntimeService::Apply(wi::ecs::Entity root,Live& v,bool restart){
  ApplyParticleEffectFieldMetadata(scene_,root,v.effect.fields);

@@ -77,6 +77,10 @@ namespace renegade::runtime
             const RuntimeScriptEntityReference& reference,
             const XMFLOAT3& scale,
             std::string& error) const;
+        [[nodiscard]] bool RotateLocal(
+            const RuntimeScriptEntityReference& reference,
+            const XMFLOAT3& radians,
+            std::string& error) const;
 
         bool GetLightState(const RuntimeScriptEntityReference&,RuntimeLightAnimationState&,std::string&) const;
         bool SetLightState(const RuntimeScriptEntityReference&,const RuntimeLightAnimationState&,std::string&) const;

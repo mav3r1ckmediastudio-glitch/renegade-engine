@@ -204,6 +204,27 @@ namespace renegade::runtime
         return true;
     }
 
+    bool RuntimeScriptEntityApi::RotateLocal(
+        const RuntimeScriptEntityReference& reference,
+        const XMFLOAT3& radians,
+        std::string& error) const
+    {
+        if (!IsFinite(radians))
+        {
+            error = "Transform radians must contain finite numbers.";
+            return false;
+        }
+
+        wi::scene::TransformComponent* transform = nullptr;
+        if (!ResolveTransform(reference, transform, error))
+            return false;
+        transform->RotateRollPitchYaw(radians);
+        transform->SetDirty();
+        transform->UpdateTransform();
+        error.clear();
+        return true;
+    }
+
 
     bool RuntimeScriptEntityApi::GetLightState(const RuntimeScriptEntityReference& ref,RuntimeLightAnimationState& s,std::string& error) const {
         wi::ecs::Entity e;if(!Resolve(ref,e,error))return false;

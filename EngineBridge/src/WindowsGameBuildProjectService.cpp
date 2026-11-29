@@ -1,6 +1,8 @@
 #include "renegade/bridge/ParticleEffectRuntimeDependencies.h"
 #include "renegade/bridge/WindowsGameBuildProjectService.h"
+#include "renegade/bridge/FootstepOverrides.h"
 #include "renegade/bridge/ImpactAudioService.h"
+#include "renegade/bridge/ScriptDocumentService.h"
 #include "renegade/bridge/SceneDocumentService.h"
 #include "renegade/bridge/InventoryDependencyProvider.h"
 
@@ -201,6 +203,48 @@ namespace renegade::bridge
                 companion.requirement = DependencyRequirement::Required;
                 companion.provenance = "lp06.scene_identity_companion";
                 emit(companion);
+                if (!VisitFootstepOverrides(context.projectRoot, [&](const std::string& path, const DependencyPathResult&) {
+                    DependencyCandidate clip;
+                    clip.declaredPath = path;
+                    clip.dependencyClass = DependencyClass::Audio;
+                    clip.requirement = DependencyRequirement::Required;
+                    clip.provenance = "player.footstep_override";
+                    emit(clip);
+                    return true;
+                }, error)) return false;
+                const auto scriptPath = ScriptDocumentPathForScene(context.source->projectRelativePath);
+                const auto safe = ResolveDependencyPath(context.projectRoot,scriptPath);
+                if (!safe.accepted) { error="Invalid scene script companion path."; return false; }
+                if (safe.exists) {
+                    const auto root=fs::u8path(context.projectRoot);
+                    DocumentEnvelope identity;
+                    ScriptDocument scripts;
+                    if (!ReadDocumentEnvelope((root/fs::u8path(companion.declaredPath)).generic_u8string(),identity,error) ||
+                        !ReadScriptDocument((root/fs::u8path(scriptPath)).generic_u8string(),
+                            identity.projectId,identity.documentId,scripts,error))
+                        return false;
+                    const auto include=[&](const std::string& path,DependencyClass kind,bool optional=false) {
+                        if (path.empty()) return;
+                        DependencyCandidate item;
+                        item.declaredPath=path;
+                        item.dependencyClass=kind;
+                        item.requirement=optional ? DependencyRequirement::Optional : DependencyRequirement::Required;
+                        item.provenance="scene.creator_scripts";
+                        emit(item);
+                    };
+                    include(scriptPath,DependencyClass::GeneratedData);
+                    for (const auto& attachment : scripts.attachments) {
+                        include(attachment.sourcePath,DependencyClass::Script);
+                        for (const auto& dependency : attachment.dependencies)
+                            include(dependency.pathHint,dependency.kind==ScriptDependencyKind::ScriptModule
+                                ? DependencyClass::Script : DependencyClass::Data,dependency.optional);
+                        for (const auto& property : attachment.properties) {
+                            if (property.type==ScriptPropertyType::Audio) include(property.pathHint,DependencyClass::Audio);
+                            if (property.type==ScriptPropertyType::AssetReference || property.type==ScriptPropertyType::Animation)
+                                include(property.pathHint,DependencyClass::Data);
+                        }
+                    }
+                }
                 error.clear();
                 return true;
             }

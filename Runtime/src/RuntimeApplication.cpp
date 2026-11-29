@@ -866,6 +866,7 @@ namespace renegade::runtime
         // benchmark environment, never active for real players.
         const char* g13e14Trace=std::getenv("RENEGADE_G13E14_PLAYER_TRACE");
         static std::uint64_t g13e14Frame=0;
+        if (!gameplayFrame) footsteps_.Suspend();
         if(g13e14Trace && gameplayFrame) ++g13e14Frame;
         bridge::WorldPickupFrame pickupFrame;
         // The inventory Screen owns input while open, even if ordinary
@@ -972,6 +973,7 @@ namespace renegade::runtime
                 vehicleTrial.Sync(scenes_.GetScene(), scenes_.Revision());
                 vehicleTrial.Tick(scenes_.GetScene(), player_, gameplayInput_,
                     gameplayInputAllowed && !paused_ && !inventoryOverlayOpen_ && !combatState_.playerDead, dt);
+                if (!player_.IsSpawned() || vehicleTrial.Active()) footsteps_.Suspend();
                 if (player_.IsSpawned() && !vehicleTrial.Active())
                 {
                     if (!paused_)
@@ -1010,6 +1012,16 @@ namespace renegade::runtime
                         (paused_||!collisionReady) ? 0.0f : dt);
                     auto* body = scenes_.GetScene().rigidbodies.GetComponent(player_.entity);
                     const bool grounded = body == nullptr || wi::physics::IsCharacterGroundSupported(*body);
+                    XMFLOAT3 footstepPosition{};
+                    if (gameplayInputAllowed && !paused_ && !inventoryOverlayOpen_ && !combatState_.playerDead &&
+                        bridge::GetPhysicsPosition(scenes_.GetScene(), player_.entity, footstepPosition)) {
+                        const auto& movement = gameplayInput.player;
+                        const bool moving = proofWalkForward_ || g13e14Trace ||
+                            movement.moveForward != 0.f || movement.moveRight != 0.f;
+                        footsteps_.Update(scenes_.GetScene(), player_.entity,
+                            std::filesystem::u8path(startupResult_.project.rootPath), footstepPosition, moving,
+                            (proofWalkForward_ || movement.sprintDown), movement.jumpPressed, playerSettings_.walkSpeed, dt);
+                    } else footsteps_.Suspend();
                     auto triggerInput=gameplayInput;
                     if(activeWeaponSlot_<preparedWeapons_.size())triggerInput.firePressed=RuntimeWeaponEffects::Trigger(
                         gameplayInput.firePressed,gameplayInput.fireDown,preparedWeapons_[activeWeaponSlot_].shotProfile,playerViewAnimation_.loadedShells);
@@ -2204,6 +2216,11 @@ namespace renegade::runtime
                 ";x=" + std::to_string(p.x) + ";y=" + std::to_string(p.y) +
                 ";z=" + std::to_string(p.z),
                 impact.source.ownerSubjectId, impact.contact.targetSubjectId}, ignored);
+            if (impact.damage > 0 && parent != wi::ecs::INVALID_ENTITY) {
+                const auto id=bridge::PersistentEntityId(scene,parent);
+                if (!id.empty())
+                    (void)emit({0,"damage",std::to_string(impact.damage),impact.source.ownerSubjectId,id},ignored);
+            }
             // Existing damage integration seam; contacts/effects work independently
             // of usable Player/NPC health authoring.
             const auto damage = ApplyProjectileCharacterImpact(
@@ -2252,6 +2269,7 @@ namespace renegade::runtime
         if (playerSceneRevision_ == scenes_.Revision())
             return;
 
+        footsteps_.Reset();
         combatState_.hurt.Reset();renderer_.SetHurtCameraShake({});
         player_ = {};
         playerViewRig_ = {};
@@ -3838,6 +3856,44 @@ namespace renegade::runtime
             return creatorScripts_.EnqueueGameplayEvent(std::move(event), error);
         });
         creatorScripts_.SetDialogueApi(dialogue_.ScriptApi(scenes_.GetScene(), renderer_));
+        creatorScripts_.SetGroundImpact([this, sound=wi::audio::Sound{}, voice=wi::audio::SoundInstance{}]
+            (XMFLOAT3 position,float radius,bool audible) mutable {
+            auto& scene=scenes_.GetScene();
+            const auto ground=wi::physics::Intersects(scene,wi::primitive::Ray(
+                XMFLOAT3(position.x,position.y+1,position.z),XMFLOAT3(0,-1,0),0,4));
+            if (ground.IsValid()) {
+                bridge::ProjectileImpact mark{};
+                mark.contact.position=ProjectileBridgeVector(ground.position);
+                mark.contact.normal=ProjectileBridgeVector(ground.normal);
+                mark.contact.surfaceType=bridge::ImpactSurfaceType::Concrete;
+                projectileVisuals_.PresentScorch(scene,mark,ground.entity,"Meteor scorch",radius);
+            }
+            if (!audible || !renderer_.camera) return;
+            const float distance=wi::math::Distance(renderer_.camera->Eye,position);
+            const float volume=std::clamp(1.f-distance/110.f,0.f,1.f);
+            if (volume<=0) return;
+            if (!sound.IsValid()) {
+                const auto file=std::filesystem::u8path(wi::helper::GetExecutablePath()).parent_path() /
+                    "Content/weather/thunder/default3d/thunder_booming_01.wav";
+                if (!wi::audio::CreateSound(file.generic_u8string(),&sound)) return;
+            }
+            if (wi::audio::CreateSoundInstance(&sound,&voice)) {
+                wi::audio::SetVolume(volume,&voice);
+                wi::audio::Play(&voice);
+            }
+        });
+        creatorScripts_.SetAmmoPickup([this](int count) {
+            auto& v=playerViewAnimation_;
+            auto ammo=CapturePlayerWeaponAmmo(&v,{},0);
+            if (!ammo.available || ammo.reloading || v.loadedShells>=v.firearm.capacity) return false;
+            v.loadedShells=std::min<int>(v.firearm.capacity,v.loadedShells+count);
+            return true;
+        });
+        creatorScripts_.SetPlayerHealthChange([this](float amount) {
+            if (!player_.IsSpawned() || combatState_.playerDead) return false;
+            ApplyZoneHealth(amount);
+            return true;
+        });
         creatorScripts_.SetHurtFeedbackApi([this](float amount,std::optional<float> bearing,std::string& error){
             if(!player_.IsSpawned()||combatState_.playerDead){error="No live player for hurt feedback.";return false;}
             combatState_.hurt.Damage(amount,combatState_.playerMaxHealth,bearing);return true;
@@ -3925,6 +3981,9 @@ namespace renegade::runtime
 
     void RuntimeApplication::StopCreatorScripts() noexcept
     {
+        creatorScripts_.SetGroundImpact({});
+        creatorScripts_.SetAmmoPickup({});
+        creatorScripts_.SetPlayerHealthChange({});
         creatorScripts_.SetHurtFeedbackApi({},{});
         worldMapOverlay_.Reset(renderer_);worldMapOpen_=false;worldMapCloseRequested_=false;
         minimapCameras_.Reset(scenes_.GetScene());actorNavigationTargets_.clear();
@@ -5244,6 +5303,8 @@ namespace renegade::runtime
             {"health_fraction",std::to_string(feedback.healthFraction)},{"hit_sequence",feedback.sequence},
             {"last_hit_age",std::to_string(feedback.hits.empty()?-1:feedback.hits.back().age)},
             {"seconds",std::to_string(feedback.seconds)},{"paused",paused_},{"shake",std::to_string(shake)}});
+        if (!paused_ && !worldMapOpen_ && !uiAccessibility_.reducedMotion)
+            shake = std::max(shake,creatorScripts_.CameraShakeStrength());
         const auto seconds=feedback.seconds;
         renderer_.SetHurtCameraShake({std::sin(seconds*113)*shake,std::sin(seconds*149)*shake*.7f});
     }

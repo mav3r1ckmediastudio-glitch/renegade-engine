@@ -1,5 +1,6 @@
 #include "renegade/bridge/BuildService.h"
 #include "renegade/bridge/FlowService.h"
+#include "renegade/bridge/ScriptDocumentService.h"
 #include "renegade/bridge/InventoryService.h"
 #include "renegade/bridge/InventoryItemCatalogueService.h"
 #include "renegade/bridge/ProjectService.h"
@@ -261,6 +262,33 @@ int main(int argc, char** argv)
     WindowsGameBuildProjectState state;
     if (!PrepareWindowsGameBuildProjectState(project, state, error))
         return Fail(root, "owner-build project preparation failed: " + error);
+
+    // A reachable scene carries its attached Lua into the standalone player.
+    {
+        const std::string scene = "Content/Scenes/LevelOne.wiscene";
+        const std::string companion = ScriptDocumentPathForScene(scene);
+        DocumentEnvelope identity;
+        if (!ReadDocumentEnvelope(levelOne.generic_u8string() + ".rmeta", identity, error))
+            return Fail(root, "read script owner identity: " + error);
+        auto scripts = CreateScriptDocument(project.projectId, identity.documentId, scene, "export-test");
+        ScriptSourceBinding source;
+        source.sourceId = GenerateStableId();
+        source.sourcePath = "Content/Scripts/PackageRegression.lua";
+        fs::create_directories((projectRoot / source.sourcePath).parent_path());
+        std::ofstream(projectRoot / source.sourcePath) << "return {}";
+        auto attachment = CreateScriptAttachment(ScriptScope::Level, {}, source);
+        attachment.presentation = ScriptPresentation::GlobalScript;
+        scripts.attachments.push_back(attachment);
+        if (!WriteScriptDocument((projectRoot / companion).generic_u8string(), scripts, error))
+            return Fail(root, "write attached script fixture: " + error);
+        WindowsGameBuildProjectState scripted;
+        if (!PrepareWindowsGameBuildProjectState(project, scripted, error) ||
+            !FindNode(scripted.dependencyGraph, companion) ||
+            !FindNode(scripted.dependencyGraph, source.sourcePath))
+            return Fail(root, "standalone export lost an attached script: " + error);
+        fs::remove(projectRoot / source.sourcePath);
+        fs::remove(projectRoot / companion);
+    }
 
     // A package closure must not delete unrelated saved creator assets or
     // their dependencies from the source project's catalog.

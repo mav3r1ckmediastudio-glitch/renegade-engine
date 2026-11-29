@@ -29,6 +29,10 @@ local p=renegade.particles
 local first
 return {
  on_start=function(self)
+  assert(renegade.camera.shake(.2, .5))
+  assert(not renegade.camera.shake(-1,1))
+  assert(not renegade.player.change_health(1))
+  assert(not renegade.physics.raycast({x=0,y=0,z=0},{x=0,y=2,z=0}))
   assert(p.contract_version==1 and #p.presets()==1)
   local presets=p.presets()
   assert(presets[1].name=="Lua test effect")
@@ -121,8 +125,9 @@ return {
   auto captured=CaptureParticleEffect(scene,spawned);Check(captured.layers.size()==3&&captured.fields.size()==1&&captured.fields[0].strength==3,"runtime field changes reach native metadata");
   Check(scene.transforms.GetComponent(spawned)->translation_local.y==1,"root transform reaches native scene");
  }
+ Check(runtime.CameraShakeStrength()>.19f,"authored camera shake active");
  runtime.Update(.02f);Check(runtime.DisabledInstanceCount()==0,"update controls");
- runtime.StopScene();Check(scene.emitters.GetCount()==0&&scene.transforms.Contains(owner),"scene stop removes spawned effects and preserves owner");
+ runtime.StopScene();Check(runtime.CameraShakeStrength()==0,"clear shake on stop");Check(scene.emitters.GetCount()==0&&scene.transforms.Contains(owner),"scene stop removes spawned effects and preserves owner");
  Check(Read(presetPath)==original,"Lua never writes the saved preset");
  // Placed effects are controllable and survive runtime cleanup.
  ParticleEffectCommand place(scene,folder.string(),project,effect);Check(place.Execute(),"place fixture");
@@ -144,6 +149,28 @@ return {
  // Cross-project catalog does not expose this project's presets.
  ParticleEffectRuntimeService foreign(scene,folder.string(),GenerateStableId());
  Check(foreign.Spawn(effect.id,{},error)==wi::ecs::INVALID_ENTITY,"cross-project preset rejection");
+ for (const auto* key : {"builtin:meteor-trail", "builtin:meteor-impact"}) {
+     const auto spawned = foreign.Spawn(key, {}, error);
+     Check(spawned != wi::ecs::INVALID_ENTITY, std::string("stock effect in fresh project: ") + key + " " + error);
+     if (spawned != wi::ecs::INVALID_ENTITY && std::string(key) == "builtin:meteor-trail") {
+         const auto flight = CaptureParticleEffect(scene, spawned);
+         Check(flight.layers.size() == 4, "stock flight has fire, smoke, head and embers");
+         if (flight.layers.size() == 4)
+             Check(flight.layers[1].emitter.life > flight.layers[0].emitter.life &&
+                 flight.layers[0].emitter.life > flight.layers[2].emitter.life,
+                 "meteor smoke outlasts the flame and hot head");
+     } else if (spawned != wi::ecs::INVALID_ENTITY) {
+         const auto impact = CaptureParticleEffect(scene, spawned);
+         Check(impact.layers.size() == 6, "stock impact has fire, smoke, flash, dust, ejecta and rising embers");
+         if (impact.layers.size() == 6)
+             Check(impact.layers[2].emitter.life < impact.layers[0].emitter.life &&
+                 impact.layers[0].emitter.life < impact.layers[1].emitter.life &&
+                 impact.layers[4].emitter.gravity.y < 0 && impact.layers[5].emitter.gravity.y > 0 &&
+                 impact.layers[5].emitter.life > impact.layers[0].emitter.life,
+                 "ejecta fall while long-lived embers rise after the fireball");
+     }
+ }
+ foreign.Clear();
  // Governed catalog dependency closure works after originals are unavailable.
  if(argc>1){
   std::vector<ParticleTextureEntry> textures;Check(ReadIncludedParticleTextures(argv[1],textures,error),"read texture fixture catalog");

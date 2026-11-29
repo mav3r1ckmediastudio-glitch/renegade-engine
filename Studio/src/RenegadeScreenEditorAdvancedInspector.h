@@ -335,6 +335,19 @@ namespace renegade::studio
                 widget->SetShadowRadius(0.0f);
                 widget->SetVisible(false);
             }
+            toggleButton_.SetTooltip("Switch between everyday controls and the advanced Inspector.");
+            stylePageButton_.SetTooltip("Edit the selected element's normal, hover and pressed appearance.");
+            textPageButton_.SetTooltip("Choose a font, align text and control wrapping.");
+            bindingPageButton_.SetTooltip("Choose resources and button actions for this element.");
+            dataPageButton_.SetTooltip("Show gameplay values in this element.");
+            compositionPageButton_.SetTooltip("Set how this screen layers with other screens and handles input.");
+            layoutPageButton_.SetTooltip("Adjust alignment, grouping and responsive layout.");
+            interactionPageButton_.SetTooltip("Choose what happens when this element receives an interaction.");
+            componentPageButton_.SetTooltip("Inspect the selected linked component and its overrides.");
+            controlPageButton_.SetTooltip("Set the starting value of a control.");
+            themePageButton_.SetTooltip("Choose a shared theme and edit local overrides.");
+            simulationPageButton_.SetTooltip("Preview the screen with sample or available runtime values.");
+            animationPageButton_.SetTooltip("Edit and preview element animations and screen transitions.");
             created_ = true;
         }
 
@@ -607,10 +620,19 @@ namespace renegade::studio
                 colorPicker_.Update(canvas,dt);
                 return;
             }
-            for (auto* widget : AllControls())
-            {
-                if (widget->IsVisible()) widget->Update(canvas, dt);
+            std::string help;
+            XMFLOAT4 anchor{};
+            const auto pointer=wi::input::GetPointer();
+            for (auto* widget : AllControls()) {
+                if (!widget->IsVisible()) continue;
+                widget->Update(canvas, dt);
+                const auto pos=widget->GetPos(), size=widget->GetSize();
+                const XMFLOAT4 bounds{pos.x,pos.y,size.x,size.y};
+                if (!widget->GetTooltip().empty() && icons::Contains(bounds,pointer)) {
+                    help=widget->GetTooltip(); anchor=bounds;
+                }
             }
+            inspectorHelp_.Update(help,anchor,dt);
             dataInspector_.Update(canvas,dt);
             compositionInspector_.Update(canvas,dt);
             interactionInspector_.Update(canvas,dt);
@@ -643,7 +665,8 @@ namespace renegade::studio
                     panelY_ + panelHeight_ - 22.0f, 7,
                     wi::Color(135, 151, 159, 255), cmd);
             }
-            for (const auto* widget : AllControlsConst())
+            const auto controls = AllControlsConst();
+            for (const auto* widget : controls)
             {
                 if (widget->IsVisible())
                 {
@@ -670,6 +693,7 @@ namespace renegade::studio
             ApplyScissor(canvas,scissorRect,cmd);
             dataInspector_.Render(canvas,cmd);
             ApplyScissor(canvas,scissorRect,cmd);
+            if (!HasOpenPopup()) inspectorHelp_.Render(canvas,cmd);
             choicePicker_.Render(cmd);
             colorPicker_.Render(canvas,cmd);
             ApplyScissor(canvas,scissorRect,cmd);gameplayAttributeInspector_.Render(canvas,cmd);
@@ -2088,6 +2112,7 @@ namespace renegade::studio
         std::string projectRoot_;
         std::uint64_t observedRevision_ = 0;
         bridge::StableId selectedId_;
+        icons::Tooltip inspectorHelp_;
         bool created_ = false;
         bool expanded_ = false;
         Page page_ = Page::Style;

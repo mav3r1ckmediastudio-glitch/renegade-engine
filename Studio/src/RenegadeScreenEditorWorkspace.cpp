@@ -1,3 +1,4 @@
+#include "renegade/bridge/ProjectUiScaffoldService.h"
 #include "renegade/bridge/ScreenAmmoCounter.h"
 #include "renegade/bridge/WorldLocationService.h"
 #include "ScreenNavigationEditor.h"
@@ -172,6 +173,11 @@ namespace renegade::studio
             ? "SCREEN READY // SHARED RUNTIME PREVIEW"
             : "NO SCREEN OPEN";
         RefreshInspector();
+        if (!wizardDocument_.empty() && session_ && session_->IsLoaded()) {
+            const bool resume = wizardDocument_ == session_->Document().envelope.documentId;
+            wizardDocument_.clear();
+            if (resume) OpenWizardTasks();
+        }
     }
 
     void RenegadeScreenEditorWorkspace::Clear() noexcept
@@ -182,6 +188,7 @@ namespace renegade::studio
         if(hurtEditor_)hurtEditor_->Close();hurtEditorOpen_=false;
         if(minimapEditor_)minimapEditor_->Close();minimapEditorOpen_=false;
         carouselEditorOpen_=false;
+        screenSettingsPicker_.Close();
         session_ = nullptr;
         renderer_ = nullptr;
         selectedWidgetId_.clear();
@@ -359,6 +366,100 @@ namespace renegade::studio
             });
     }
 
+    void RenegadeScreenEditorWorkspace::OpenScreenWizard()
+    {
+        if (!session_ || !session_->IsLoaded()) return;
+        const auto current = session_->Document().envelope.documentId;
+        screenSettingsPicker_.Open("SCREEN SETUP", {
+            {"Customise this screen", "current"}, {"Use a project screen", "existing"},
+            {"Create from a template", "new"}}, {}, [this,current](const std::string& choice) {
+            if (!session_ || !session_->IsLoaded() || session_->Document().envelope.documentId != current) return;
+            if (choice == "current") { OpenWizardTasks(); return; }
+            std::vector<RenegadeScreenChoicePicker::Choice> rows;
+            if (choice == "new") {
+                const auto& names = bridge::ProjectUiScaffoldTemplateNames();
+                rows.push_back({"Back","back"});
+                for (const auto& name : names) rows.push_back({name,name});
+                screenSettingsPicker_.Open("CREATE FROM TEMPLATE",std::move(rows),{},[this](const std::string& name) {
+                    if (name=="back") { OpenScreenWizard(); return; }
+                    const auto& catalog = bridge::ProjectUiScaffoldTemplateNames();
+                    auto it = std::find(catalog.begin(),catalog.end(),name);
+                    if (it == catalog.end() || !createWizardScreen_) return;
+                    const size_t index=static_cast<size_t>(it-catalog.begin());
+                    screenSettingsPicker_.Open("CREATE "+name+" SCREEN",{{"Create editable screen","create"},{"Back","back"}},{},
+                        [this,index](const std::string& answer) {
+                            if (answer=="back") { OpenScreenWizard(); return; }
+                            if (SavePendingBeforeNavigation()) createWizardScreen_(index);
+                        });
+                });
+                return;
+            }
+            for (const auto& entry : projectScreens_)
+                if (entry.available && !entry.documentId.empty())
+                    rows.push_back({entry.name,entry.nodeId.empty()?entry.documentId:entry.nodeId});
+            rows.push_back({"Back","back"});
+            screenSettingsPicker_.Open("CHOOSE PROJECT SCREEN",std::move(rows),{},[this](const std::string& id) {
+                if (id=="back") { OpenScreenWizard(); return; }
+                for (const auto& entry : projectScreens_) {
+                    if (!entry.available || (entry.nodeId.empty()?entry.documentId:entry.nodeId) != id) continue;
+                    if (entry.current) { OpenWizardTasks(); return; }
+                    if (!SavePendingBeforeNavigation()) return;
+                    wizardDocument_ = entry.documentId;
+                    if (!entry.nodeId.empty() && openProjectScreen_) openProjectScreen_(id);
+                    else if (openLibraryDocument_) openLibraryDocument_(id);
+                    return;
+                }
+            });
+        });
+    }
+
+    void RenegadeScreenEditorWorkspace::OpenWizardTasks()
+    {
+        if (!session_ || !session_->IsLoaded()) return;
+        std::vector<RenegadeScreenChoicePicker::Choice> choices;
+        const auto& widgets = session_->Document().widgets;
+        if (!widgets.empty()) choices.push_back({"Customise an element","edit"});
+        if (std::any_of(widgets.begin(),widgets.end(),[](const auto& widget) {
+            return widget.kind == bridge::ScreenWidgetKind::Button;
+        })) choices.push_back({"Set a button destination","route"});
+        choices.push_back({"Add a HUD indicator","indicator"});
+        choices.push_back({"Try interactive Preview","preview"});
+        choices.push_back({"Back","back"});
+        screenSettingsPicker_.Open("SET UP THIS SCREEN",std::move(choices),{},[this](const std::string& value) {
+            if (value == "preview") { if (previewRequested_) previewRequested_(); }
+            else if (value=="back") OpenScreenWizard();
+            else if (value=="indicator") {
+                screenSettingsPicker_.Open("ADD HUD INDICATOR",{{"Player health bar","health"},{"Player ammo count","ammo"},
+                    {"Animated liquid vial","vial"},{"Back","back"}},{},[this](const std::string& item) {
+                    if (item=="back") { OpenWizardTasks(); return; }
+                    if (item=="vial") InsertUiPrefab((std::filesystem::u8path(wi::helper::GetExecutablePath()).parent_path()/
+                        "Content/UI/Prefabs/AnimatedVial").generic_u8string());
+                    else CreatePalettePreset(item=="health"?6:8);
+                });
+            } else ChooseWizardWidget(value == "route");
+        });
+    }
+
+    void RenegadeScreenEditorWorkspace::ChooseWizardWidget(bool route)
+    {
+        std::vector<RenegadeScreenChoicePicker::Choice> choices;
+        for (const auto& widget : session_->Document().widgets)
+            if (!route || widget.kind == bridge::ScreenWidgetKind::Button)
+                choices.push_back({widget.name.empty()?widget.text:widget.name,widget.id});
+        choices.push_back({"Back","back"});
+        screenSettingsPicker_.Open(route?"CHOOSE A BUTTON":"CHOOSE AN ELEMENT",std::move(choices),{},
+            [this,route](const std::string& id) {
+                if (id=="back") { OpenWizardTasks(); return; }
+                if (!session_ || !session_->FindWidget(id)) return;
+                SelectWidget(id);
+                if (route) { OpenDestinationPicker(true); return; }
+                focusCanvas_ = false; rightCollapsed_ = false;
+                LayoutControls();
+                if (panelLayoutChanged_) panelLayoutChanged_();
+                SetStatus("Edit the selected element in the Inspector. Choose Preview to try it.");
+            });
+    }
+
     void RenegadeScreenEditorWorkspace::OpenProjectHudPicker()
     {
         if(!setProjectHud_){SetStatus("PROJECT HUD SETTINGS UNAVAILABLE");return;}
@@ -522,7 +623,8 @@ namespace renegade::studio
             destinationPicker_.Close();
             const auto documentId = session_->Document().envelope.documentId;
             screenSettingsPicker_.Open("SCREEN SETTINGS",
-                {{"Save current grid as project defaults", "grid-default"},
+                {{"Open screen setup wizard", "wizard"},
+                 {"Save current grid as project defaults", "grid-default"},
                  {"Use project grid defaults for this Screen", "grid-inherit"},
                  {"Menu (navigation required)", "menu"},
                  {"HUD (passive; empty allowed)", "hud"},
@@ -534,10 +636,12 @@ namespace renegade::studio
                 {
                     if (!session_ || !session_->IsLoaded() ||
                         session_->Document().envelope.documentId != documentId) return;
+                    if(value=="wizard"){OpenScreenWizard();return;}
                     if(value=="grid-default" || value=="grid-inherit"){
                         if(!gridSettingsValid_){SetStatus("GRID SETTINGS UNAVAILABLE");return;}
                         auto candidate=projectGrid_;
-                        if(value=="grid-default")candidate.defaults={gridSpacing_,gridVisible_,gridSnapEnabled_};
+                        if(value=="wizard"){OpenScreenWizard();return;}
+                    if(value=="grid-default")candidate.defaults={gridSpacing_,gridVisible_,gridSnapEnabled_};
                         candidate.screens.erase(documentId);std::string error;
                         if(!candidate.Save(gridProjectRoot_,session_->ProjectId(),error)){SetStatus("GRID SAVE FAILED // "+error);return;}
                         LoadProjectGrid();return;
@@ -556,6 +660,10 @@ namespace renegade::studio
                     else RefreshAfterMutation("SCREEN SETTINGS UPDATED");
                 });
         });
+        wizardButton_.Create("Screen setup wizard");
+        wizardButton_.SetText("Wizard");
+        wizardButton_.SetTooltip("Choose a screen or template, customise its elements, connect buttons and preview it.");
+        wizardButton_.OnClick([this](const wi::gui::EventArgs&){ OpenScreenWizard(); });
         previewButton_.Create("Preview screen");
         previewButton_.SetText("PREVIEW");
         previewButton_.OnClick([this](const wi::gui::EventArgs&){if(previewRequested_)previewRequested_();});
@@ -910,6 +1018,32 @@ namespace renegade::studio
             ToggleEnabled();
         });
 
+        previewButton_.SetTooltip("Try the current screen and its button routes. Press Esc to return.");
+        toolboxSearchInput_.SetTooltip("Filter the current library tab by name or category. Clear the search to see every entry.");
+        copyBackgroundButton_.SetTooltip("Choose other project screens to receive this background.");
+        panBackgroundButton_.SetTooltip("Toggle slow movement of the camera background.");
+        videoLoop_.SetTooltip("Repeat this video when it reaches the end.");
+        videoMute_.SetTooltip("Silence the audio track on this video.");
+        nameInput_.SetTooltip("Rename the selected layer in the hierarchy.");
+        textInput_.SetTooltip("Change the words shown to the player. Press Enter to apply.");
+        sizeWidthInput_.SetTooltip("Set the width in design pixels.");
+        sizeHeightInput_.SetTooltip("Set the height in design pixels.");
+        positionXInput_.SetTooltip("Set the horizontal position in design pixels.");
+        positionYInput_.SetTooltip("Set the vertical position in design pixels.");
+        fillInput_.SetTooltip("Set the initial progress from 0 (empty) to 1 (full).");
+        fillDirectionButton_.SetTooltip("Cycle through the directions this progress element can fill.");
+        applyButton_.SetTooltip("Apply the current Inspector values to the selection.");
+        visibleButton_.SetTooltip("Show or hide this layer on the screen.");
+        enabledButton_.SetTooltip("Allow or prevent interaction with this element.");
+        previewSound_.SetTooltip("Listen to the click sound for this button.");
+        defaultSound_.SetTooltip("Use this click sound as the project default.");
+        stateImage_.SetTooltip("Choose artwork for the selected button state.");
+        stateColour_.SetTooltip("Set the colour for the selected button state.");
+        progressFrameButton_.SetTooltip("Choose the image that frames this progress indicator.");
+        progressFillButton_.SetTooltip("Choose the image drawn inside the progress indicator.");
+        inventoryButton_.SetTooltip("Open inventory layout and slot settings.");
+        for (auto& tab : stateTabs_) tab.SetTooltip("Edit this button state: normal, hovered or pressed.");
+
         for (wi::gui::Widget* widget : {
                 static_cast<wi::gui::Widget*>(&returnButton_),
                 static_cast<wi::gui::Widget*>(&saveButton_),
@@ -919,6 +1053,7 @@ namespace renegade::studio
                 static_cast<wi::gui::Widget*>(&screenSettingsButton_),
                 static_cast<wi::gui::Widget*>(&fitCanvasButton_),
                 static_cast<wi::gui::Widget*>(&previewButton_),
+                static_cast<wi::gui::Widget*>(&wizardButton_),
                 static_cast<wi::gui::Widget*>(&copyBackgroundButton_),
                 static_cast<wi::gui::Widget*>(&cameraBackgroundButton_),
                 static_cast<wi::gui::Widget*>(&panBackgroundButton_),
@@ -1006,7 +1141,9 @@ namespace renegade::studio
 
         toolboxSearchInput_.SetPos(XMFLOAT2(12.0f, HeaderHeight + 76.0f));
         toolboxSearchInput_.SetSize(XMFLOAT2(
-            std::max(150.0f, panels_.left - 24.0f), 28.0f));
+            std::max(48.0f, panels_.left - 98.0f), 28.0f));
+        wizardButton_.SetPos(XMFLOAT2(panels_.left-78.0f,HeaderHeight+76.0f));
+        wizardButton_.SetSize(XMFLOAT2(66,28));
 
         float creatorX = 10.0f;
         const float creatorTop = HeaderHeight + 42.0f;
@@ -1150,6 +1287,7 @@ namespace renegade::studio
         gridVisibleButton_.SetVisible(loaded);
         gridSnapButton_.SetVisible(loaded);
         gridSpacingInput_.SetVisible(loaded);
+        wizardButton_.SetVisible(loaded && !focusCanvas_ && !leftCollapsed_);
         toolboxSearchInput_.SetVisible(loaded && !focusCanvas_ && !leftCollapsed_);
         addTextButton_.SetVisible(false);
         addButtonButton_.SetVisible(false);
@@ -1312,6 +1450,23 @@ namespace renegade::studio
         fillInput_.SetVisible(progressReady && !focusCanvas_ && !rightCollapsed_ && !inspectorSuppressed_);
         fillDirectionButton_.SetVisible(progressReady && !focusCanvas_ && !rightCollapsed_ && !inspectorSuppressed_);
         enabledButton_.SetEnabled(selectedReady && bridge::IsScreenInteractive(selected->kind));
+        const auto pointer = wi::input::GetPointer();
+        std::string help;
+        XMFLOAT4 anchor{};
+        if (!focusCanvas_ && !leftCollapsed_ && pointer.x >= 0 && pointer.x < panels_.left &&
+            pointer.y >= HeaderHeight+120 && pointer.y < height_-FooterHeight) {
+            const bool layer = pointer.y >= LayersTop();
+            const float first = layer ? LayersTop() : HeaderHeight+120;
+            anchor = {8,first+26*std::floor((pointer.y-first)/26),panels_.left-16,26};
+            help = layer ? "Select a layer. Ctrl-click to select several; drag between siblings to reorder."
+                         : "Choose a library item to add it. Buttons, videos and carousels can be dragged onto the canvas.";
+        }
+        auto helpFor = [&](const wi::gui::Widget& widget) {
+            if (!widget.IsVisible() || widget.GetTooltip().empty()) return;
+            const auto pos=widget.GetPos(), size=widget.GetSize();
+            XMFLOAT4 bounds{pos.x,pos.y,size.x,size.y};
+            if (icons::Contains(bounds,pointer)) { help=widget.GetTooltip(); anchor=bounds; }
+        };
 
         for (wi::gui::Widget* widget : {
                 static_cast<wi::gui::Widget*>(&returnButton_),
@@ -1322,6 +1477,7 @@ namespace renegade::studio
                 static_cast<wi::gui::Widget*>(&screenSettingsButton_),
                 static_cast<wi::gui::Widget*>(&fitCanvasButton_),
                 static_cast<wi::gui::Widget*>(&previewButton_),
+                static_cast<wi::gui::Widget*>(&wizardButton_),
                 static_cast<wi::gui::Widget*>(&copyBackgroundButton_),
                 static_cast<wi::gui::Widget*>(&cameraBackgroundButton_),
                 static_cast<wi::gui::Widget*>(&panBackgroundButton_),
@@ -1377,7 +1533,7 @@ namespace renegade::studio
                  widget==&sizeWidthInput_ || widget==&sizeHeightInput_ || widget==&applyButton_ ||
                  widget==&visibleButton_ || widget==&enabledButton_))
                 widget->SetVisible(false);
-            if (widget->IsVisible()) widget->Update(canvas, dt);
+            if (widget->IsVisible()) { widget->Update(canvas, dt); helpFor(*widget); }
         }
         const bool inventoryVisible=InventoryAvailable()&&!inspectorSuppressed_&&!focusCanvas_&&!rightCollapsed_;
         inventoryButton_.SetVisible(inventoryVisible);
@@ -1385,6 +1541,8 @@ namespace renegade::studio
         inventoryButton_.SetSize(XMFLOAT2(panels_.right-28-(inventoryElementMode_?118:0),25));
         inventoryButton_.SetText(inventoryElementMode_?"INVENTORY LAYOUT":"INVENTORY");
         if(inventoryVisible)inventoryButton_.Update(canvas,dt);
+        helpFor(inventoryButton_);
+        designerHelp_.Update(help,anchor,dt);
         if(InventoryInspectorActive()) {
             inventoryInspector_.Bind(session_,selectedWidgetId_,[this]{
                 RefreshAfterMutation("INVENTORY UPDATED");
@@ -1423,6 +1581,7 @@ namespace renegade::studio
                 static_cast<const wi::gui::Widget*>(&screenSettingsButton_),
                 static_cast<const wi::gui::Widget*>(&fitCanvasButton_),
                 static_cast<const wi::gui::Widget*>(&previewButton_),
+                static_cast<const wi::gui::Widget*>(&wizardButton_),
                 static_cast<const wi::gui::Widget*>(&copyBackgroundButton_),
                 static_cast<const wi::gui::Widget*>(&cameraBackgroundButton_),
                 static_cast<const wi::gui::Widget*>(&panBackgroundButton_),
@@ -2466,12 +2625,14 @@ namespace renegade::studio
         {liquidEditor_->Update(canvas,dt);return;}
         if(carouselEditor_&&carouselEditor_->IsVisible())
         {carouselEditor_->Update(canvas,dt);return;}
-        if (overlayInputBlocked_) return;
+        if (overlayInputBlocked_) { designerHelp_.Clear(); return; }
+        if (HasOpenPopup()) designerHelp_.Clear();
         // Modal pickers own input before underlying Inspector widgets update.
         // Updating widgets first can replace the picker and callback under its click.
         if (screenSettingsPicker_.IsOpen()) { screenSettingsPicker_.Update(); return; }
         if (basicActionPicker_.IsOpen()) { basicActionPicker_.Update(); return; }
         if (destinationPicker_.IsOpen()) { destinationPicker_.Update(); return; }
+        if (wi::input::Press(wi::input::KEYBOARD_BUTTON_F1)) { OpenScreenWizard(); return; }
         UpdateControls(canvas,dt);
         if(hurtEditor_&&hurtEditor_->IsVisible()){hurtEditor_->Update(canvas,dt);return;}
         if(minimapEditor_&&minimapEditor_->IsVisible()){minimapEditor_->Update(canvas,dt);return;}
@@ -2880,12 +3041,7 @@ namespace renegade::studio
 
         // Toolbar icons need their help after every ordinary control,
         // Inspector and collapse handle, while child pickers remain topmost.
-        for (const auto* button : {&returnButton_, &saveButton_, &undoButton_,
-                &redoButton_, &focusButton_, &fitCanvasButton_})
-        {
-            ApplyScissor(canvas, scissorRect, cmd);
-            button->RenderTooltip(canvas, cmd);
-        }
+        if (!HasOpenPopup() && !overlayInputBlocked_) designerHelp_.Render(canvas, cmd);
         ApplyScissor(canvas, scissorRect, cmd);
         screenSettingsPicker_.Render(cmd);
         basicActionPicker_.Render(cmd);
@@ -3523,7 +3679,7 @@ namespace renegade::studio
             });
     }
 
-    void RenegadeScreenEditorWorkspace::OpenDestinationPicker()
+    void RenegadeScreenEditorWorkspace::OpenDestinationPicker(bool wizard)
     {
         if (!session_ || !session_->IsLoaded() || !openScreenRoute_)
             return;
@@ -3540,10 +3696,10 @@ namespace renegade::studio
             if (contexts.empty()) { SetStatus("ROUTES DISABLED // STANDALONE SCREEN HAS NO FLOW CONTEXT"); return; }
             const auto project = session_->ProjectId(), document = session_->Document().envelope.documentId, selectedButton=button->id;
             destinationPicker_.Open("CHOOSE FLOW CONTEXT", std::move(contexts), {},
-                [this, project, document, selectedButton](const std::string& id) {
+                [this, project, document, selectedButton, wizard](const std::string& id) {
                     if (!session_ || session_->ProjectId()!=project || session_->Document().envelope.documentId!=document ||
                         selectedWidgetId_!=selectedButton || !chooseRouteContext_ || !chooseRouteContext_(id)) return;
-                    routeContext_=id; OpenDestinationPicker();
+                    routeContext_=id; OpenDestinationPicker(wizard);
                 });
             return;
         }
@@ -3563,7 +3719,7 @@ namespace renegade::studio
         const auto contextId = routeContext_;
         destinationPicker_.Open(
             "ON CLICK // OPEN SCREEN", std::move(choices), {},
-            [this, buttonId, documentId, projectId, contextId](const std::string& destinationId)
+            [this, buttonId, documentId, projectId, contextId, wizard](const std::string& destinationId)
             {
                 if (!session_ || !session_->IsLoaded() ||
                     !session_->FindWidget(buttonId) || !openScreenRoute_ ||
@@ -3602,6 +3758,7 @@ namespace renegade::studio
                     SetStatus("STORYFLOW ROUTE UPDATED // CTRL+Z UNDOES ROUTE");
                 }
                 else SetStatus("STORYFLOW DESTINATION ALREADY LINKED");
+                if (wizard) OpenWizardTasks();
             });
     }
 }

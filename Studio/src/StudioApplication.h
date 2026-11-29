@@ -1078,6 +1078,7 @@ namespace renegade::studio
         SceneInspectorComboBox materialBlendMode_;
         wi::gui::Label objectSurfaceLabel_;
         SceneInspectorComboBox materialImpactSurface_;
+        SceneInspectorComboBox objectFootstepSurface_;
         wi::gui::Label materialCoreLabel_;
         SceneInspectorSlider materialBaseColorRed_;
         SceneInspectorSlider materialBaseColorGreen_;

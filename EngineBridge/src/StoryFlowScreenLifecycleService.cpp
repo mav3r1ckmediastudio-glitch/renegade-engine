@@ -381,11 +381,14 @@ namespace renegade::bridge
     StoryFlowNewScreenResult StoryFlowScreenLifecycleService::CreateNewScreen(
         const StoryFlowNewScreenRequest& request) const { return Execute(request, false); }
 
+    StoryFlowNewScreenResult StoryFlowScreenLifecycleService::CreateFromProjectTemplate(
+        const StoryFlowNewScreenRequest& request) const { return Execute(request, false, true); }
+
     StoryFlowNewScreenResult StoryFlowScreenLifecycleService::AdoptExistingScreen(
         const StoryFlowNewScreenRequest& request) const { return Execute(request, true); }
 
     StoryFlowNewScreenResult StoryFlowScreenLifecycleService::Execute(
-        const StoryFlowNewScreenRequest& request, const bool adoptExisting) const
+        const StoryFlowNewScreenRequest& request, const bool adoptExisting, const bool inheritTemplateRoutes) const
     {
         try
         {
@@ -543,6 +546,27 @@ namespace renegade::bridge
             if (!existingFlowNode) candidate.nodes.push_back(std::move(screenNode));
             else for (auto& node : candidate.nodes)
                 if (node.id == result.screenNodeId) node.screenPathHint = screenHint;
+            if (inheritTemplateRoutes) {
+                const auto& names = ProjectUiScaffoldTemplateNames();
+                const auto index = static_cast<size_t>(request.screenTemplate) -
+                    static_cast<size_t>(StoryFlowScreenTemplate::ProjectScaffold);
+                if (index >= names.size())
+                    return Failure(StoryFlowScreenCreateCode::InvalidRequest,"Choose a project screen template.");
+                const auto hint = "Content/Screens/" + names[index] + ".renegade-screen";
+                const auto source = std::find_if(request.flow.nodes.begin(),request.flow.nodes.end(),[&](const FlowNode& n) {
+                    return n.kind == FlowNodeKind::Screen && n.name == names[index] && n.screenPathHint == hint;
+                });
+                if (source != request.flow.nodes.end()) {
+                    for (auto route : request.flow.routes) {
+                        if (route.sourceNodeId != source->id || std::find(result.actionIds.begin(),result.actionIds.end(),
+                            route.outcome) == result.actionIds.end()) continue;
+                        route.id = GenerateStableId();
+                        route.sourceNodeId = result.screenNodeId;
+                        if (route.destinationNodeId == source->id) route.destinationNodeId = result.screenNodeId;
+                        candidate.routes.push_back(std::move(route));
+                    }
+                }
+            }
             if (!ValidateFlowDocument(candidate, request.projectId, error))
             {
                 return Failure(StoryFlowScreenCreateCode::InvalidRequest,

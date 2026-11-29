@@ -6,6 +6,7 @@
 #include "renegade/bridge/DialogueAssetService.h"
 #include "renegade/bridge/DialogueDisplayService.h"
 #include "renegade/bridge/ImpactAudioService.h"
+#include "renegade/bridge/FootstepOverrides.h"
 #include "renegade/bridge/InventoryTestLevelSnapshot.h"
 #include "renegade/bridge/InventoryDependencyProvider.h"
 
@@ -1534,6 +1535,15 @@ namespace renegade::bridge
 
             if (!SnapshotImpactAudio(project.rootPath, created.sessionDirectory, project.projectId, error))
                 return failAndCleanup("Could not snapshot impact audio: " + error);
+            if (!VisitFootstepOverrides(project.rootPath, [&](const std::string& path, const DependencyPathResult& source) {
+                const auto target = NativeSnapshotPath(fs::u8path(created.sessionDirectory) / fs::u8path(path));
+                std::error_code ec;
+                fs::create_directories(target.parent_path(), ec);
+                if (!ec) fs::copy_file(NativeSnapshotPath(fs::u8path(source.absolutePath)), target,
+                                       fs::copy_options::overwrite_existing, ec);
+                if (ec) error = path + ": " + ec.message();
+                return !ec;
+            }, error)) return failAndCleanup("Could not snapshot footstep audio: " + error);
             if (!SnapshotGameplayInput(project, created, error))
                 return failAndCleanup("Could not snapshot gameplay input: " + error);
 

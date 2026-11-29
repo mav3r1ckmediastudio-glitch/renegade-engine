@@ -116,6 +116,10 @@ namespace renegade::runtime
             std::function<void(const bridge::GameplayEvent&)> observer);
 
         void Update(float dt) noexcept;
+        void SetGroundImpact(std::function<void(XMFLOAT3,float,bool)> present);
+        void SetAmmoPickup(std::function<bool(int)> grant);
+        void SetPlayerHealthChange(std::function<bool(float)> change);
+        float CameraShakeStrength() const noexcept;
         void Pause() noexcept;
         void Resume() noexcept;
         void ResetScene() noexcept;

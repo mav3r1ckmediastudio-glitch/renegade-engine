@@ -1,6 +1,10 @@
 # UI Designer guidance before release, 27 November 2026
 
-Status: release requirements recorded; wizard and comprehensive tooltip coverage are not implemented or verified by this checkpoint. Some existing Studio icons already have title tooltips. This requirement adds an audit and useful coverage across the actual UI Designer workflow.
+The alpha wizard is available from **Wizard** beside Search, the usage menu, or **F1** in the UI Designer. Start with the current Screen, open another project Screen, or create one from a starter template. Creating a Screen gives it a unique project filename. When the project still has the matching starter Screen, the wizard carries over its matching button routes, including destination entry points.
+
+From the task menu, select a layer to edit its ordinary Inspector properties, choose a button and its destination, add a bound health bar, ammo count or editable liquid vial, or open interactive Preview. Use Test Game for gameplay actions such as Resume. Back changes the wizard step and Escape dismisses its picker. Completed edits use the usual editor operations.
+
+Hover over the toolbar, library, layer list, Basic editing fields or Advanced page tabs for guidance. The release work below also covers specialist inspector fields, extended composition tutorials and scripting examples. Those remain open beyond this alpha pass.
 
 ## Owner requirements and context
 

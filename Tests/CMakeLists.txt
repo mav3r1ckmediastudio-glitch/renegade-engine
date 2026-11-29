@@ -2307,3 +2307,16 @@ target_link_libraries(RenegadeHurtFeedbackTests PRIVATE Renegade::RuntimeBootstr
 add_test(NAME RenegadeHurtFeedbackTests COMMAND RenegadeHurtFeedbackTests)
 set_tests_properties(RenegadeHurtFeedbackTests PROPERTIES TIMEOUT 30)
 add_dependencies(RenegadeBridgeTests RenegadeHurtFeedbackTests)
+
+add_executable(RenegadeAlphaActionLibraryTests AlphaActionLibraryTests.cpp)
+target_link_libraries(RenegadeAlphaActionLibraryTests PRIVATE Renegade::RuntimeBootstrap)
+add_dependencies(RenegadeBridgeTests RenegadeAlphaActionLibraryTests)
+add_test(NAME RenegadeAlphaActionLibraryTests COMMAND RenegadeAlphaActionLibraryTests "${CMAKE_SOURCE_DIR}")
+
+add_executable(RenegadeMeteorReviewFixture EXCLUDE_FROM_ALL MeteorReviewFixture.cpp)
+target_link_libraries(RenegadeMeteorReviewFixture PRIVATE Renegade::EngineBridge)
+
+add_executable(RenegadeFootstepLibraryTests FootstepLibraryTests.cpp)
+target_link_libraries(RenegadeFootstepLibraryTests PRIVATE Renegade::EngineBridge)
+add_dependencies(RenegadeBridgeTests RenegadeFootstepLibraryTests)
+add_test(NAME RenegadeFootstepLibraryTests COMMAND RenegadeFootstepLibraryTests "${CMAKE_SOURCE_DIR}")
