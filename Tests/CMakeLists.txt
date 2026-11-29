@@ -2316,6 +2316,11 @@ add_test(NAME RenegadeAlphaActionLibraryTests COMMAND RenegadeAlphaActionLibrary
 add_executable(RenegadeMeteorReviewFixture EXCLUDE_FROM_ALL MeteorReviewFixture.cpp)
 target_link_libraries(RenegadeMeteorReviewFixture PRIVATE Renegade::EngineBridge)
 
+if(WIN32)
+    add_executable(RenegadeShooterReviewFixture EXCLUDE_FROM_ALL ShooterReviewFixture.cpp)
+    target_link_libraries(RenegadeShooterReviewFixture PRIVATE Renegade::EngineBridge)
+endif()
+
 add_executable(RenegadeFootstepLibraryTests FootstepLibraryTests.cpp)
 target_link_libraries(RenegadeFootstepLibraryTests PRIVATE Renegade::EngineBridge)
 add_dependencies(RenegadeBridgeTests RenegadeFootstepLibraryTests)

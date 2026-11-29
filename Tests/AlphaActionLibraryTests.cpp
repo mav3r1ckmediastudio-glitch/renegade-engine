@@ -29,6 +29,9 @@ int main(int argc, char** argv)
         passed &= library.EnumerateEntries(root.string(), ScriptPresentation::Action, entries, diagnostics, error);
         wi::scene::Scene scene;
         auto doc=CreateScriptDocument(GenerateStableId(),GenerateStableId(),"Content/Scenes/Actions.wiscene","alpha-actions-test");
+        const auto shooter=scene.Entity_CreateTransform("Test NPC");
+        if (!AssignNewPersistentEntityId(scene,shooter,error)) return 3;
+        wi::ecs::Entity muzzle=wi::ecs::INVALID_ENTITY;
         size_t count = 0;
         for (const auto& entry : entries) {
             if (entry.packageId != "renegade.alpha.actions") continue;
@@ -44,6 +47,12 @@ int main(int argc, char** argv)
             if (!AssignNewPersistentEntityId(scene,owner,error)) return 3;
             auto attachment=CreateScriptAttachment(ScriptScope::Entity,PersistentEntityId(scene,owner),adoption.binding);
             if (!ApplyScriptMetadataDefaults(entry.metadata,attachment,error)) return 4;
+            if(entry.entryPath=="NpcMuzzleLight.lua") {
+                muzzle=owner;
+                scene.lights.Create(muzzle).intensity=0;
+                for(auto& property:attachment.properties)
+                    if(property.name=="shooter") property.referenceId=PersistentEntityId(scene,shooter);
+            }
             doc.attachments.push_back(std::move(attachment));
         }
         const auto descriptor = (root/"actions.rscripts").generic_u8string();
@@ -53,6 +62,16 @@ int main(int argc, char** argv)
         renegade::runtime::RuntimeScriptRuntime runtime;
         if (!runtime.StartScene(reopened,scene,root.generic_u8string(),error)) {std::cerr<<error;return 7;}
         runtime.Update(.016f);
+        if (muzzle==wi::ecs::INVALID_ENTITY) return 8;
+        auto* light=scene.lights.GetComponent(muzzle);
+        if(!runtime.EnqueueGameplayEvent({0,"ai.weapon_fired","",PersistentEntityId(scene,muzzle),{}},error)) return 9;
+        runtime.Update(.016f);
+        passed &= light->intensity==0;
+        if(!runtime.EnqueueGameplayEvent({0,"ai.weapon_fired","",PersistentEntityId(scene,shooter),{}},error)) return 9;
+        runtime.Update(.016f);
+        passed &= light->intensity>0;
+        for(int i=0;i<12;++i) runtime.Update(.016f);
+        passed &= light->intensity==0;
         for(const auto& diagnostic:runtime.Diagnostics()) std::cerr<<diagnostic.callback<<": "<<diagnostic.message<<'\n';
         passed &= runtime.DisabledInstanceCount()==0 && runtime.Diagnostics().empty();
         runtime.StopScene();

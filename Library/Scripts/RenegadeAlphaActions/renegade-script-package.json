@@ -146,6 +146,11 @@
       "dependencies": []
     },
     {
+      "path": "NpcMuzzleLight.lua",
+      "content_hash": "fnv1a64:a1c6c62cb22ec953",
+      "dependencies": []
+    },
+    {
       "path": "OneWayDoor.lua",
       "content_hash": "fnv1a64:e22c4c7baa2ad823",
       "dependencies": []
@@ -265,6 +270,7 @@
     "MeteorStrike.lua",
     "MovingPlatform.lua",
     "MultiSwitch.lua",
+    "NpcMuzzleLight.lua",
     "OneWayDoor.lua",
     "PressurePlate.lua",
     "ProximityMine.lua",

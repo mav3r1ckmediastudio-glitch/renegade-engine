@@ -168,3 +168,38 @@ renegade.input.is_down=function() return true end
 owner,event,tick=load_action("Ladder");tick(.1)
 owner,event,tick=load_action("Conveyor");tick(.1);event("stop");tick(.1);assert(moved==2)
 print("PASS: inventory puzzle, objectives, staged damage, traps, ammo and traversal")
+
+-- Two shooters can share the action without triggering one another's visuals.
+do
+    local positions,scales={},{}
+    local brightness=0
+    renegade.entity.equals=function(a,b) return a==b end
+    renegade.transform={
+        get_world_position=function() return {x=0,y=1.1,z=0} end,
+        set_local_position=function(e,v) positions[e]=v end,
+        set_local_scale=function(e,v) scales[e]=v end,
+        rotate_local=function() end
+    }
+    renegade.player={get_position=function() return {x=0,y=0,z=10} end}
+    renegade.light={
+        get_state=function() return {intensity=brightness} end,
+        set_state=function(_,v) brightness=v.intensity end
+    }
+    local fx=dofile(root.."NpcMuzzleLight.lua")
+    local self={entity=1, properties={shooter=2,flash=3,tracer=4,brightness=8,duration=.075,speed=50}}
+    fx.on_start(self)
+    fx.on_event(self,{name="ai.weapon_fired",sender=9,payload="hit=1"})
+    assert(brightness==0 and scales[3].x==0 and scales[4].x==0)
+    fx.on_event(self,{name="ai.weapon_fired",sender=2,payload="hit=1"})
+    assert(brightness==8 and scales[3].x==1 and scales[4].x==1 and positions[3].z==0)
+    fx.on_update(self,.1)
+    assert(brightness==0 and scales[3].x==0 and positions[4].z==5)
+    fx.on_update(self,.1)
+    assert(scales[4].x==0)
+    fx.on_event(self,{name="ai.weapon_fired",sender=2,payload="hit=0"})
+    fx.on_update(self,.04)
+    assert(math.abs(positions[4].x)>.1)
+    fx.on_stop(self)
+    assert(brightness==0 and scales[3].x==0 and scales[4].x==0)
+    print("PASS: NPC muzzle flash, moving tracer, misses, sender filtering and cleanup")
+end
