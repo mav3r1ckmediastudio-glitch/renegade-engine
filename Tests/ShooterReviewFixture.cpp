@@ -6,6 +6,7 @@
 #include "renegade/bridge/FlowService.h"
 #include <filesystem>
 #include <fstream>
+#include "renegade/bridge/TerrainService.h"
 
 #include <iostream>
 #include <windows.h>
@@ -36,28 +37,38 @@ int main(int argc, char** argv)
     std::string error;
     auto fail = [&] { std::cerr << error << '\n'; return 1; };
     wi::scene::Scene scene;
-    { wi::Archive input(path, true, false); scene.Serialize(input); }
+    auto& weather=scene.weathers.Create(scene.Entity_CreateTransform("Range daylight"));
+    weather.ambient={.55f,.58f,.6f};
+    weather.horizon={.70f,.78f,.86f};
+    weather.zenith={.28f,.52f,.78f};
+    const auto sun=scene.Entity_CreateLight("Sun",{0,10,-8},{1,.94f,.85f},3,120,wi::scene::LightComponent::DIRECTIONAL);
+    scene.transforms.GetComponent(sun)->RotateRollPitchYaw(XMFLOAT3{.6f,-.4f,0});
+    TerrainState ground;
+    ground.visibleChunkRadius=1;
+    ground.physicsChunkRadius=2;
+    ground.propChunkRadius=0;
+    const auto terrainId=CreateTerrain(scene,ground,"Shooter range terrain");
+    auto* terrain=scene.terrains.GetComponent(terrainId);
+    if (!terrain) return 10;
+    auto terrainReady=[&] {
+        if (terrain->chunks.size()!=9 || terrain->IsGenerationBusy()) return false;
+        for (const auto& entry:terrain->chunks)
+            if (entry.second.invalidated || !scene.meshes.Contains(entry.second.entity)) return false;
+        return true;
+    };
+    const auto deadline=GetTickCount64()+30000;
+    do {
+        wi::eventhandler::FireEvent(wi::eventhandler::EVENT_THREAD_SAFE_POINT,0);
+        scene.Update(1.f/60);
+        while (terrain->IsGenerationBusy() && GetTickCount64()<deadline) Sleep(1);
+    } while (!terrainReady() && GetTickCount64()<deadline);
+    terrain->Generation_Cancel();
+    if (!terrainReady()) { std::cerr<<"Terrain meshes failed to publish"; return 10; }
+    std::cout<<"Native terrain chunks "<<terrain->chunks.size()<<"\n";
     TransformState spawn;
     spawn.translation = {0, 2, 0};
     CreatePlayerStartCommand player(scene, spawn);
     if (!player.Execute()) return 4;
-    const auto cube=[&](const char* name,XMFLOAT3 position,XMFLOAT3 half,XMFLOAT4 colour){
-        const auto material=scene.Entity_CreateMaterial(std::string(name)+" material");auto* surface=scene.materials.GetComponent(material);surface->baseColor=colour;surface->roughness=.9f;
-        const auto meshId=wi::ecs::CreateEntity();auto& mesh=scene.meshes.Create(meshId);
-        mesh.vertex_positions={{-half.x,-half.y,-half.z},{half.x,-half.y,-half.z},{half.x,half.y,-half.z},{-half.x,half.y,-half.z},
-            {-half.x,-half.y,half.z},{half.x,-half.y,half.z},{half.x,half.y,half.z},{-half.x,half.y,half.z}};
-        mesh.vertex_normals.resize(8,{0,1,0});mesh.indices={0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,3,7,6,3,6,2,0,4,7,0,7,3,1,2,6,1,6,5};
-        mesh.subsets.resize(1);mesh.subsets[0].materialID=material;mesh.subsets[0].indexCount=36;
-        const auto object=scene.Entity_CreateObject(name);scene.objects.GetComponent(object)->meshID=meshId;
-        auto* transform=scene.transforms.GetComponent(object);transform->Translate(position);transform->UpdateTransform();
-        auto& body=scene.rigidbodies.Create(object);body.mass=0;body.shape=wi::scene::RigidBodyPhysicsComponent::BOX;body.box.halfextents=half;
-        if(!AssignNewPersistentEntityId(scene,object,error))throw std::runtime_error(error);return object;
-    };
-    cube("Range floor", {0,-.15f,16}, {40,.15f,48}, {.23f,.22f,.19f,1});
-    for (float x : {-6.f, 6.f}) {
-        for (float z : {8.f,16.f,24.f})
-            cube("Range marker", {x,.9f,z}, {.15f,.9f,.15f}, {.75f,.46f,.13f,1});
-    }
     wi::scene::Scene model;
     ImportModel_GLTF(argv[3],model);
     const auto gun=model.Entity_FindByName("SG553_world_mesh"),muzzle=model.Entity_FindByName("NPC_Muzzle");
@@ -77,8 +88,9 @@ int main(int argc, char** argv)
     auto* offset=model.transforms.GetComponent(alignment);
     // The prepared rifle pose needs a small yaw correction around the character origin.
     offset->RotateRollPitchYaw(XMFLOAT3{0,.1784f,0});
-    offset->Translate(XMFLOAT3{0,.115f,0});
-    model.transforms.GetComponent(npc)->Translate(XMFLOAT3{0,.05f,7});
+    // Lowest skinned boot vertex is 2.18 cm below this imported rig origin.
+    offset->Translate(XMFLOAT3{0,.022f,0});
+    model.transforms.GetComponent(npc)->Translate(XMFLOAT3{0,.05f,4.5f});
     if(!AssignNewPersistentEntityId(model,gun,error)||!AssignNewPersistentEntityId(model,muzzle,error))return fail();
     auto& light=model.lights.Create(muzzle);
     light.SetType(wi::scene::LightComponent::POINT);light.color={1,.65f,.2f};light.intensity=0;light.range=4;
