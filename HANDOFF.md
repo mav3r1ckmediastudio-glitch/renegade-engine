@@ -1,3 +1,11 @@
+# Character weapon fitting | 29 November 2026
+
+Implementation checkpoint `b14a40a8` on `feature/npc-rifle-setup`. See `git show --stat b14a40a8` for the file list. Character Inspector > Combat > Open Weapon Setup resolves the prepared character's source asset into the isolated weapon workspace. Action cues are authored in seconds relative to the selected clip and saved in the .weapon document. Cues currently have no gameplay consumer. A character setup cannot be published through the FPS equipment publisher.
+
+Local Windows Release verification used `python npcfitbuild.py` and the private Shooter Range fixture via `python npc-proof-build.py`. Before the final finger mapping edit, Studio linked and the native fixture loaded the two-clip soldier, mounted the separate SG553 on mixamorig:RightHand, saved, reopened and checked the mount and two cue times. With the GPU drained and jobs shut down the fixture exited cleanly. The final WeaponWorkspace translation unit compiled. The final relink lost its existing Release object cache (LNK1181, DialogueEditorWindow.obj). A fresh final build, visual inspection through the Inspector and standalone gameplay verification remain outstanding.
+
+Next work: verify the mapped fingers on the visible rig, add selectable primary hand and equipment-part/socket targets to cues, connect runtime hold/release/strike state, and apply and publish the equipped character through the character prefab path. Verify save/place/reopen with independent prefabs and exercise a latched crossbow across two clips. No alpha acceptance or hosted CI result for this checkpoint.
+
 # UI Designer wizard interaction standard | 29 November 2026
 
 Changes in `8568b9f7` and `886e60e4` use the shared control tour throughout the Screen wizard. The file list is available through git show. The authoring standard is recorded in AGENTS.md and docs/UI_DESIGNER_GUIDANCE_RELEASE_REQUIREMENTS.md. The previous minimap and bottle handoff below describes the earlier release.
