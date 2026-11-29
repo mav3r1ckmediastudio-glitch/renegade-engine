@@ -1,3 +1,9 @@
+# UI Designer wizard interaction standard | 29 November 2026
+
+Changes in `8568b9f7` and `886e60e4` use the shared control tour throughout the Screen wizard. The file list is available through git show. The authoring standard is recorded in AGENTS.md and docs/UI_DESIGNER_GUIDANCE_RELEASE_REQUIREMENTS.md. The previous minimap and bottle handoff below describes the earlier release.
+
+Release Studio on DESIGN: opened a disposable Screen, created a Main Menu from a template, selected a button and changed its destination to Options. Added a bound health bar and followed the Inspector through Apply. In interactive Preview, clicked the re-routed button, reached Options and returned via the highlighted Close preview control to the wizard tasks. See docs/evidence/ui-designer-wizard-standard for entry, routing and Preview screenshots. WizardScaffoldTests.exe passed. CMake source contracts SceneUiGate2SourceContract, SceneUiGate6SourceContract (including importer review), StoryFlowGate10ProjectHomeCommandContract and StoryFlowJourneyRecovery9ASourceContract passed with `cmake -DRENEGADE_SOURCE_DIR=<checkout> -P Tests/<name>.cmake`. Separate hosted CI and independent alpha acceptance remain pending for this branch.
+
 # HUD editor spotlight tours
 
 Implementation `1d0c87d7` replaces the HUD guide pages with live overlays inside the minimap and liquid settings. Each tour has seven control groups. WORKSPACE: use Wizard > current screen, choose a HUD guide, then select the layer. Only an explicit Add creates an instance. Exit guide returns to ordinary editing with the current draft.
