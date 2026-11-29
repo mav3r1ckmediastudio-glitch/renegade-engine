@@ -534,7 +534,7 @@ namespace renegade::studio
         if (widget->kind==bridge::ScreenWidgetKind::Text || bridge::IsScreenInteractive(widget->kind))
             steps.push_back({&textInput_,&textInput_,"Edit the displayed text","Type the words the player should see here.","Gameplay bindings can supply live values in Test Game."});
         if (widget->kind==bridge::ScreenWidgetKind::Progress)
-            steps.push_back({&fillInput_,&fillDirectionButton_,"Set the starting fill","Enter a value from 0 (empty) to 1 (full).","A bound HUD gauge follows the player during gameplay."});
+            steps.push_back({&fillInput_,&fillInput_,"Set the starting fill","Enter a value from 0 (empty) to 1 (full).","A bound HUD gauge follows the player during gameplay."});
         steps.push_back({&positionXInput_,&sizeHeightInput_,"Place and size the layer","Set X and Y, then width and height in design pixels.","Use the canvas to check placement."});
         steps.push_back({&applyButton_,&applyButton_,"Apply the element","Click Apply element to commit these properties.","You can undo the edit or continue with another task."});
         workspaceTour_.Start(std::move(steps));

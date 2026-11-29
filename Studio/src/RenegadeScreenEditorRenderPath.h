@@ -614,8 +614,8 @@ namespace renegade::studio
             nextPreview_.reset();
             previewOverride_.reset();
             previewAction_.clear();
+            const bool resumeWizard=std::exchange(wizardPreview_,false) && closePreview_.tour.Active();
             closePreview_.tour.Stop();
-            const bool resumeWizard=std::exchange(wizardPreview_,false);
             if(!interactive_)return;
             GetGUI().RemoveWidget(&closePreview_);
             livePresenter_.Reset(*this);
