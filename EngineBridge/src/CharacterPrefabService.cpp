@@ -576,6 +576,31 @@ namespace renegade::bridge
         }
     }
 
+    bool ResolveCharacterModelAssetPath(
+        const wi::scene::Scene& scene, wi::ecs::Entity character,
+        const std::string& projectRoot, const StableId& projectId,
+        std::string& relativePath, std::string& error)
+    {
+        relativePath.clear();
+        const auto id = CharacterBaseAssetId(scene, character);
+        if (!IsValidStableId(id))
+        {
+            error = "Import this character as a Character Asset before opening Weapon Setup.";
+            return false;
+        }
+        AssetRegistry registry;
+        if (!ReadAssetRegistry(projectRoot, projectId, registry, error))
+            return false;
+        const auto* record = FindRecord(registry, id);
+        if (!record || !record->sourceAvailable)
+        {
+            error = "The character's source model is missing from the project library.";
+            return false;
+        }
+        relativePath = record->projectRelativePath;
+        return true;
+    }
+
     bool SerializeCharacterPrefab(
         const CharacterPrefabDocument& document,
         std::string& output,

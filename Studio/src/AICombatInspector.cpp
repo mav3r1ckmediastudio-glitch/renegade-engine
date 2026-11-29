@@ -1,4 +1,6 @@
 #include "AICombatInspector.h"
+#include "WeaponEditor/WeaponWorkspace.h"
+#include "renegade/bridge/CharacterPrefabService.h"
 
 #include "InspectorSectionFramework.h"
 #include "RenegadeStudioChrome.h"
@@ -119,6 +121,28 @@ namespace renegade::studio
                 });
                 panel_->AddWidget(&weapon_);
 
+                setup_.Create("Open Weapon Setup");
+                setup_.SetText("Open Weapon Setup");
+                setup_.SetTooltip("Fit a weapon to this character and preview its animations.");
+                setup_.OnClick([this](const wi::gui::EventArgs&)
+                {
+                    ResolveSelection();
+                    auto* session = bridge::StudioSession::Current();
+                    if (!session || selectedCharacter_ == wi::ecs::INVALID_ENTITY)
+                        return;
+                    const auto& project = session->Projects().CurrentProject();
+                    std::string path, error;
+                    if (!bridge::ResolveCharacterModelAssetPath(session->Scenes().GetScene(),
+                            selectedCharacter_, project.rootPath, project.projectId, path, error))
+                    {
+                        SetStatus(error);
+                        return;
+                    }
+                    auto root = std::filesystem::u8path(project.rootPath);
+                    weapons::ChooseCharacter(root, root / std::filesystem::u8path(path));
+                });
+                panel_->AddWidget(&setup_);
+
                 canFlee_.Create("AI Combat Can Flee");
                 canFlee_.SetText("CAN FLEE");
                 canFlee_.OnClick([this](const wi::gui::EventArgs& args)
@@ -164,7 +188,7 @@ namespace renegade::studio
 
             [[nodiscard]] float Measure() const noexcept
             {
-                return 230.0f;
+                return 264.0f;
             }
 
             void Refresh()
@@ -310,6 +334,7 @@ namespace renegade::studio
                 place(style_);
                 place(weaponLabel_, 20.0f);
                 place(weapon_);
+                place(setup_);
                 const float half = (width - 8.0f) * 0.5f;
                 canFlee_.SetVisible(true);
                 canFlee_.SetPos(XMFLOAT2(x, y));
@@ -325,7 +350,7 @@ namespace renegade::studio
             [[nodiscard]] std::vector<wi::gui::Widget*> Widgets()
             {
                 return {
-                    &header_, &status_, &style_, &weaponLabel_, &weapon_,
+                    &header_, &status_, &style_, &weaponLabel_, &weapon_, &setup_,
                     &canFlee_, &canSurrender_, &descriptor_};
             }
 
@@ -453,6 +478,7 @@ namespace renegade::studio
             std::function<void(std::string)> setStatus_;
             wi::ecs::Entity selectedCharacter_ = wi::ecs::INVALID_ENTITY;
             SceneInspectorButton header_;
+            SceneInspectorButton setup_;
             wi::gui::Label status_;
             SceneInspectorComboBox style_;
             wi::gui::Label weaponLabel_;

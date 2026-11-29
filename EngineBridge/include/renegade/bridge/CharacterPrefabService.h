@@ -118,6 +118,11 @@ namespace renegade::bridge
     [[nodiscard]] bool IsCharacterPrefabProjectPath(
         const std::string& projectRelativePath) noexcept;
 
+    [[nodiscard]] bool ResolveCharacterModelAssetPath(
+        const wi::scene::Scene& scene, wi::ecs::Entity character,
+        const std::string& projectRoot, const StableId& projectId,
+        std::string& relativePath, std::string& error);
+
     [[nodiscard]] CharacterPrefabSaveResult SaveCharacterPrefab(
         const CharacterPrefabSaveRequest& request);
 

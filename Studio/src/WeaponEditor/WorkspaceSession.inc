@@ -6,10 +6,11 @@ static fs::path lastProject;
 struct WorkspaceSelection {
     fs::path project, model, preset, setup, arms;
     bool assembled=false;
+    bool character=false;
 };
 static WorkspaceSelection pending;
 
-void Choose(const fs::path& project, const fs::path& model,bool useAsArms,bool assembled)
+static void ChooseWorkspace(const fs::path& project, const fs::path& model,bool useAsArms,bool assembled,bool character)
 {
     wchar_t exe[32768]{};
     GetModuleFileNameW(nullptr,exe,32768);
@@ -73,8 +74,18 @@ void Choose(const fs::path& project, const fs::path& model,bool useAsArms,bool a
         }
     }
     resume=choice==3;
-    if(!resume)pending={project,useAsArms?fs::path{}:model,selectedPreset,setup,selectedArms,choice==6};
+    if(!resume)pending={project,useAsArms?fs::path{}:model,selectedPreset,setup,selectedArms,choice==6,character};
     enterRequested=true;
+}
+
+void ChooseCharacter(const fs::path& project,const fs::path& model)
+{
+    ChooseWorkspace(project, model, true, false, true);
+}
+
+void Choose(const fs::path& project,const fs::path& model,bool useAsArms,bool assembled)
+{
+    ChooseWorkspace(project, model, useAsArms, assembled, false);
 }
 
 void Choose(const fs::path& project,const fs::path& model,bool useAsArms){Choose(project,model,useAsArms,false);}
@@ -93,6 +104,7 @@ bool Run(wi::Application& app)
                 requestedArms=pending.arms;
                 auto next=std::make_unique<Preview>();
                 next->assembled=pending.assembled;
+                next->character=pending.character;
                 next->init(app.canvas);
                 next->Load();
                 active=std::move(next);

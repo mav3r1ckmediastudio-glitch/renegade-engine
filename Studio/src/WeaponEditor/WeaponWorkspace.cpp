@@ -1,4 +1,5 @@
 #include "WeaponWorkspace.h"
+#include "renegade/bridge/HumanoidRetargetService.h"
 #include "renegade/bridge/MaterialTextureCook.h"
 #include "renegade/bridge/CreatorModelImportRecipe.h"
 #include "renegade/bridge/EquipmentAssetService.h"
@@ -70,6 +71,7 @@ static void readModel(const fs::path& p, Scene& result){
 }
 struct Preview:wi::RenderPath3D {
     bool assembled=false;
+    bool character=false;
     json assembledActions=json::object();
     wi::gui::ComboBox actionRole,actionSource;
     static std::string clipKey(std::string name){
@@ -120,6 +122,7 @@ struct Preview:wi::RenderPath3D {
 #include "AuditPanel.h"
 #include "EditorHelp.h"
 #include "Materials.h"
+#include "CharacterActionCues.inc"
 #include "CleanUI.h"
 #include "WeaponMarkers.h"
 #include "CasingPreview.h"
@@ -642,7 +645,7 @@ struct Preview:wi::RenderPath3D {
             first=false;
             if(lastMarkerView){center=lastMarkerView->center;distance=lastMarkerView->distance;yaw=lastMarkerView->yaw;pitch=lastMarkerView->pitch;}
             else{yaw=sourceSize.z>=sourceSize.x?-XM_PIDIV2:0;pitch=.1f;frameMarkerModel();}
-        }else{frameArms();first=true;marker=-1;}
+        }else{frameArms();first=!character;if(character)frame(arms);marker=-1;}
         for(auto& r:rotation)r.SetVisible(false);
     }
     void positionWeapon(bool undo){
@@ -738,6 +741,10 @@ struct Preview:wi::RenderPath3D {
     json lastSaved;
     json describeSetup(const fs::path& file){
             json j={{"version",1},{"model",model.lexically_relative(file.parent_path()).empty()?model.generic_u8string():model.lexically_relative(file.parent_path()).generic_u8string()},{"scale",modelScale},{"gripOrientation",{gripOrientation.x,gripOrientation.y,gripOrientation.z,gripOrientation.w}},{"rotation",{rotation[0].GetValue(),rotation[1].GetValue(),rotation[2].GetValue()}}};
+            if(character){
+                j["characterRig"]=true;
+                j["characterCues"]=characterCues;
+            }
             if(assembled){j["assembled"]=true;j["actions"]=assembledActions;}
             if(!firingDraft.is_null())j["primaryFiring"]=firingDraft;
             if(automaticFire)j["automaticFire"]=true;
@@ -799,6 +806,14 @@ struct Preview:wi::RenderPath3D {
             }
         }else{
             json j;std::ifstream(file)>>j;
+            if(character!=j.value("characterRig",false))
+                throw std::runtime_error("Open this setup from the matching character or first-person workspace.");
+            auto savedCharacterCues=j.value("characterCues",decltype(characterCues){});
+            for(const auto& group:savedCharacterCues)for(const auto& cue:group.second){
+                if(!std::isfinite(cue.seconds) || cue.seconds<0 ||
+                   std::find(std::begin(cueTypes),std::end(cueTypes),cue.event)==std::end(cueTypes))
+                    throw std::runtime_error("Invalid character action cue.");
+            }
             if(j.contains("fitTransform") && !hand)throw std::runtime_error("This fitted setup needs its original arms rig. Use Open saved setup from the importer.");
             auto savedRig=fs::u8path(j.value("armsModel",std::string{}));
             if(!savedRig.empty())savedRig=(file.parent_path()/savedRig).lexically_normal();
@@ -869,6 +884,7 @@ struct Preview:wi::RenderPath3D {
                 for(float n:sc)if(!std::isfinite(n)||n<=0)throw std::runtime_error("Invalid fit scale.");
                 f.position={pos[0],pos[1],pos[2]};f.rotation={rot[0],rot[1],rot[2],rot[3]};f.scale={sc[0],sc[1],sc[2]};f.modelScale=modelScale;restoreFit(f);
             }
+            characterCues=std::move(savedCharacterCues);
             if(j.contains("magazineSeatTransform")&&magazineBone){auto v=j.at("magazineSeatTransform");auto p=v.at("position").get<std::array<float,3>>();auto q=v.at("rotation").get<std::array<float,4>>();auto sc=v.at("scale").get<std::array<float,3>>();for(float n:p)if(!std::isfinite(n))throw std::runtime_error("Invalid magazine seat.");for(float n:q)if(!std::isfinite(n))throw std::runtime_error("Invalid magazine seat.");for(float n:sc)if(!std::isfinite(n)||n<=0)throw std::runtime_error("Invalid magazine seat.");magazineSeat.translation_local={p[0],p[1],p[2]};magazineSeat.rotation_local={q[0],q[1],q[2],q[3]};magazineSeat.scale_local={sc[0],sc[1],sc[2]};magazineSeat.SetDirty();if(!magazineHeld)*arms.transforms.GetComponent(magazineBone)=magazineSeat;}
             fingerOverrides.clear();for(auto& hand:fingerFit.fingers)for(auto& finger:hand)finger.hasVisible=false;
             fingerFit.read(j.value("fingerGrips",json::object()));refreshFingerUI();
@@ -898,6 +914,7 @@ struct Preview:wi::RenderPath3D {
         if(!requestedSetup.empty()){
             json saved;std::ifstream(requestedSetup)>>saved;
             assembled=saved.value("assembled",false);
+            character=saved.value("characterRig",false);
         }
         camera=&workspaceCamera;
         scene=&arms;RenderPath3D::Load();
@@ -907,13 +924,27 @@ struct Preview:wi::RenderPath3D {
             readModel(presetFile.parent_path()/fs::u8path(preset.at("model").get<std::string>()),arms);
             if(!arms.objects.GetCount() || !arms.animations.GetCount())throw std::runtime_error("The selected arms preset has no animated mesh.");
         }
+        bridge::HumanoidMappingState mapping;
         if(!requestedArms.empty()){
             readModel(requestedArms,arms);
             if(!arms.objects.GetCount() || !arms.armatures.GetCount())throw std::runtime_error("Choose a skinned first-person arms model.");
-            if(!assembled && (!arms.Entity_FindByName("hand_r") || !arms.Entity_FindByName("hand_l")))
+            if(!character && !assembled && (!arms.Entity_FindByName("hand_r") || !arms.Entity_FindByName("hand_l")))
                 throw std::runtime_error("This rig needs a mapped arms preset. The direct arms model option expects hand_l and hand_r.");
             preset["name"]=requestedArms.stem().u8string();
             preset["left"]="hand_l";preset["right"]="hand_r";preset["camera"]="camera_mount";
+            if(character){
+                if(arms.humanoids.GetCount()==1)
+                    mapping=bridge::CaptureHumanoidMapping(arms,arms.humanoids.GetEntity(0));
+                else if(arms.armatures.GetCount()==1)
+                    mapping=bridge::BuildAutoHumanoidMapping(arms,arms.armatures.GetEntity(0)).mapping;
+                for(auto side:{bridge::HumanoidBone::LeftHand,bridge::HumanoidBone::RightHand}){
+                    const auto wrist=mapping.bones[static_cast<size_t>(side)];
+                    const auto* name=arms.names.GetComponent(wrist);
+                    if(!name || !arms.transforms.Contains(wrist) || arms.Entity_FindByName(name->name)!=wrist)
+                        throw std::runtime_error("Map both hands in the Character Importer and give each wrist a unique name.");
+                    preset[side==bridge::HumanoidBone::LeftHand?"left":"right"]=name->name;
+                }
+            }
             if(!arms.Entity_FindByName("camera_mount"))preset.erase("viewDirection");
             for(size_t i=0;i<arms.animations.GetCount();++i){
                 auto n=arms.names.GetComponent(arms.animations.GetEntity(i));
@@ -921,7 +952,16 @@ struct Preview:wi::RenderPath3D {
             }
         }
         for(size_t i=0;i<arms.humanoids.GetCount();i++)arms.humanoids[i].SetLookAtEnabled(false);
-        armFit.init(arms);fingerFit.init(arms);
+        armFit.init(arms);fingerFit.init(arms,character?&mapping:nullptr);
+        if(character){
+            using Bone = bridge::HumanoidBone;
+            for(int side=0;side<2;++side){
+                auto& chain=armFit.chain[side];
+                chain.upper=mapping.bones[size_t(side?Bone::RightUpperArm:Bone::LeftUpperArm)];
+                chain.lower=mapping.bones[size_t(side?Bone::RightLowerArm:Bone::LeftLowerArm)];
+                chain.wrist=mapping.bones[size_t(side?Bone::RightHand:Bone::LeftHand)];
+            }
+        }
         hand=arms.Entity_FindByName(preset.at("right").get<std::string>());light(arms);frame(arms);
         clips.Create("Animation");clips.SetPos({18,35});clips.SetSize({194,28});
         clips.SetText("");clips.SetPos({18,68});
@@ -944,7 +984,7 @@ struct Preview:wi::RenderPath3D {
         btn(view,"First-person / Orbit",176,[this]{if(!editing)first=!first;});view.SetTooltip("Orbit view: RMB drag rotates, MMB drag pans, wheel zooms. F frames the weapon.");
         btn(backToStudio,"Back to importer",0,[]{leaveRequested=true;});
         backToStudio.SetTooltip("Return to Studio. This weapon session stays open until another setup is selected.");
-        btn(open,"Open weapon model...",213,[this]{auto p=choose(false,L"Weapon model\0*.glb;*.gltf;*.fbx;*.obj\0\0",nullptr);if(!p.empty())try{importWeapon(p);}catch(std::exception& e){status.SetText(e.what());}});
+        btn(open,"Open weapon model...",213,[this]{auto p=choose(false,L"Weapon model\0*.rasset;*.glb;*.gltf;*.fbx;*.obj\0\0",nullptr);if(!p.empty())try{importWeapon(p);}catch(std::exception& e){status.SetText(e.what());}});
         btn(mainGrip,"Place main grip",240,[this]{armMarker(0);});
         btn(support,"Place support hand",272,[this]{armMarker(1);});
         btn(assemble,"Preview with arms",310,[this]{mount();});
@@ -1001,6 +1041,7 @@ struct Preview:wi::RenderPath3D {
         if(assembled){setFullIK(false,false);if(arms.animations.GetCount())pauseForFit();}
         else if(arms.animations.GetCount())startOriginalArms();
         else {setFullIK(false,false);first=false;}
+        if(character){first=false;frame(arms);title.SetText("CHARACTER WEAPON SETUP");}
         if(assembled)createActionMapping();
         if(!requestedSetup.empty())setupFile(false,requestedSetup);
         else if(assembled){setProp(requestedArms);setMode(false);}
