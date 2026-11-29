@@ -52,10 +52,11 @@ return {
         local p=self.properties
         if event.name~="ai.weapon_fired" or not event.sender or not p.shooter
             or not renegade.entity.equals(event.sender,p.shooter) then return end
+        -- Capture the animated muzzle before the light setter refreshes its local transform.
+        local start = (p.flash or p.tracer) and transform.get_world_position(self.entity)
         if self.rest then intensity(self,p.brightness) end
         self.remaining=p.duration
         if not (p.flash or p.tracer) then return end
-        local start=transform.get_world_position(self.entity)
         local target=renegade.player.get_position()
         if not start or not target then return end
         local dx,dy,dz=target.x-start.x,target.y+1.1-start.y,target.z-start.z
