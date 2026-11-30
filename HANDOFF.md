@@ -1,3 +1,26 @@
+# NPC weapon fitting, equipped-weapon loot and death fragments | 30 November 2026
+
+Feature branch `feature/npc-equipment-loot`. Implementation `10c8e490`, stock collection `d7ba13d6` and quick-load controller correction `23f342da`. Run `git show --stat 10c8e490` and `git show --stat d7ba13d6` for the file lists. Creator and Lua instructions are in docs/NPC_WEAPON_LOOT_AND_GIBS.md. Screenshots from the Release applications are in docs/evidence/npc-equipment-loot/.
+
+Studio publishes fitted character prefabs from the character weapon workspace. Characters own their individual grip, PSP, animated attachment and action cues. The world rifle, inventory stack and player arms share one library equipment ID. A Test Level snapshot includes those inputs even when the player starts unarmed. Per-character stock or custom fragments and optional death particles are independent of the dropped weapon.
+
+## Reproduce
+
+Build Windows x64 Release with CMake. The application targets are `RenegadeStudio` and `RenegadeRuntime`. Build the named test executables and the RenegadeGate4SceneFixture target before running CTest. Both Release applications built. All 14 local CTest cases passed.
+
+```powershell
+ctest --test-dir BUILD/renegade -C Release -R 'PhysicsLuaTests|WorldPickup|GameSaveSlot|ItemContextActions|CW05CharacterPrefab|RenegadeTestLevelSnapshot|StudioUiPolicy|RenegadeCharacterAiFoundationTests' --output-on-failure
+ctest --test-dir BUILD/renegade -C Release -R 'RenegadeWindowsGameBuildProjectTests|RenegadeInventoryDependencyProviderTests|RenegadeDependencyTests' --output-on-failure
+```
+
+On DESIGN the private native acceptance fixture used an actual two-clip Shooter Pack soldier on terrain. Studio saved and reopened the rig and attached rifle, published the equipped prefab, placed two independent copies and prepared a Test Level. Runtime loaded that snapshot, registered shots from the fitted PSP, rejected collecting the live NPC's weapon, detached the rifle on death, walked into pickup range, collected and equipped it, accepted a first-person shot and restored one rifle with one round after quick load. Private SG553 and soldier source assets are required to repeat that exact visual fixture.
+
+The stock GLB has SHA-256 `0ed7cd16404f25cde44ae611ac82870cd6fec57654956da78a64d6ffad5441c0`. Stock scatter 0, 5 and 10 produced 11 native Jolt bodies. Expiry preserved the rifle pickup. The custom imported GLB and an authored project death particle survived Studio snapshot generation. Runtime spawned both, kept the dead controller inactive across quick load, and restored zero transient fragments. Two simultaneous stock deaths produced 22 bodies that all expired. Native Lua getter, partial update and rejection of invalid settings passed.
+
+## Follow-up
+
+Independently inspect the exact revision in Studio and Test Game. The supplied soldier has Idle and Fire. Walk/reload fitting, bow-string and crossbow latch interactions, thrown weapons, high-density fragment performance and a standalone exported Shooter Range playthrough need separate acceptance fixtures. Random loot tables, containers and quest-item drops remain post-alpha work.
+
 # Character weapon fitting | 29 November 2026
 
 Implementation checkpoint `b14a40a8` on `feature/npc-rifle-setup`. See `git show --stat b14a40a8` for the file list. Character Inspector > Combat > Open Weapon Setup resolves the prepared character's source asset into the isolated weapon workspace. Action cues are authored in seconds relative to the selected clip and saved in the .weapon document. Cues currently have no gameplay consumer. A character setup cannot be published through the FPS equipment publisher.
