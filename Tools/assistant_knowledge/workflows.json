@@ -99,7 +99,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "modelImportAddAnimation_.SetText(\"Add animation clips...\");",
-          "sha256": "211c8202309f5de4e556611aefdb8cb8d097659ef1b5c15968190d60c12b3f62"
+          "sha256": "3c975388d49be3afce3758b66cc72ed4d78bd07351156f2e2124ce61c0db4ea6"
         },
         {
           "path": "EngineBridge/src/ModelImportCandidateService.cpp",
@@ -1094,7 +1094,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "params.extensions = {\"glb\", \"fbx\", \"obj\"};",
-          "sha256": "211c8202309f5de4e556611aefdb8cb8d097659ef1b5c15968190d60c12b3f62"
+          "sha256": "3c975388d49be3afce3758b66cc72ed4d78bd07351156f2e2124ce61c0db4ea6"
         },
         {
           "path": "Studio/src/UnifiedImportWorkspace.inc",
@@ -1104,7 +1104,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "modelImportClip_.AddItem(\"REFERENCE POSE\");",
-          "sha256": "211c8202309f5de4e556611aefdb8cb8d097659ef1b5c15968190d60c12b3f62"
+          "sha256": "3c975388d49be3afce3758b66cc72ed4d78bd07351156f2e2124ce61c0db4ea6"
         },
         {
           "path": "docs/CHARACTER_WORKFLOW_PROGRESS.md",
@@ -1620,7 +1620,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "playerPrefabSave_.SetText(\"SAVE AS PLAYER PREFAB\")",
-          "sha256": "211c8202309f5de4e556611aefdb8cb8d097659ef1b5c15968190d60c12b3f62"
+          "sha256": "3c975388d49be3afce3758b66cc72ed4d78bd07351156f2e2124ce61c0db4ea6"
         },
         {
           "path": "Studio/src/PlayerPrefabEditor.cpp",
@@ -1686,7 +1686,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "playerPrefabReset_.SetText(\"RESET TO PREFAB\")",
-          "sha256": "211c8202309f5de4e556611aefdb8cb8d097659ef1b5c15968190d60c12b3f62"
+          "sha256": "3c975388d49be3afce3758b66cc72ed4d78bd07351156f2e2124ce61c0db4ea6"
         },
         {
           "path": "Studio/src/PlayerPrefabEditor.cpp",
@@ -1767,7 +1767,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "playerEquipment_.SetText(\"STARTING EQUIPMENT\")",
-          "sha256": "211c8202309f5de4e556611aefdb8cb8d097659ef1b5c15968190d60c12b3f62"
+          "sha256": "3c975388d49be3afce3758b66cc72ed4d78bd07351156f2e2124ce61c0db4ea6"
         },
         {
           "path": "Studio/src/PlayerEquipmentEditor.cpp",
@@ -1852,7 +1852,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "playerEquipment_.SetText(\"STARTING EQUIPMENT\")",
-          "sha256": "211c8202309f5de4e556611aefdb8cb8d097659ef1b5c15968190d60c12b3f62"
+          "sha256": "3c975388d49be3afce3758b66cc72ed4d78bd07351156f2e2124ce61c0db4ea6"
         },
         {
           "path": "EngineBridge/src/EquipmentAssetService.cpp",
@@ -1937,22 +1937,22 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "params.extensions = {\"glb\", \"fbx\", \"obj\"};",
-          "sha256": "211c8202309f5de4e556611aefdb8cb8d097659ef1b5c15968190d60c12b3f62"
+          "sha256": "3c975388d49be3afce3758b66cc72ed4d78bd07351156f2e2124ce61c0db4ea6"
         },
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "modelImportName_.SetDescription(\"Asset name: \");",
-          "sha256": "211c8202309f5de4e556611aefdb8cb8d097659ef1b5c15968190d60c12b3f62"
+          "sha256": "3c975388d49be3afce3758b66cc72ed4d78bd07351156f2e2124ce61c0db4ea6"
         },
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "modelImportFolder_.SetDescription(\"Import to: \");",
-          "sha256": "211c8202309f5de4e556611aefdb8cb8d097659ef1b5c15968190d60c12b3f62"
+          "sha256": "3c975388d49be3afce3758b66cc72ed4d78bd07351156f2e2124ce61c0db4ea6"
         },
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "modelImportCommit_.SetText(\"Add to Library\");",
-          "sha256": "211c8202309f5de4e556611aefdb8cb8d097659ef1b5c15968190d60c12b3f62"
+          "sha256": "3c975388d49be3afce3758b66cc72ed4d78bd07351156f2e2124ce61c0db4ea6"
         },
         {
           "path": "docs/MODEL_IMPORT_DESTINATIONS.md",
@@ -1967,7 +1967,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "could not be revealed. Do not import it again.",
-          "sha256": "211c8202309f5de4e556611aefdb8cb8d097659ef1b5c15968190d60c12b3f62"
+          "sha256": "3c975388d49be3afce3758b66cc72ed4d78bd07351156f2e2124ce61c0db4ea6"
         },
         {
           "path": "Tests/ModelImporterRebuildGraphicsProof.cpp",

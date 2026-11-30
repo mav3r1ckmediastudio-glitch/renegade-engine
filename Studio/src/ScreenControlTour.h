@@ -13,6 +13,7 @@ public:
     struct Surface {
         const wi::gui::Window* modal = nullptr;
         XMFLOAT4 region{};
+        bool cardBeside = false;
         Surface() = default;
         Surface(const wi::gui::Window& window) : modal(&window) {}
         Surface(XMFLOAT4 bounds) : region(bounds) {}
@@ -27,11 +28,12 @@ public:
         bool footer = false;
     };
     void Start(std::vector<Step> steps) { steps_ = std::move(steps); index_ = 0; swallow_ = true; }
+    size_t Index() const { return index_; }
     bool Last() const { return Active() && index_+1==steps_.size(); }
     void Stop() { steps_.clear(); }
     bool Active() const { return !steps_.empty(); }
 
-    bool Consume(const wi::Canvas& canvas,const Surface& surface)
+    bool Consume(const wi::Canvas& canvas,const Surface& surface, bool allowNext = true)
     {
         if (!Active()) return false;
         const bool down = wi::input::Down(wi::input::MOUSE_BUTTON_LEFT);
@@ -45,13 +47,13 @@ public:
         if (layout.card.Contains(mouse.x,mouse.y)) {
             if (layout.exit.Contains(mouse.x,mouse.y)) Stop();
             else if (index_ && layout.back.Contains(mouse.x,mouse.y)) --index_;
-            else if (index_+1<steps_.size() && layout.next.Contains(mouse.x,mouse.y)) ++index_;
+            else if (allowNext && index_+1<steps_.size() && layout.next.Contains(mouse.x,mouse.y)) ++index_;
         } else if (layout.target.Contains(mouse.x,mouse.y)) return false;
         swallow_ = true;
         return true;
     }
 
-    void Render(const wi::Canvas& canvas,const Surface& surface,wi::graphics::CommandList cmd) const
+    void Render(const wi::Canvas& canvas,const Surface& surface,wi::graphics::CommandList cmd, bool allowNext = true) const
     {
         if (!Active()) return;
         wi::graphics::Rect full{0,0,long(canvas.GetPhysicalWidth()),long(canvas.GetPhysicalHeight())};
@@ -75,7 +77,7 @@ public:
         Text(t.h>0 && t.w>0 ? s.detail : "Scroll the editor to reveal this control.",c.x+14,c.y+61,15,white,cmd);
         Button(layout.exit,"Exit guide",cmd);
         if(index_) Button(layout.back,"Back",cmd);
-        if(index_+1<steps_.size()) Button(layout.next,"Next",cmd);
+        if(index_+1<steps_.size()) Button(layout.next,"Next",cmd,allowNext);
     }
 private:
     struct Box {
@@ -105,6 +107,10 @@ private:
         float cy=t.y+t.h+10;
         if(cy+ch>h-8) cy=std::max(8.f,t.y-ch-10);
         Box c{std::clamp(t.x,8.f,std::max(8.f,w-cw-8)),cy,cw,ch};
+        if (surface.cardBeside && t.x >= cw + 16.f) {
+            c.x = t.x - cw - 8.f;
+            c.y = std::clamp(t.y,8.f,std::max(8.f,h-ch-8.f));
+        }
         return {t,c,{c.x+14,c.y+88,92,28},{c.x+c.w-158,c.y+88,66,28},{c.x+c.w-82,c.y+88,68,28}};
     }
     static void Rect(Box b,wi::Color col,wi::graphics::CommandList cmd) {
@@ -115,8 +121,8 @@ private:
     static void Text(const std::string& text,float x,float y,int size,wi::Color col,wi::graphics::CommandList cmd) {
         wi::font::Params p(x,y,size);p.color=col;wi::font::Draw(text,p,cmd);
     }
-    static void Button(Box b,const char* name,wi::graphics::CommandList cmd) {
-        Rect(b,wi::Color(69,72,76,255),cmd);Text(name,b.x+10,b.y+4,15,wi::Color::White(),cmd);
+    static void Button(Box b,const char* name,wi::graphics::CommandList cmd,bool enabled=true) {
+        Rect(b,wi::Color(69,72,76,255),cmd);Text(name,b.x+10,b.y+4,15,enabled ? wi::Color::White() : wi::Color(155,155,155,255),cmd);
     }
     std::vector<Step> steps_;
     size_t index_=0;

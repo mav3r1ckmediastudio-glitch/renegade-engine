@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <functional>
 
 #include <WickedEngine.h>
 
@@ -35,6 +36,11 @@ namespace renegade::studio
         RenegadePhysicsLabWorkspace(RenegadePhysicsLabWorkspace&&) = delete;
         RenegadePhysicsLabWorkspace& operator=(RenegadePhysicsLabWorkspace&&) = delete;
 
+        enum class VehicleAction { ImportModel, SavePrefab, TestGame };
+        void SetVehicleAction(std::function<void(VehicleAction)> action);
+        void StartVehicleGuide();
+        bool VehicleGuideActive() const noexcept;
+        void RenderVehicleGuide(const wi::Canvas& canvas, wi::graphics::CommandList cmd) const;
         void Create();
         void SetActive(bool active);
         [[nodiscard]] bool IsActive() const noexcept;

@@ -3,6 +3,7 @@
 #include "renegade/bridge/FirstPersonAssemblyService.h"
 #include "renegade/bridge/IdentityService.h"
 #include "renegade/bridge/MaterialTextureAssetService.h"
+#include "renegade/bridge/FlightVehicleService.h"
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -21,6 +22,37 @@ std::string Hash(const std::vector<std::uint8_t>& bytes){
     std::uint64_t h=1469598103934665603ull;for(auto v:bytes){h^=v;h*=1099511628211ull;}
     std::ostringstream out;out<<"fnv1a64:"<<std::hex<<std::setw(16)<<std::setfill('0')<<h;return out.str();
 }
+// Preserve a placed prefab's authored ground pivot. A new rig derives its contact plane
+// from wheel positions or, for a hull/aircraft, from the lowest visible mesh.
+float VehiclePlacementPlane(wi::scene::Scene& scene, Entity chassis, const std::set<Entity>& members)
+{
+    auto node = chassis;
+    for (size_t depth = 0; depth < scene.hierarchy.GetCount(); ++depth) {
+        const auto* link = scene.hierarchy.GetComponent(node);
+        if (!link) break;
+        node = link->parentID;
+        if (IsSceneAssembly(scene, node))
+            return XMVectorGetY(AssemblyWorldMatrix(scene, node).r[3]);
+    }
+    float bottom = std::numeric_limits<float>::max();
+    const auto& rig = scene.rigidbodies.GetComponent(chassis)->vehicle;
+    if (rig.type != wi::scene::RigidBodyPhysicsComponent::Vehicle::Type::None) {
+        for (auto wheel : {rig.wheel_entity_front_left, rig.wheel_entity_front_right,
+                           rig.wheel_entity_rear_left, rig.wheel_entity_rear_right}) {
+            if (wheel != wi::ecs::INVALID_ENTITY && members.count(wheel))
+                bottom = std::min(bottom, XMVectorGetY(AssemblyWorldMatrix(scene, wheel).r[3]) - rig.wheel_radius);
+        }
+    }
+    if (bottom == std::numeric_limits<float>::max()) {
+        for (auto part : members) {
+            const auto* object = scene.objects.GetComponent(part);
+            const auto* mesh = object ? scene.meshes.GetComponent(object->meshID) : nullptr;
+            if (mesh && mesh->aabb.IsValid())
+                bottom = std::min(bottom, mesh->aabb.transform(AssemblyWorldMatrix(scene, part))._min.y);
+        }
+    }
+    return bottom == std::numeric_limits<float>::max() ? XMVectorGetY(AssemblyWorldMatrix(scene,chassis).r[3]) : bottom;
+}
 ProjectDocumentWrite Write(const fs::path& path,const std::vector<std::uint8_t>& bytes){
     ProjectDocumentWrite w;w.destinationPath=path.generic_u8string();w.content=bytes;
     w.validator=[bytes](const std::string& path,std::string& error){
@@ -29,7 +61,7 @@ ProjectDocumentWrite Write(const fs::path& path,const std::vector<std::uint8_t>&
 }
 }
 bool PrepareSceneAssembly(wi::scene::Scene& source,const std::vector<Entity>& selected,
-    wi::scene::Scene& result,std::string& error,const std::string& projectRoot,const StableId& project,const ScriptDocument* scripts) {
+    wi::scene::Scene& result,std::string& error,const std::string& projectRoot,const StableId& project,const ScriptDocument* scripts,bool groundVehiclePivot) {
     const auto roots=SelectionRoots(source,selected);
     if(roots.empty()){error="Select pieces or a group first.";return false;}
     std::set<Entity> members;
@@ -109,11 +141,14 @@ bool PrepareSceneAssembly(wi::scene::Scene& source,const std::vector<Entity>& se
         t->MatrixTransform(AssemblyWorldMatrix(source,root));t->UpdateTransform();
     }
     Entity root;
-    if(clonedRoots.size()==1 && IsSceneAssembly(result,clonedRoots.front()))root=clonedRoots.front();
+    const bool vehicle = groundVehiclePivot && roots.size() == 1 && source.rigidbodies.Contains(roots.front()) &&
+        GetPlayerVehicleMode(source, roots.front()) != PlayerVehicleMode::Disabled;
+    if(!vehicle && clonedRoots.size()==1 && IsSceneAssembly(result,clonedRoots.front()))root=clonedRoots.front();
     else {
         root=result.Entity_CreateTransform("Prefab");
         XMVECTOR center=XMVectorZero();for(auto e:clonedRoots)center+=result.transforms.GetComponent(e)->GetPositionV();
         center/=float(clonedRoots.size());
+        if (vehicle) center = XMVectorSetY(center, VehiclePlacementPlane(source, roots.front(), members));
         auto* t=result.transforms.GetComponent(root);XMStoreFloat3(&t->translation_local,center);t->SetDirty();t->UpdateTransform();
         for(auto e:clonedRoots)result.Component_Attach(e,root);
     }
@@ -138,7 +173,7 @@ bool SaveSceneAssemblyPrefab(const std::string& projectRoot,const StableId& proj
     wi::scene::Scene& source,const std::vector<Entity>& selected,const std::string& name,StableId& asset,std::string& error,const ScriptDocument* scripts) {
     asset.clear();
     wi::scene::Scene scene;
-    if (!PrepareSceneAssembly(source, selected, scene, error, projectRoot, project, scripts)) return false;
+    if (!PrepareSceneAssembly(source, selected, scene, error, projectRoot, project, scripts, true)) return false;
     return CommitSceneAssemblyPrefab(projectRoot, project, scene, name, asset, error);
 }
 

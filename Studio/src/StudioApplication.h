@@ -183,7 +183,7 @@ namespace renegade::studio
         void RecordAssemblyDraft(const bridge::FirstPersonAssemblySettings& before);
         void QueueAssemblyPreviewRefresh();
         void RefreshAssemblyDraft();
-        void OpenStaticModelImporter(bool fromProjectile = false);
+        void OpenStaticModelImporter(bool fromProjectile = false, bool fromVehicle = false);
         void AppendModelImportAnimations();
         void AssignModelImportTexture();
         void RefreshModelImportTextureInfo();
@@ -1588,6 +1588,7 @@ namespace renegade::studio
         std::array<float,3> projectilePreviewRotation_ = {};
         bool projectileStandaloneEditor_=false;
         bool modelImportFromProjectile_=false;
+        bool modelImportFromVehicle_ = false;
         wi::gui::Window equipmentPanel_;
         RenegadeComboBox equipmentPrimary_, equipmentOffHand_, equipmentHandUse_;
         wi::gui::TextInputField equipmentName_;
@@ -1842,6 +1843,7 @@ namespace renegade::studio
             wi::scene::LightComponent::POINT;
         bool lightPlacementActive_ = false;
         bool creatorAssetPlacementActive_ = false;
+        bool guideAfterPlacement_ = false;
         bridge::StableId creatorAssetPlacementId_;
         std::string creatorAssetPlacementLabel_;
         XMFLOAT2 creatorAssetDropPoint_ = {};

@@ -1,6 +1,7 @@
 #include "RenegadePhysicsLabWorkspace.h"
 
 #include "RenegadeStudioChrome.h"
+#include "ScreenControlTour.h"
 #include "renegade/bridge/FlightVehicleService.h"
 #include "renegade/bridge/FixedWingTuning.h"
 #include "renegade/bridge/TrackedVehicleTuning.h"
@@ -27,6 +28,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -123,6 +125,33 @@ namespace
             std::abs(left.y - right.y) <= Epsilon &&
             std::abs(left.z - right.z) <= Epsilon;
     }
+
+    // The flight controllers resolve these attachment points by name under each chassis.
+    // Keep the visual node and its name intact by attaching an identity transform to it.
+    class AddVehicleMarkerCommand final : public renegade::bridge::ICommand
+    {
+    public:
+        AddVehicleMarkerCommand(wi::scene::Scene& scene, wi::ecs::Entity chassis,
+            wi::ecs::Entity part, std::string role)
+            : scene_(scene), chassis_(chassis), part_(part), role_(std::move(role)) {}
+
+        bool Execute() override
+        {
+            if (!scene_.transforms.Contains(part_) ||
+                (part_ != chassis_ && !scene_.Entity_IsDescendant(part_, chassis_)) ||
+                scene_.Entity_FindByName(role_, chassis_) != wi::ecs::INVALID_ENTITY) return false;
+            scene_.names.Create(marker_).name = role_;
+            scene_.transforms.Create(marker_);
+            scene_.Component_Attach(marker_, part_, true);
+            return true;
+        }
+        void Undo() override { scene_.Entity_Remove(marker_); }
+
+    private:
+        wi::scene::Scene& scene_;
+        wi::ecs::Entity chassis_, part_, marker_ = wi::ecs::CreateEntity();
+        std::string role_;
+    };
 
     class SetPlayerVehicleModeCommand final : public renegade::bridge::ICommand
     {
@@ -405,6 +434,17 @@ namespace renegade::studio
         SceneInspectorSlider characterSlope;
         SceneInspectorSlider characterGravity;
 
+        ScreenControlTour vehicleGuide;
+        enum GuideStep { Model, Hull, Controls, Parts, Finish };
+        RenegadeButton startVehicleGuide, importVehicleModel, saveVehiclePrefab, testVehicle;
+        SceneInspectorComboBox guideChassis, guideMarkerRole, guideMarkerPart;
+        RenegadeButton guideBindMarker;
+        std::vector<std::string> markerRoles;
+        size_t requiredMarkers = 0;
+        bool requiredMarkersReady = false;
+        char partsInstruction[128] = {}, partsDetail[128] = {};
+        std::function<void(VehicleAction)> vehicleAction;
+        std::optional<VehicleAction> requestedVehicleAction;
         SceneInspectorCheckBox vehiclePhysicsPreview;
         RenegadeButton fixedWingAdvanced;
         RenegadeButton fixedWingBindings;
@@ -1098,11 +1138,57 @@ namespace renegade::studio
             MakeSlider(characterGravity, 0.0f, 4.0f, 1.0f, 400, "Character gravity factor", "GRAVITY FACTOR", [this](const float value) { EditCharacter([&](auto& state) { state.gravityFactor = value; }); });
         }
 
+        void StartVehicleGuide()
+        {
+            selectedEntity = SelectionTarget();
+            if (HasSelection()) SelectGuideChassis(selectedEntity);
+            vehicleGuide.Start({
+                {nullptr, nullptr, "Choose the chassis", "Pick the model node that will carry the vehicle body.", "For a new model, import it and place it in the scene."},
+                {nullptr, nullptr, "Fit the collision body", "Add a body, give it mass and turn off Kinematic.", "Fit its collision shape to the hull."},
+                {nullptr, nullptr, "Choose player controls", "For Ground, choose Car or Motorcycle first.", "Use None for tracked vehicles and aircraft."},
+                {nullptr, nullptr, "Set up the moving parts", partsInstruction, partsDetail},
+                {nullptr, nullptr, "Test and save", "In Test Game, approach the vehicle and press E.", "Save Prefab adds it to the project asset browser."}
+            });
+            scrollY = 0.f;
+            RequestRefresh();
+        }
+
         void CreateVehicle()
         {
             using Type = wi::scene::RigidBodyPhysicsComponent::Vehicle::Type;
             using Mode = wi::scene::RigidBodyPhysicsComponent::Vehicle::CollisionMode;
             using PlayerMode = bridge::PlayerVehicleMode;
+            MakeButton(startVehicleGuide, "Vehicle setup wizard", "VEHICLE SETUP WIZARD", [this]() { StartVehicleGuide(); });
+            MakeButton(importVehicleModel, "Import a vehicle model", "IMPORT MODEL", [this]() {
+                requestedVehicleAction = VehicleAction::ImportModel;
+            });
+            MakeButton(saveVehiclePrefab, "Save vehicle prefab", "SAVE PREFAB", [this]() {
+                requestedVehicleAction = VehicleAction::SavePrefab;
+            });
+            MakeButton(testVehicle, "Test vehicle in game", "TEST GAME", [this]() {
+                requestedVehicleAction = VehicleAction::TestGame;
+            });
+            guideMarkerRole.Create("Flight marker role");
+            guideMarkerPart.Create("Vehicle part pivot");
+            guideMarkerPart.SetMaxVisibleItemCount(8);
+            guideMarkerRole.OnSelect([this](const wi::gui::EventArgs&) { UpdateMarkerButton(); });
+            guideMarkerPart.OnSelect([this](const wi::gui::EventArgs&) { UpdateMarkerButton(); });
+            MakeButton(guideBindMarker, "Bind marker to part pivot", "BIND AT PART PIVOT", [this]() {
+                const int i = guideMarkerRole.GetSelected();
+                const auto part = PickedMarkerPart();
+                auto* scene = Scene();
+                if (scene && i >= 0 && size_t(i) < markerRoles.size() && part != wi::ecs::INVALID_ENTITY &&
+                    ExecuteCommand<AddVehicleMarkerCommand>(*scene, selectedEntity, part, markerRoles[i]))
+                    SetStatus("MARKER BOUND AT THE SELECTED PART PIVOT");
+            });
+            guideChassis.Create("Vehicle chassis");
+            guideChassis.SetMaxVisibleItemCount(8);
+            guideChassis.OnSelect([this](const wi::gui::EventArgs& args) {
+                if (!session || args.userdata == wi::ecs::INVALID_ENTITY) return;
+                const auto entity = static_cast<wi::ecs::Entity>(args.userdata);
+                SelectGuideChassis(entity);
+                RequestRefresh();
+            });
             MakeButton(trackedAdvanced, "Tracked drivetrain", "ADVANCED", [this]()
             {
                 showTrackedAdvanced = !showTrackedAdvanced;
@@ -1441,6 +1527,9 @@ namespace renegade::studio
                 allControls.push_back(&widget);
             };
 
+            add(startVehicleGuide); add(importVehicleModel); add(guideChassis);
+            add(saveVehiclePrefab); add(testVehicle);
+            add(guideMarkerRole); add(guideMarkerPart); add(guideBindMarker);
             add(worldEnabled); add(worldSimulation); add(worldInterpolation); add(worldDebug);
             add(worldGravityX); add(worldGravityY); add(worldGravityZ); add(worldAccuracy);
             add(worldFrameRate); add(worldConstraintDebugSize); add(worldDebugDistance);
@@ -1541,6 +1630,7 @@ namespace renegade::studio
             if (active == value)
                 return;
             active = value;
+            if (!active) vehicleGuide.Stop();
             scrollY = 0.0f;
             pointerConsumed = false;
             if (active)
@@ -1603,6 +1693,18 @@ namespace renegade::studio
             if (refreshPending)
                 RefreshNow();
 
+            if (vehicleGuide.Active()) {
+                const auto oldStep = vehicleGuide.Index();
+                const bool consumed = vehicleGuide.Consume(canvas, GuideSurface(), GuideCanAdvance());
+                if (!vehicleGuide.Active() || oldStep != vehicleGuide.Index()) {
+                    scrollY = 0.f;
+                    RefreshNow();
+                }
+                if (consumed) {
+                    pointerConsumed = true;
+                    return;
+                }
+            }
             const XMFLOAT4 pointer = wi::input::GetPointer();
             if (ContainsPointer(pointer))
             {
@@ -1638,6 +1740,15 @@ namespace renegade::studio
 
             if (refreshPending)
                 RefreshNow();
+            if (requestedVehicleAction) {
+                const auto action = *requestedVehicleAction;
+                requestedVehicleAction.reset();
+                vehicleGuide.Stop();
+                scrollY = 0.f;
+                RequestRefresh();
+                if (vehicleAction) vehicleAction(action);
+                return;
+            }
             if (page == Page::World)
             {
                 auto* scene = Scene();
@@ -2356,9 +2467,10 @@ namespace renegade::studio
 
         void RefreshFixedWing(const wi::scene::Scene& scene)
         {
-            if (!showFixedWingAdvanced || !FixedWingSelected() || page != Page::Vehicle)
+            const bool guided = vehicleGuide.Active() && vehicleGuide.Index() == Parts;
+            if ((!guided && !showFixedWingAdvanced) || !FixedWingSelected() || page != Page::Vehicle)
                 return;
-            if (!showFixedWingBindings)
+            if (!guided && !showFixedWingBindings)
             {
                 const auto values = bridge::ReadFixedWingTuning(scene, selectedEntity);
                 for (size_t i = 0; i < fixedWingTuning.size(); ++i)
@@ -2390,6 +2502,24 @@ namespace renegade::studio
         {
             auto* scene = Scene();
             const auto* body = scene != nullptr && HasSelection() ? scene->rigidbodies.GetComponent(selectedEntity) : nullptr;
+            if (vehicleGuide.Active() && vehicleGuide.Index() == Model) {
+                guideChassis.ClearItems();
+                guideChassis.AddItem("<CHOOSE A CHASSIS>", wi::ecs::INVALID_ENTITY);
+                if (scene) {
+                    for (size_t i = 0; i < scene->rigidbodies.GetCount(); ++i) {
+                        const auto entity = scene->rigidbodies.GetEntity(i);
+                        guideChassis.AddItem(EntityLabel(*scene, entity), Userdata(entity));
+                    }
+                    for (size_t i = 0; i < scene->transforms.GetCount(); ++i) {
+                        const auto entity = scene->transforms.GetEntity(i);
+                        if (scene->rigidbodies.Contains(entity)) continue;
+                        guideChassis.AddItem(EntityLabel(*scene, entity), Userdata(entity));
+                    }
+                }
+                SelectEntity(guideChassis, selectedEntity);
+            }
+            if (vehicleGuide.Active() && vehicleGuide.Index() >= Parts && scene && HasSelection())
+                RefreshGuideParts(*scene);
             RebuildVehicleWheels();
             RefreshSteeringWheel(scene);
             const bool enabled = body != nullptr;
@@ -2573,6 +2703,8 @@ namespace renegade::studio
                 for (std::size_t i = 0; i < scene->transforms.GetCount(); ++i)
                 {
                     const auto entity = scene->transforms.GetEntity(i);
+                    if (vehicleGuide.Active() && vehicleGuide.Index() == Parts &&
+                        !scene->Entity_IsDescendant(entity, selectedEntity)) continue;
                     combo.AddItem(EntityLabel(*scene, entity), static_cast<std::uint64_t>(entity));
                 }
             }
@@ -2884,9 +3016,222 @@ namespace renegade::studio
             SetRows(5);
         }
 
+        void SelectGuideChassis(wi::ecs::Entity entity)
+        {
+            auto& scene = *Scene();
+            auto target = bridge::ResolveCollisionAuthoringTarget(scene, entity);
+            if (target == wi::ecs::INVALID_ENTITY) target = entity;
+            if (bridge::GetPlayerVehicleMode(scene, target) == bridge::PlayerVehicleMode::Disabled) {
+                wi::ecs::Entity found = wi::ecs::INVALID_ENTITY;
+                for (size_t i = 0; i < scene.rigidbodies.GetCount(); ++i) {
+                    const auto body = scene.rigidbodies.GetEntity(i);
+                    if (!scene.Entity_IsDescendant(body, target) ||
+                        bridge::GetPlayerVehicleMode(scene, body) == bridge::PlayerVehicleMode::Disabled) continue;
+                    if (found != wi::ecs::INVALID_ENTITY) { found = wi::ecs::INVALID_ENTITY; break; }
+                    found = body;
+                }
+                if (found != wi::ecs::INVALID_ENTITY) target = found;
+            }
+            session->Selection().Select(target);
+        }
+
+        wi::ecs::Entity PickedMarkerPart() const
+        {
+            const int i = guideMarkerPart.GetSelected();
+            return i < 0 ? wi::ecs::INVALID_ENTITY : static_cast<wi::ecs::Entity>(guideMarkerPart.GetItemUserData(i));
+        }
+
+        void UpdateMarkerButton()
+        {
+            auto* scene = Scene();
+            const int i = guideMarkerRole.GetSelected();
+            guideBindMarker.SetEnabled(scene && i >= 0 && size_t(i) < markerRoles.size() &&
+                PickedMarkerPart() != wi::ecs::INVALID_ENTITY &&
+                scene->Entity_FindByName(markerRoles[i], selectedEntity) == wi::ecs::INVALID_ENTITY);
+        }
+
+        void RefreshGuideParts(wi::scene::Scene& scene)
+        {
+            using Mode = bridge::PlayerVehicleMode;
+            const auto mode = bridge::GetPlayerVehicleMode(scene, selectedEntity);
+            const char* instruction = "Choose a part pivot for each missing marker.";
+            const char* detail = "Markers follow the position and axes of the chosen part.";
+            markerRoles.clear();
+            requiredMarkers = 0;
+            switch (mode) {
+            case Mode::Ground:
+                instruction = "Choose a separate wheel node for each position.";
+                detail = "Adjust wheel radius and chassis size to fit the model.";
+                break;
+            case Mode::FixedWing:
+                instruction = "Match each flight surface and wheel to its model node.";
+                detail = "Auto uses matching names. Scroll for force points.";
+                break;
+            case Mode::Tracked:
+                markerRoles = {"REF_Driver_View"};
+                instruction = "Fit the track contact layout to the hull.";
+                detail = "Scroll for suspension, grip and brake settings.";
+                break;
+            case Mode::Helicopter:
+                markerRoles = {"REF_MainRotorHub", "REF_Eye_Pilot"};
+                requiredMarkers = 1;
+                detail = "The main rotor hub is required. The pilot eye is optional.";
+                break;
+            case Mode::Spacecraft:
+                markerRoles = {"REF_THR_MAIN_L","REF_THR_MAIN_R","REF_THR_REV_L","REF_THR_REV_R",
+                    "REF_THR_FWD_L_OUT","REF_THR_FWD_L_UP","REF_THR_FWD_L_DN",
+                    "REF_THR_FWD_R_OUT","REF_THR_FWD_R_UP","REF_THR_FWD_R_DN",
+                    "REF_THR_AFT_L_OUT","REF_THR_AFT_L_UP","REF_THR_AFT_L_DN",
+                    "REF_THR_AFT_R_OUT","REF_THR_AFT_R_UP","REF_THR_AFT_R_DN"};
+                requiredMarkers = markerRoles.size();
+                markerRoles.push_back("REF_Eye_Pilot");
+                detail = "Each thruster applies force along its pivot's local +Z.";
+                break;
+            case Mode::PhysicalVTOL:
+                markerRoles = {"REF_Nacelle_Exhaust_L", "REF_Nacelle_Exhaust_R", "REF_Pilot_Eye"};
+                detail = "Bind the exhaust plumes and cockpit to model pivots.";
+                break;
+            default:
+                instruction = "Tune how quickly the aircraft loses speed and spin.";
+                detail = "Adjust the pilot view in the Cockpit Camera inspector.";
+                break;
+            }
+            std::snprintf(partsInstruction, sizeof(partsInstruction), "%s", instruction);
+            std::snprintf(partsDetail, sizeof(partsDetail), "%s", detail);
+            requiredMarkersReady = true;
+            const int previousRole = guideMarkerRole.GetSelected();
+            const auto previousPart = PickedMarkerPart();
+            guideMarkerRole.ClearItems();
+            guideMarkerPart.ClearItems();
+            if (markerRoles.empty()) return;
+            static constexpr const char* thrusterNames[] = {
+                "Main left", "Main right", "Reverse left", "Reverse right",
+                "Forward left out", "Forward left up", "Forward left down",
+                "Forward right out", "Forward right up", "Forward right down",
+                "Aft left out", "Aft left up", "Aft left down",
+                "Aft right out", "Aft right up", "Aft right down"
+            };
+            for (size_t i = 0; i < markerRoles.size(); ++i) {
+                const auto entity = scene.Entity_FindByName(markerRoles[i], selectedEntity);
+                const bool present = scene.transforms.Contains(entity);
+                if (i < requiredMarkers && !present) requiredMarkersReady = false;
+                std::string label = "Cockpit view";
+                if (mode == Mode::Spacecraft && i < std::size(thrusterNames)) label = thrusterNames[i];
+                if (mode == Mode::Helicopter && i == 0) label = "Main rotor hub";
+                if (mode == Mode::PhysicalVTOL && i < 2) label = i == 0 ? "Left exhaust" : "Right exhaust";
+                guideMarkerRole.AddItem(label + (present ? " (bound)" :
+                    i < requiredMarkers ? " (required)" : " (optional)"));
+            }
+            guideMarkerRole.SetSelectedWithoutCallback(std::clamp(previousRole, 0, int(markerRoles.size())-1));
+            guideMarkerPart.AddItem("<CHOOSE PART PIVOT>", wi::ecs::INVALID_ENTITY);
+            wi::vector<wi::ecs::Entity> children;
+            scene.GatherChildren(selectedEntity, children);
+            for (const auto child : children)
+                if (scene.transforms.Contains(child)) guideMarkerPart.AddItem(EntityLabel(scene, child), Userdata(child));
+            SelectEntity(guideMarkerPart, previousPart);
+            UpdateMarkerButton();
+        }
+
+        ScreenControlTour::Surface GuideSurface() const
+        {
+            const float top = bounds.y + HeaderHeight + TabBandHeight() + ReadoutHeight;
+            ScreenControlTour::Surface surface(XMFLOAT4(bounds.x + 14.f, top - 5.f, bounds.z - bounds.x - 28.f,
+                std::max(0.f, bounds.w - StatusHeight - top)));
+            surface.cardBeside = true;
+            return surface;
+        }
+
+        bool GuideCanAdvance() const
+        {
+            auto* scene = Scene();
+            if (!scene || !HasSelection() || !scene->transforms.Contains(selectedEntity)) return false;
+            if (vehicleGuide.Index() == Model) return true;
+            const auto* body = scene->rigidbodies.GetComponent(selectedEntity);
+            if (!body || body->IsKinematic() || body->mass <= 0.f || body->IsCharacterPhysics() ||
+                bridge::IsBodySensor(*scene, selectedEntity)) return false;
+            if (vehicleGuide.Index() == Hull) return true;
+            using Mode = bridge::PlayerVehicleMode;
+            using Type = bridge::VehiclePhysicsState::Type;
+            const auto mode = bridge::GetPlayerVehicleMode(*scene, selectedEntity);
+            if (mode == Mode::Disabled || ((mode == Mode::Ground) != (body->vehicle.type != Type::None))) return false;
+            if (vehicleGuide.Index() == Controls) return true;
+            if (mode != Mode::Ground) return requiredMarkersReady;
+            const auto& rig = body->vehicle;
+            const wi::ecs::Entity wheels[] = {rig.wheel_entity_front_left, rig.wheel_entity_rear_left,
+                rig.wheel_entity_front_right, rig.wheel_entity_rear_right};
+            const size_t count = rig.type == Type::Motorcycle ? 2 : 4;
+            for (size_t i = 0; i < count; ++i) {
+                if (!scene->transforms.Contains(wheels[i]) || !scene->Entity_IsDescendant(wheels[i], selectedEntity) ||
+                    std::find(wheels, wheels + i, wheels[i]) != wheels + i) return false;
+            }
+            return true;
+        }
+
+        void LayoutVehicleGuide(float x, float y, float width)
+        {
+            int row = 0;
+            auto place = [&](wi::gui::Widget& widget, const char* caption = nullptr) {
+                if (caption && !Compact()) ++row;
+                Place(widget, x, Row(y, row++), width, RowHeight, caption);
+            };
+            switch (vehicleGuide.Index()) {
+            case Model:
+                place(guideChassis, "CHASSIS IN THIS SCENE");
+                place(importVehicleModel);
+                break;
+            case Hull:
+                place(rigidAdd); place(rigidMass); place(rigidKinematic); place(rigidSensor);
+                place(rigidShape, "HULL COLLISION");
+                place(rigidBoxX); place(rigidBoxY); place(rigidBoxZ);
+                place(rigidSphereRadius); place(rigidCapsuleHeight); place(rigidCapsuleRadius);
+                place(rigidOffsetX); place(rigidOffsetY); place(rigidOffsetZ);
+                break;
+            case Controls:
+                place(vehicleType, "NATIVE VEHICLE TYPE");
+                place(playerVehicleMode, "PLAYER CONTROLS");
+                break;
+            case Parts:
+                if (!markerRoles.empty()) {
+                    place(guideMarkerRole, "MARKER ROLE"); place(guideMarkerPart, "MODEL PART");
+                    place(guideBindMarker);
+                }
+                if (FixedWingSelected()) {
+                    for (size_t i = 0; i < fixedWingParts.size(); ++i)
+                        place(fixedWingParts[i], bridge::FixedWingParts[i].label);
+                } else if (TrackedSelected()) {
+                    place(vehicleCollision, "TRACK CONTACT TEST");
+                    for (size_t i = 0; i < trackedTuning.size(); ++i)
+                        if (!bridge::TrackedTuningFields[i].advanced) place(trackedTuning[i]);
+                } else if (auto* scene = Scene(); scene && bridge::GetPlayerVehicleMode(*scene, selectedEntity) == bridge::PlayerVehicleMode::Ground) {
+                    const auto* body = scene->rigidbodies.GetComponent(selectedEntity);
+                    const bool bike = body && body->vehicle.type == bridge::VehiclePhysicsState::Type::Motorcycle;
+                    place(vehicleWheels[0], bike ? "FRONT WHEEL" : "FRONT LEFT WHEEL");
+                    if (!bike) place(vehicleWheels[1], "FRONT RIGHT WHEEL");
+                    place(vehicleWheels[2], bike ? "REAR WHEEL" : "REAR LEFT WHEEL");
+                    if (!bike) place(vehicleWheels[3], "REAR RIGHT WHEEL");
+                    place(vehiclePhysicsPreview); place(vehicleChassisWidth); place(vehicleChassisHeight);
+                    place(vehicleChassisLength); place(vehicleWheelRadius); place(vehicleWheelWidth);
+                    place(vehicleFrontOffset); place(vehicleRearOffset); place(steeringWheel, "STEERING WHEEL");
+                } else {
+                    place(rigidLinearDamping); place(rigidAngularDamping);
+                }
+                break;
+            case Finish:
+                place(testVehicle); place(saveVehiclePrefab);
+                testVehicle.SetEnabled(GuideCanAdvance()); saveVehiclePrefab.SetEnabled(GuideCanAdvance());
+                break;
+            }
+            SetRows(row);
+        }
+
         void LayoutVehicle(const float x, const float y, const float width, const float column, const float gap)
         {
             int row = 0;
+            if (vehicleGuide.Active()) {
+                LayoutVehicleGuide(x, y, width);
+                return;
+            }
+            Place(startVehicleGuide, x, Row(y, row++), width);
             if (FixedWingSelected())
             {
                 Place(playerVehicleMode, x, Row(y, row++), width, RowHeight, "PLAYER CONTROLS");
@@ -3028,6 +3373,27 @@ namespace renegade::studio
 
     RenegadePhysicsLabWorkspace::~RenegadePhysicsLabWorkspace() = default;
 
+    void RenegadePhysicsLabWorkspace::SetVehicleAction(std::function<void(VehicleAction)> action)
+    {
+        impl_->vehicleAction = std::move(action);
+    }
+
+    void RenegadePhysicsLabWorkspace::StartVehicleGuide()
+    {
+        impl_->StartVehicleGuide();
+    }
+
+    bool RenegadePhysicsLabWorkspace::VehicleGuideActive() const noexcept
+    {
+        return impl_->active && impl_->vehicleGuide.Active();
+    }
+
+    void RenegadePhysicsLabWorkspace::RenderVehicleGuide(const wi::Canvas& canvas, wi::graphics::CommandList cmd) const
+    {
+        if (VehicleGuideActive())
+            impl_->vehicleGuide.Render(canvas, impl_->GuideSurface(), cmd, impl_->GuideCanAdvance());
+    }
+
     void RenegadePhysicsLabWorkspace::Create()
     {
         impl_->Create();
@@ -3047,6 +3413,7 @@ namespace renegade::studio
     {
         if (page >= Page::Count || impl_->page == page)
             return;
+        impl_->vehicleGuide.Stop();
         impl_->page = page;
         impl_->scrollY = 0.f;
         impl_->RequestRefresh();

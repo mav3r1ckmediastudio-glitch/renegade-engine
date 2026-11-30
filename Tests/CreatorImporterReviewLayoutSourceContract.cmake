@@ -37,7 +37,7 @@ require_text(rig_workspace "CollectPlayerViewBones(scene, importBones_, error)" 
 require_text(rig_workspace "poseInfluence_.GetValue()" "adjustable IK influence")
 require_text(rig_workspace "ProjectDocumentTransaction().Execute" "durable reference pose file")
 require_text(workspace "ApplyImportTransform();" "editable import transform")
-require_text(importer "SelectImportWorkflow(fromProjectile ? ImportWorkflow::Static : ImportWorkflow::None);" "choose after preview")
+require_text(importer "SelectImportWorkflow(fromProjectile || fromVehicle ? ImportWorkflow::Static : ImportWorkflow::None);" "choose after preview")
 
 # Import is only committed after a rendered preview is ready and a thumbnail
 # can be captured from that same preview.

@@ -317,7 +317,7 @@ namespace renegade::studio
             CreateCamera,
             CreateDecal,
             CreateEnvironmentProbe,
-            ImportStaticGlb,
+            ImportStaticGlb, ImportVehicleModel,
             CreateProjectile,
             CreateZone,CreateLocationZone,
             CreateParticleEffect,

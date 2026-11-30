@@ -91,6 +91,31 @@ static void VerifyVehicles(const fs::path& root, const fs::path& library, const 
             }
         }
         Check(positions == std::set<int>{11,25}, name + ": independent chassis after reopen");
+        // Repeat the Studio Save Prefab path and place the result on a raised floor.
+        const auto chassisFor = [&](const wi::scene::Scene& s) {
+            for (size_t i = 0; i < s.rigidbodies.GetCount(); ++i) {
+                const auto entity = s.rigidbodies.GetEntity(i);
+                if (GetPlayerVehicleMode(s, entity) == mode) return entity;
+            }
+            return wi::ecs::INVALID_ENTITY;
+        };
+        const auto original = chassisFor(reopened);
+        const float clearance = XMVectorGetY(AssemblyWorldMatrix(reopened, original).r[3]);
+        StableId savedId;
+        std::string saveError;
+        const bool savedOk = SaveSceneAssemblyPrefab(project.rootPath, project.projectId, reopened, {original},
+            "Creator Vehicle", savedId, saveError);
+        Check(savedOk, name + ": " + saveError);
+        auto saved = workflow.PrepareModelPlacement(project.rootPath, project.projectId, savedId);
+        Check(saved.IsReady(), saved.Result().error);
+        wi::scene::Scene raised;
+        PlaceReusableModelCommand placeRaised(raised, saved.ReleaseScene(), savedId, {2,7,3}, 1, "Creator Vehicle");
+        Check(placeRaised.Execute(), name + ": saved vehicle could not be placed");
+        const auto raisedBody = chassisFor(raised);
+        Check(raisedBody != wi::ecs::INVALID_ENTITY &&
+            std::abs(XMVectorGetY(AssemblyWorldMatrix(raised, raisedBody).r[3]) - (7.f + clearance)) < .005f,
+            name + ": resaving changed the ground clearance");
+
         wi::physics::SetSimulationEnabled(true);
         for (int frame=0; frame<90; ++frame) reopened.Update(1.f/60.f);
         for (size_t i=0; i<reopened.rigidbodies.GetCount(); ++i) {

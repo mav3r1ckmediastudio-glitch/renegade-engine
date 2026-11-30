@@ -23,6 +23,11 @@ namespace renegade::studio
         void RequestCurrentWorkspaceReconcile();
         void PrepareViewportPlacement();
         void OpenPhysicsPage(RenegadePhysicsLabWorkspace::Page page);
+        void StartVehicleGuide()
+        {
+            OpenPhysicsPage(RenegadePhysicsLabWorkspace::Page::Vehicle);
+            physicsLab_.StartVehicleGuide();
+        }
         void OnSceneSelectionChanged();
         void SetParticlePickerAction(std::function<void(bool)> action) { particlePickerAction_=std::move(action); particleWorkspace_.SetEffectEditor([this](){if(particlePickerAction_)particlePickerAction_(true);}); }
         std::function<void(bool)> particlePickerAction_;

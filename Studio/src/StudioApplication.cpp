@@ -3457,6 +3457,9 @@ namespace renegade::studio
                 });
                 break;
             }
+            case RenegadeStudioChrome::Action::ImportVehicleModel:
+                OpenStaticModelImporter(false, true);
+                break;
             case RenegadeStudioChrome::Action::ImportStaticGlb:
                 OpenStaticModelImporter();
                 break;
@@ -7477,7 +7480,7 @@ namespace renegade::studio
     #include "RetargetRigOverlay.inc"
     #include "UnifiedImportWorkspace.inc"
 
-    void StudioRenderPath::OpenStaticModelImporter(bool fromProjectile)
+    void StudioRenderPath::OpenStaticModelImporter(bool fromProjectile, bool fromVehicle)
     {
         ++modelImportGeneration_;
         modelImportAddAnimation_.SetEnabled(true);
@@ -7502,11 +7505,11 @@ namespace renegade::studio
         params.description = "Select GLB, FBX or OBJ model (FBX/GLB for rigged characters)";
         params.extensions = {"glb", "fbx", "obj"};
         wi::helper::FileDialog(params,
-            [this, projectId, fromProjectile](const std::string& path)
+            [this, projectId, fromProjectile, fromVehicle](const std::string& path)
             {
                 wi::eventhandler::Subscribe_Once(
                     wi::eventhandler::EVENT_THREAD_SAFE_POINT,
-                    [this, projectId, path, fromProjectile](std::uint64_t)
+                    [this, projectId, path, fromProjectile, fromVehicle](std::uint64_t)
                     {
                         if (path.empty() || session_ == nullptr ||
                             !session_->Projects().HasProject() ||
@@ -7594,6 +7597,7 @@ namespace renegade::studio
                         modelImportMaterial_.SetSelected(0);
                         modelImportMapSlot_.SetSelected(0);
                         modelImportFromProjectile_ = fromProjectile;
+                        modelImportFromVehicle_ = fromVehicle;
                         if (fromProjectile) {
                             modelImportFolder_.SetValue("Content/Projectiles/Models");
                             projectileCreatePanel_.SetVisible(false);
@@ -7603,7 +7607,7 @@ namespace renegade::studio
                         for (size_t i = 0; i < importTransformFields_.size(); ++i)
                             importTransformFields_[i].SetValue(i == 6 ? "1" : "0");
                         modelImportPanel_.SetText("Model Importer   /   " + fs::u8path(path).filename().generic_u8string());
-                        SelectImportWorkflow(fromProjectile ? ImportWorkflow::Static : ImportWorkflow::None);
+                        SelectImportWorkflow(fromProjectile || fromVehicle ? ImportWorkflow::Static : ImportWorkflow::None);
                         ResizeLayout();
                         studioChrome_.SetStatusText("MODEL IMPORT // REVIEW AND IMPORT ASSET");
                     });
@@ -7876,6 +7880,12 @@ static void ChooseAnimationFiles(bool objectClip,std::function<void(std::vector<
                 studioChrome_.SetStatusText(
                     "MODEL IMPORT // ASSET REGISTERED // " +
                     result.assetProjectRelativePath);
+                if (modelImportFromVehicle_ && !openWeaponEditor && !request.characterAsset && role == 0) {
+                    modelImportFromVehicle_ = false;
+                    BeginCreatorAssetPlacement(result.assetId, name);
+                    guideAfterPlacement_ = true;
+                    studioChrome_.SetStatusText("VEHICLE SETUP // CLICK A SURFACE TO PLACE THE MODEL");
+                }
                 if(openWeaponEditor)weapons::Choose(request.projectRoot,fs::u8path(request.projectRoot)/fs::u8path(result.assetProjectRelativePath),role==1,role==3);
             });
     }
@@ -8302,7 +8312,9 @@ static void ChooseAnimationFiles(bool objectClip,std::function<void(std::vector<
         if (session_ == nullptr || !bridge::IsValidStableId(assetId))
             return;
         CancelLightPlacement();
+        studioChrome_.PrepareViewportPlacement();
         creatorAssetPlacementActive_ = true;
+        guideAfterPlacement_ = false;
         creatorAssetPlacementId_ = assetId;
         creatorAssetPlacementLabel_ = label;
         creatorAssetDropPending_ = false;
@@ -8343,6 +8355,7 @@ static void ChooseAnimationFiles(bool objectClip,std::function<void(std::vector<
         if (!creatorAssetPlacementActive_)
             return;
         creatorAssetPlacementActive_ = false;
+        guideAfterPlacement_ = false;
         creatorAssetPlacementId_.clear();
         creatorAssetPlacementLabel_.clear();
         creatorAssetDropPending_ = false;
@@ -8413,6 +8426,7 @@ static void ChooseAnimationFiles(bool objectClip,std::function<void(std::vector<
 
         // GUI/input runs after this frame's Scene::Update. Publishing a new
         // object here would expose a stale mesh_index to native shadow jobs.
+        const bool resumeVehicleGuide = guideAfterPlacement_;
         const auto assetId = creatorAssetPlacementId_;
         const auto label = creatorAssetPlacementLabel_;
         const auto revision = session_->Scenes().Revision();
@@ -8420,7 +8434,7 @@ static void ChooseAnimationFiles(bool objectClip,std::function<void(std::vector<
         creatorAssetPlacementActive_ = false; // Consume this click only once.
         studioChrome_.SetStatusText("PLACE ASSET // QUEUED");
         detail::QueueCreatorAssetFrameMutation(
-            [this, assetId, label, revision, projectId, surfacePosition](std::uint64_t)
+            [this, assetId, label, revision, projectId, surfacePosition, resumeVehicleGuide](std::uint64_t)
         {
             if (!session_ || !session_->Projects().HasProject() ||
                 revision != session_->Scenes().Revision() ||
@@ -8481,6 +8495,8 @@ static void ChooseAnimationFiles(bool objectClip,std::function<void(std::vector<
             RefreshStatus();
             studioChrome_.SetStatusText("PLACE ASSET // " + label +
                 " // SURFACE GROUNDED // STABLE RASSET INSTANCE");
+            guideAfterPlacement_ = false;
+            if (resumeVehicleGuide) studioChrome_.StartVehicleGuide();
         });
         return true;
     }
