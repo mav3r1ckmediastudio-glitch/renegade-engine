@@ -29,9 +29,12 @@ static void Save(wi::scene::Scene& scene, const std::string& path)
 
 int main(int argc, char** argv)
 {
-    if (argc != 3 && (argc != 4 || std::string(argv[3]) != "docks")) return 2;
-    const bool docks = argc == 4;
-    const std::string pack = docks ? "Medieval Docks" : "Canopy Village";
+    if (argc < 3 || argc > 4) return 2;
+    const std::string mode = argc == 4 ? argv[3] : "canopy";
+    const bool docks = mode == "docks", fullCastle = mode == "castle-full";
+    const bool castle = mode == "castle" || fullCastle;
+    if (!docks && !castle && mode != "canopy") return 2;
+    const std::string pack = castle ? "Moonlit Ruins" : docks ? "Medieval Docks" : "Canopy Village";
     const auto root = fs::absolute(fs::u8path(argv[1]));
     const auto library = fs::absolute(fs::u8path(argv[2]));
     try
@@ -63,20 +66,37 @@ int main(int argc, char** argv)
         pose->UpdateTransform();
         scene.cameras.GetComponent(cam)->TransformCamera(*pose);
         const auto seed = (root / "Seed.wiscene").generic_u8string();
-        if (docks)
+        if (castle)
+        {
+            const auto floor = scene.Entity_CreateCube("Doorway test floor");
+            auto& pose = *scene.transforms.GetComponent(floor);
+            pose.Scale(XMFLOAT3(30,.5f,30));
+            pose.Translate(XMFLOAT3(0,-.5f,0));
+            pose.UpdateTransform();
+            auto& body = scene.rigidbodies.Create(floor);
+            body.mass = 0;
+            body.shape = wi::scene::RigidBodyPhysicsComponent::TRIANGLE_MESH;
+        }
+        if (docks || castle)
         {
             TransformState start;
-            start.translation = {1,.10f,.65f};
+            start.translation = castle ? XMFLOAT3(0,.15f,-2) : XMFLOAT3(1,.10f,.65f);
             CreatePlayerStartCommand marker(scene, start);
-            Check(marker.Execute(), "Could not place the Docks seam test start");
+            Check(marker.Execute(), "Could not place the walkthrough start");
         }
         Save(scene, seed);
         ProjectService projects;
         projects.Initialize((root / "recents.json").generic_u8string());
-        Check(projects.CreateProject(root.generic_u8string(), docks ? "DockReview" : "CanopyReview", seed), projects.LastError());
+        Check(projects.CreateProject(root.generic_u8string(), castle ? "CastleReview" : docks ? "DockReview" : "CanopyReview", seed), projects.LastError());
         const auto project = projects.CurrentProject();
         using Layout = std::vector<std::pair<std::string,XMFLOAT3>>;
-        const Layout entries = docks ? Layout{
+        const Layout entries = fullCastle ? Layout{{"Assemblies/Ashenward Castle", {0,0,0}}} : castle ? Layout{
+            {"Modules/Portal SixMetre Intact", {0,0,0}},
+            {"Modules/Wall SixMetre Intact", {5.5f,0,0}},
+            {"Assemblies/West watchtower", {-18,0,22}},
+            {"Assemblies/Ruined Chapel", {18,0,27}},
+            {"Assemblies/Bailey Ascent", {0,0,12}}
+        } : docks ? Layout{
             {"Modules/Deck 2x4", {0,0,0}}, {"Modules/Deck 2x2", {0,0,4}},
             {"Modules/Cargo Crate Small", {-3,0,4}},
             {"Assemblies/Enterable Warehouse 4x6", {5,0,3}},
@@ -109,6 +129,23 @@ int main(int argc, char** argv)
                 Check(model->rigidbodies.GetCount() > 0, "Missing collision on " + relative);
             if (docks && relative == "Assemblies/Headland Windmill with Machinery")
                 Check(model->animations.GetCount() > 0, "Lost windmill animation");
+            if (castle)
+            {
+                bool parallax = false, hiddenRamp = false;
+                for (size_t i = 0; i < model->materials.GetCount(); ++i)
+                {
+                    const auto& material = model->materials[i];
+                    if (material.shaderType == wi::scene::MaterialComponent::SHADERTYPE_PBR_PARALLAXOCCLUSIONMAPPING)
+                        parallax |= material.textures[wi::scene::MaterialComponent::DISPLACEMENTMAP].resource.IsValid();
+                }
+                for (size_t i = 0; i < model->objects.GetCount(); ++i)
+                    hiddenRamp |= !model->objects[i].IsRenderable() && model->rigidbodies.Contains(model->objects.GetEntity(i));
+                Check(model->rigidbodies.GetCount() > 0, "Missing castle collision: " + relative);
+                if (relative.find("Bailey Ascent") == std::string::npos)
+                    Check(parallax, "Missing original masonry height map: " + relative);
+                if (fullCastle || relative.find("watchtower") != std::string::npos || relative.find("Bailey Ascent") != std::string::npos)
+                    Check(hiddenRamp, "Missing hidden stair collider: " + relative);
+            }
             size_t textures = 0;
             for (size_t i=0; i<model->materials.GetCount(); ++i)
                 for (const auto& t : model->materials[i].textures)

@@ -22,6 +22,8 @@ param(
     [string]$AlphaKestrelRoot,
 
     [string]$AlphaMoonlitProject,
+    [string]$AlphaMoonlitModels,
+    [string]$AlphaMoonlitBlender = "blender",
 
     [string[]]$AlphaUiSources
 )
@@ -517,6 +519,10 @@ try {
         if ($AlphaArcadeSourceRoot) {
             & (Join-Path $PSScriptRoot 'Stage-AlphaArcadeExamples.ps1') `
                 -SourceRoot $AlphaArcadeSourceRoot -PackageRoot $packageRoot
+        }
+        if ($AlphaMoonlitModels) {
+            python (Join-Path $PSScriptRoot 'Stage-AlphaMoonlitModels.py') --source $AlphaMoonlitModels --package $packageRoot --blender $AlphaMoonlitBlender
+            if ($LASTEXITCODE -ne 0) { throw 'Could not stage Moonlit Ruins models.' }
         }
         if ($AlphaDocksProject -and -not $AlphaDocksArchive) { throw 'The harbour project requires -AlphaDocksArchive.' }
         if ($AlphaDocksArchive) {

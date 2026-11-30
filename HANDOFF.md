@@ -1,3 +1,13 @@
+# Moonlit Ruins modular castle | 30 November 2026
+
+The internal preview offers 11 v24 castle modules and 24 assemblies under Add > Environment Model > Moonlit Ruins. Assemblies include ten towers, six curtain walls, both gatehouses, residential hall, chapel, kitchen, keep, bailey ascent and the complete castle. Project Hub > Editable Examples > Moonlit Ruins still opens the original terrain and fire scene with its approach Player Start.
+
+From b441b5b4, pass -AlphaMoonlitModels and -AlphaMoonlitBlender to Build-Studio-Windows.ps1 or --alpha-moonlit-models and --alpha-moonlit-blender to Package-RecoveryAlpha.py. Supply the original v24 Blender file. Terrain for the playable example comes from the separate -AlphaMoonlitProject input. Stock model adoption retains the embedded masonry height map and reflectance. The sixteen hidden stair colliders contribute geometry to physics and stay invisible. Blender numeric suffixes on two tower landings are preserved when matching collision descriptors.
+
+All 35 selections were reconstructed and checked. All 550 meshes in the assembled castle matched the reference export in transforms and geometry attributes. For native verification run RenegadeStockEnvironmentPackProof <fresh-project-directory> <installed-EnvironmentPacks> castle and repeat with a different directory and castle-full. Both passed adoption, placement, undo/redo and save/reopen. A cold launch of the extracted Release Runtime crossed a separate Gothic doorway and climbed to 1.04 metres on the bailey stair. Whole-castle route coverage and clean-machine acceptance remain open.
+
+Release Studio and Runtime built and all six focused CTests passed. The private preview contains 8,082 files including all 57 original arcade files. Archive SHA-256 is 814ab058f4ac63c5188f243a0305e6eb92e0cf9fc86788909c9f9897d25f8ea4. Local receipts are in BUILD/moon-final-staging-checked.log, BUILD/moon-full-proof.log, BUILD/moon-proof-final.log, BUILD/moon-final-gameplay.log and BUILD/alpha-preview/verification.json. Next packaging milestone is the six editable vehicle prefabs.
+
 # Medieval Docks internal alpha pack | 30 November 2026
 
 The private preview now contains 105 Medieval Docks modules and props, 35 assemblies and an editable copy of the original harbour. Open Add > Environment Model for the stock assets or Project Hub > Editable Examples > Medieval Docks for the harbour. The project retains its native ocean, existing shoreline geometry and player start. No new terrain was added. All 57 arcade files matched the previous preview. Source art remains private.
