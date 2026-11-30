@@ -1,4 +1,5 @@
 #include "renegade/bridge/CharacterPrefabService.h"
+#include "renegade/bridge/CharacterGibSettings.h"
 #include "renegade/bridge/IdentityService.h"
 #include "renegade/bridge/ScriptDocumentService.h"
 
@@ -238,6 +239,11 @@ int main()
     // the base Character Asset, carry no scene-local patrol/weapon identity and
     // can represent an entity property that intentionally targets prefab self.
     CharacterPrefabDocument prefab = MakePrefabDocument();
+    CharacterGibSettings gibs;
+    if(!Require(!gibs.enabled && gibs.scatter==5 && gibs.lifetime==20,"Unexpected legacy gib defaults"))return 1;
+    gibs.enabled=true;gibs.scatter=0;gibs.lifetime=3;
+    gibs.models={GenerateStableId(),GenerateStableId()};gibs.collectionName="Robot";
+    prefab.gibSettings=EncodeCharacterGibs(gibs);
     std::string encoded;
     if (!Require(SerializeCharacterPrefab(prefab, encoded, error),
             "prefab serialization failed: " + error))
@@ -293,6 +299,14 @@ int main()
         return 1;
     const wi::ecs::Entity actorOne = placeOne.PlacedEntity();
     const StableId actorOneId = PersistentEntityId(prefabScene, actorOne);
+    CharacterGibSettings placedGibs;
+    if(!Require(ReadCharacterGibs(prefabScene,actorOne,placedGibs,error) &&
+            EncodeCharacterGibs(placedGibs)==prefab.gibSettings,
+            "Placed character lost its custom gib settings"))return 1;
+    auto invalidGibs=placedGibs;invalidGibs.scatter=-1;
+    if(!Require(!SetCharacterGibs(prefabScene,actorOne,invalidGibs,error) &&
+            ReadCharacterGibs(prefabScene,actorOne,placedGibs,error) && placedGibs.scatter==0,
+            "Invalid scatter value altered the saved settings"))return 1;
     const auto* actorOneMetadata = prefabScene.metadatas.GetComponent(actorOne);
     if (!Require(IsRenegadeCharacter(prefabScene, actorOne),
             "prefab placement did not create a Character") ||

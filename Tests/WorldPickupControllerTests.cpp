@@ -1,5 +1,6 @@
 #include "renegade/bridge/WorldPickupController.h"
 #include "renegade/bridge/IdentityService.h"
+#include "renegade/bridge/CharacterService.h"
 #include <WickedEngine.h>
 #include <windows.h>
 #include <cstdlib>
@@ -239,6 +240,57 @@ int main(int argc,char** argv) {
     const std::string v1="RENEGADE_WORLD_PICKUPS 1 "+projectId+" "+sceneId+" 0\n";
     CHECK(legacyDrops.RestoreRuntimeState(legacyScene,projectId,sceneId,
         v1,dropError,true));
+    // Fitted copies retain independent identities. A living owner's weapon cannot be collected.
+    const std::string equipmentId=GenerateStableId(), weaponId=GenerateStableId();
+    InventoryService rifleInventory;
+    CHECK(rifleInventory.RegisterItem({equipmentId,"Library Rifle",1,0,equipmentId})==InventoryResult::Success);
+    CHECK(rifleInventory.CreateContainer("player")==InventoryResult::Success);
+    InventoryGameplayGateway rifleGateway(rifleInventory);
+    rifleGateway.Grant("player",{true,true,true});
+    auto addRifle=[&](wi::scene::Scene& level, WorldPickupController& controller) {
+        const auto actor=level.Entity_CreateTransform("NPC");
+        level.characters.Create(actor).health=100;
+        level.metadatas.Create(actor).string_values.set(CharacterWeaponMetadataKey,weaponId);
+        const auto rifle=level.Entity_CreateTransform("Rifle");
+        level.Component_Attach(rifle,actor,true);
+        const bool okay=AssignPersistentEntityId(level,rifle,weaponId,dropError) &&
+            controller.RegisterEquippedWeapon(level,actor,rifle,*rifleInventory.FindDefinition(equipmentId),dropError);
+        return std::make_pair(actor,okay?rifle:wi::ecs::INVALID_ENTITY);
+    };
+    wi::scene::Scene rifleScene;
+    WorldPickupController rifles;
+    auto [actor,rifle]=addRifle(rifleScene,rifles);
+    CHECK(rifle!=wi::ecs::INVALID_ENTITY);
+    CHECK(!rifles.Update(rifleScene,{},true,true,rifleGateway).collected);
+    rifleScene.characters.GetComponent(actor)->health=0;
+    rifles.UpdateWeaponDrops(rifleScene);
+    rifles.UpdateWeaponDrops(rifleScene);
+    CHECK(!rifleScene.hierarchy.Contains(rifle) && rifleScene.rigidbodies.Contains(rifle));
+    auto* riflePose=rifleScene.transforms.GetComponent(rifle);
+    riflePose->Translate(XMFLOAT3{4,1,2});riflePose->UpdateTransform();
+    std::string looseSave, collectedSave;
+    CHECK(rifles.CaptureRuntimeState(projectId,sceneId,looseSave,dropError,&rifleScene));
+    CHECK(!rifles.Update(rifleScene,{4,1,2},false,true,rifleGateway).collected);
+    CHECK(rifles.Update(rifleScene,{4,1,2},true,true,rifleGateway).collected);
+    CHECK(!rifles.Update(rifleScene,{4,1,2},true,true,rifleGateway).collected);
+    CHECK(rifleInventory.FindContainer("player")->stacks.size()==1);
+    CHECK(rifles.CaptureRuntimeState(projectId,sceneId,collectedSave,dropError,&rifleScene));
+    for (bool collected:{false,true}) {
+        wi::scene::Scene fresh;WorldPickupController restore;
+        auto [owner,weapon]=addRifle(fresh,restore);
+        CHECK(weapon!=wi::ecs::INVALID_ENTITY);
+        const auto& bytes=collected?collectedSave:looseSave;
+        CHECK(restore.RestoreRuntimeState(fresh,projectId,sceneId,bytes,dropError,true,&rifleInventory));
+        CHECK(fresh.characters.GetComponent(owner)->health==100);
+        CHECK(restore.RestoreRuntimeState(fresh,projectId,sceneId,bytes,dropError,false,&rifleInventory));
+        CHECK(fresh.characters.GetComponent(owner)->health==0);
+        CHECK(!fresh.metadatas.GetComponent(owner)->string_values.has(CharacterWeaponMetadataKey));
+        CHECK(fresh.transforms.Contains(weapon)!=collected);
+        if (!collected) {
+            CHECK(fresh.rigidbodies.Contains(weapon) && !fresh.hierarchy.Contains(weapon));
+            CHECK(fresh.transforms.GetComponent(weapon)->GetPosition().x==4.f);
+        }
+    }
     // A no-inventory world and a legacy semantic-only PICKUP never grant items.
     InventoryService empty;
     WorldPickupController unbound;

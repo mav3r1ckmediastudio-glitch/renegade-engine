@@ -1,4 +1,5 @@
 #include "RuntimeWeaponEffects.h"
+#include "RuntimeCharacterGibs.h"
 #include "renegade/bridge/WeaponLoadout.h"
 #include "RuntimeGameplayAttributeWorld.h"
 #pragma once
@@ -200,7 +201,7 @@ namespace renegade::runtime
         [[nodiscard]] bool LoadGameplayInput(std::string& error);
         [[nodiscard]] bool LoadGameplayAttributes(std::string& error);
         void UpdateGameplayAttributes(float dt);
-        [[nodiscard]] bool ResetPlaySession(std::string& error);
+        [[nodiscard]] bool ResetPlaySession(std::string& error, const XMFLOAT3* savedPosition = nullptr);
         [[nodiscard]] bool SaveQuickGame(std::string& error);
         [[nodiscard]] bool LoadQuickGame(std::string& error);
         [[nodiscard]] bool ResolveQuickSaveSceneId(std::string& sceneId,std::string& error) const;
@@ -226,7 +227,7 @@ namespace renegade::runtime
         void CancelScreenExit();
         bool LoadPrimaryScreenDocument(const bridge::ScreenDocument& document,std::string& error);
         void RecordAction(const RuntimeActionResult& result);
-        void SyncPlayerForScene();
+        void SyncPlayerForScene(const XMFLOAT3* savedPosition = nullptr);
         RuntimePropCellResidency propVisuals_;
         bool proofWalkForward_ = false;
         void TickTerrainPropCollisionProof();
@@ -415,6 +416,7 @@ namespace renegade::runtime
         size_t activeWeaponSlot_=0;
         wi::unordered_set<wi::ecs::Entity> ownedViewEntities_;
         RuntimeWeaponEffects weaponEffects_;
+        RuntimeCharacterGibs characterGibs_;
         struct PreparedWeaponSlot {
             RuntimeShotProfile shotProfile;
             RuntimePlayerViewRigState rig;
@@ -426,6 +428,13 @@ namespace renegade::runtime
         };
         std::vector<PreparedWeaponSlot> preparedWeapons_;
         RuntimeFootsteps footsteps_;
+        std::size_t authoredWeaponSlots_=0,returnWeaponSlot_=0;
+        std::string inventoryWeaponInstance_;
+        std::map<std::string,int> inventoryWeaponAmmo_;
+        std::uint64_t checkedInventoryRevision_=0;
+        const bridge::InventoryItemStack* FindPlayerWeaponStack(const std::string&) const;
+        bool EquipInventoryWeapon(const bridge::InventoryItemStack&);
+        void CheckInventoryWeaponOwnership();
         void SelectWeaponSlot(size_t);
         void ApplyWeaponMaterials(const std::string&);
 

@@ -1,5 +1,6 @@
 #include "renegade/bridge/WorldPickupController.h"
 #include "renegade/bridge/IdentityService.h"
+#include "renegade/bridge/CharacterService.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -66,6 +67,7 @@ void WorldPickupController::Reset() noexcept {
     authoredInstanceIds_.clear();
     retiredInstanceIds_.clear();
     dropped_.clear();
+    equippedDrops_.clear();
     saveIdentityValid_=true;
 }
 void WorldPickupController::OpenForScene(const wi::scene::Scene& scene,
@@ -110,6 +112,70 @@ void WorldPickupController::OpenForScene(const wi::scene::Scene& scene,
         return a.entity<b.entity;
     });
 }
+bool WorldPickupController::RegisterEquippedWeapon(const wi::scene::Scene& scene, wi::ecs::Entity owner,
+        wi::ecs::Entity weapon, const InventoryItemDefinition& item, std::string& error) {
+    const auto id = PersistentEntityId(scene, weapon);
+    if (!IsValidStableId(id) || !scene.characters.Contains(owner) ||
+        !scene.Entity_IsDescendant(weapon, owner) || authoredInstanceIds_.count(id)) {
+        error = "Equipped pickup requires a distinct weapon attached to its owning character.";
+        return false;
+    }
+    InventoryPickupConfig config;
+    config.canCollect = true;
+    config.itemId = item.id;
+    entries_.push_back({weapon,config,item.name,id,false,true});
+    authoredInstanceIds_.emplace(id, weapon);
+    equippedDrops_.emplace(id, EquippedDrop{owner,weapon});
+    return true;
+}
+
+namespace {
+    void ClearHeldWeapon(wi::scene::Scene& scene, wi::ecs::Entity owner, const StableId& weaponId) {
+        auto* metadata = scene.metadatas.GetComponent(owner);
+        if (metadata && metadata->string_values.has(CharacterWeaponMetadataKey) &&
+            metadata->string_values.get(CharacterWeaponMetadataKey) == weaponId) {
+            metadata->string_values.erase(CharacterWeaponMetadataKey);
+            metadata->int_values.set(CharacterCombatStyleMetadataKey, static_cast<int>(CombatStyle::None));
+        }
+    }
+    void ReleaseWeapon(wi::scene::Scene& scene, wi::ecs::Entity entity) {
+        auto* transform = scene.transforms.GetComponent(entity);
+        if (!transform) return;
+        scene.Component_Detach(entity);
+        const auto inverse = DirectX::XMMatrixInverse(nullptr, transform->GetWorldMatrix());
+        wi::primitive::AABB bounds;
+        wi::vector<wi::ecs::Entity> parts;
+        scene.GatherChildren(entity, parts);
+        parts.push_back(entity);
+        for (auto part : parts) {
+            const auto* object = scene.objects.GetComponent(part);
+            const auto* mesh = object ? scene.meshes.GetComponent(object->meshID) : nullptr;
+            const auto* pose = scene.transforms.GetComponent(part);
+            if (mesh && pose)
+                bounds = wi::primitive::AABB::Merge(bounds, mesh->aabb.transform(pose->GetWorldMatrix() * inverse));
+        }
+        auto& body = scene.rigidbodies.Contains(entity) ? *scene.rigidbodies.GetComponent(entity) : scene.rigidbodies.Create(entity);
+        body.SetKinematic(false);
+        body.shape = wi::scene::RigidBodyPhysicsComponent::BOX;
+        body.mass = 1;
+        const auto half = bounds.getHalfWidth();
+        if (half.x >= 0 && half.y >= 0 && half.z >= 0) {
+            body.box.halfextents = {std::max(0.01f,half.x),std::max(0.01f,half.y),std::max(0.01f,half.z)};
+            body.local_offset = bounds.getCenter();
+        }
+    }
+}
+void WorldPickupController::UpdateWeaponDrops(wi::scene::Scene& scene) {
+    for (auto& [id,drop] : equippedDrops_) {
+        if (drop.released) continue;
+        const auto* owner = scene.characters.GetComponent(drop.owner);
+        if (!owner || owner->health > 0 || !scene.transforms.Contains(drop.weapon)) continue;
+        ReleaseWeapon(scene, drop.weapon);
+        ClearHeldWeapon(scene, drop.owner, id);
+        drop.released = true;
+    }
+}
+
 WorldPickupFrame WorldPickupController::Update(wi::scene::Scene& scene,
         const DirectX::XMFLOAT3& position, bool interactPressed, bool inputAllowed,
         InventoryGameplayGateway& playerGateway) {
@@ -122,6 +188,7 @@ WorldPickupFrame WorldPickupController::Update(wi::scene::Scene& scene,
     bool touch=false;
     for (std::size_t i=0;i<entries_.size();++i) {
         const auto& entry=entries_[i];
+        if (entry.equipped && !equippedDrops_.at(entry.persistentId).released) continue;
         const auto* transform=scene.transforms.GetComponent(entry.entity);
         if (!transform) continue;
         const float distance=DistanceSquared(position,transform->GetPosition());
@@ -242,7 +309,7 @@ InventoryResult WorldPickupController::DropFromPlayer(
 
 bool WorldPickupController::CaptureRuntimeState(
     const std::string& projectId,const std::string& sceneId,
-    std::string& out,std::string& error) const {
+    std::string& out,std::string& error,const wi::scene::Scene* scene) const {
     out.clear();
     if (!IsValidStableId(projectId) || !IsValidStableId(sceneId)) {
         error="World pickup save requires valid project and scene identities.";
@@ -253,14 +320,28 @@ bool WorldPickupController::CaptureRuntimeState(
         return false;
     }
     std::ostringstream stream;
-    stream << "RENEGADE_WORLD_PICKUPS 2 " << projectId << ' '
+    const auto releasedCount = std::count_if(equippedDrops_.begin(), equippedDrops_.end(), [&](const auto& pair) {
+        return pair.second.released && !retiredInstanceIds_.count(pair.first);
+    });
+    stream << "RENEGADE_WORLD_PICKUPS " << (equippedDrops_.empty() ? 2 : 3) << ' ' << projectId << ' '
            << sceneId << ' ' << retiredInstanceIds_.size() << ' '
-           << dropped_.size() << '\n';
+           << dropped_.size();
+    if (!equippedDrops_.empty()) stream << ' ' << releasedCount;
+    stream << '\n';
     stream<<std::setprecision(std::numeric_limits<float>::max_digits10);
     for (const auto& id:retiredInstanceIds_)stream << id << '\n';
     for (const auto& [id,drop]:dropped_)
         stream<<id<<' '<<drop.itemId<<' '<<drop.quantity<<' '
               <<drop.position.x<<' '<<drop.position.y<<' '<<drop.position.z<<'\n';
+    for (const auto& [id, drop] : equippedDrops_) {
+        if (!drop.released || retiredInstanceIds_.count(id)) continue;
+        const auto* tr = scene ? scene->transforms.GetComponent(drop.weapon) : nullptr;
+        if (!tr) { error = "Dropped weapon has no world transform."; return false; }
+        const auto p = tr->GetPosition();
+        const auto q = tr->GetRotation();
+        stream << id << ' ' << p.x << ' ' << p.y << ' ' << p.z << ' ' <<
+            q.x << ' ' << q.y << ' ' << q.z << ' ' << q.w << '\n';
+    }
     out=stream.str();
     if (out.size()>4u*1024u*1024u) {
         error="World pickup state exceeds its save budget.";
@@ -283,15 +364,16 @@ bool WorldPickupController::RestoreRuntimeState(
     std::istringstream input(bytes);
     std::string magic,savedProject,savedScene;
     unsigned version=0;
-    std::size_t count=0,dropCount=0;
+    std::size_t count=0,dropCount=0,weaponCount=0;
     if (!(input >> magic >> version >> savedProject >> savedScene >> count) ||
-        magic!="RENEGADE_WORLD_PICKUPS" || (version!=1 && version!=2) ||
+        magic!="RENEGADE_WORLD_PICKUPS" || (version<1 || version>3) ||
         savedProject!=projectId || savedScene!=sceneId ||
         count>10000 || count>authoredInstanceIds_.size()) {
         error="World pickup save belongs to another project/scene or has an unsupported schema.";
         return false;
     }
-    if(version==2 && (!(input>>dropCount) || dropCount>1024)) {
+    if ((version>=2 && (!(input>>dropCount) || dropCount>1024)) ||
+        (version==3 && (!(input>>weaponCount) || weaponCount>equippedDrops_.size()))) {
         error="World pickup save belongs to another project/scene or has an unsupported schema.";
         return false;
     }
@@ -324,6 +406,21 @@ bool WorldPickupController::RestoreRuntimeState(
             return false;
         }
     }
+    struct WeaponPose { DirectX::XMFLOAT3 p; DirectX::XMFLOAT4 q; };
+    std::map<std::string,WeaponPose> weapons;
+    for (size_t i=0; i<weaponCount; ++i) {
+        std::string id;
+        WeaponPose pose;
+        auto& p = pose.p;
+        auto& q = pose.q;
+        if (!(input >> id >> p.x >> p.y >> p.z >> q.x >> q.y >> q.z >> q.w) ||
+            !equippedDrops_.count(id) || desired.count(id) ||
+            !weapons.emplace(id,pose).second || !scene.transforms.Contains(equippedDrops_.at(id).weapon) ||
+            !(std::max({std::abs(p.x),std::abs(p.y),std::abs(p.z)}) <= 1e7f) ||
+            !(std::abs(q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w-1.f) < .01f)) {
+            error="Invalid dropped weapon identity or pose."; return false;
+        }
+    }
     std::string extra;
     if (input >> extra) {
         error="World pickup save has unexpected extra data.";
@@ -350,6 +447,21 @@ bool WorldPickupController::RestoreRuntimeState(
     // A preflight is mandatory before replacing the current Runtime level:
     // reject corrupt/mismatched world IDs without altering live gameplay.
     if (validateOnly) { error.clear(); return true; }
+    if (!dropped_.empty()) { error="Reload the original scene before restoring saved dropped objects."; return false; }
+    for (auto& [id,drop] : equippedDrops_) {
+        auto saved = weapons.find(id);
+        if (saved == weapons.end() && !desired.count(id)) continue;
+        drop.released = true;
+        if (auto* character=scene.characters.GetComponent(drop.owner)) character->health=0;
+        ClearHeldWeapon(scene, drop.owner, id);
+        if (saved == weapons.end()) continue;
+        ReleaseWeapon(scene, drop.weapon);
+        auto* transform = scene.transforms.GetComponent(drop.weapon);
+        transform->translation_local = saved->second.p;
+        transform->rotation_local = saved->second.q;
+        transform->SetDirty();
+        transform->UpdateTransform();
+    }
     // Commit only after validating the complete payload against this scene.
     entries_.erase(std::remove_if(entries_.begin(),entries_.end(),
         [&](const Entry& e) {
@@ -360,10 +472,6 @@ bool WorldPickupController::RestoreRuntimeState(
         }),entries_.end());
     // Rebuild persisted dynamic objects only from the fresh authored scene.
     // The validateOnly pass above cannot create or remove scene entities.
-    if(!dropped_.empty()) {
-        error="Reload the original scene before restoring saved dropped objects.";
-        return false;
-    }
     for(auto& [id,drop]:desiredDrops) {
         const auto entity=CreateDroppedOrb(scene,"Dropped "+
             inventory->FindDefinition(drop.itemId)->name);

@@ -26,6 +26,17 @@ bool Contained(const fs::path& canonicalRoot, const fs::path& candidate,
 
 } // namespace
 
+bool RuntimeInventorySession::EnableWeaponLootInventory(std::string& error) {
+    if (inventory_) return true;
+    auto inventory=std::make_unique<bridge::InventoryService>();
+    if (inventory->CreateContainer("player")!=bridge::InventoryResult::Success) {
+        error="Could not create the player backpack for weapon pickups.";
+        return false;
+    }
+    inventory_=std::move(inventory);
+    return true;
+}
+
 void RuntimeInventorySession::Reset() noexcept {
     // Caller must stop creator scripts before resetting live Lua gateways.
     scriptAccess_.clear();

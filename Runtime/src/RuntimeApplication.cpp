@@ -18,6 +18,7 @@
 #include "renegade/bridge/StoryFlowScreenReferenceService.h"
 #include "InventoryUiInputPolicy.h"
 #include "RuntimeInventoryItemUse.h"
+#include "renegade/bridge/CharacterPrefabService.h"
 #include "renegade/bridge/ScreenLiveBinding.h"
 #include "renegade/bridge/ScreenThemeResolver.h"
 #include "renegade/bridge/InventoryScreenAssignmentService.h"
@@ -890,8 +891,9 @@ namespace renegade::runtime
             // first-person presentation to the same post-physics position.
             gameplayInput_ = (!worldMapOpen_&&(gameplayInputAllowed || inventoryInteractionAllowed))
                 ? bridge::CaptureGameplayInput(inputMap_, dt) : bridge::GameplayInputFrame{};
+            CheckInventoryWeaponOwnership();
             if(gameplayInputAllowed && !paused_ && playerViewAnimation_.initialized)
-                for(size_t i=0;i<weaponSlots_.size();++i)if(wi::input::Press(static_cast<wi::input::BUTTON>('1'+i)))SelectWeaponSlot(i);
+                for(size_t i=0;i<authoredWeaponSlots_;++i)if(wi::input::Press(static_cast<wi::input::BUTTON>('1'+i)))SelectWeaponSlot(i);
             dialogue_.SetAccessibilitySettings(uiAccessibility_.presentation);
             dialogue_.SetItemQuery([this](const std::string& item,int count){
                 const auto* inventory=inventorySession_.Inventory();
@@ -1169,6 +1171,12 @@ namespace renegade::runtime
         // input. A button disabled/hidden by this snapshot cannot activate using
         // the previous frame's presentation state.
         UpdateGameplayAttributes(dt);
+        if (gameplayFrame && !paused_ && collisionReady) {
+            auto& scene=scenes_.GetScene();
+            worldPickups_.UpdateWeaponDrops(scene);
+            characterGibs_.Update(scene,dt,startupResult_.project.rootPath,startupResult_.project.projectId,
+                startupResult_.packageRelativeLaunch ? startupResult_.packageRootPath : std::string{});
+        }
         // G5 collection must remove scene meshes before Wicked's physics/GPU
         // upload. The player pose used here is the last completed frame.
         if (gameplayFrame && !paused_ && gameplayInputAllowed &&
@@ -1736,8 +1744,8 @@ namespace renegade::runtime
         sources.playerView = &playerViewAnimation_;
         if(activeWeaponSlot_<slotNames_.size()){
             sources.weaponName=slotNames_[activeWeaponSlot_];
-            sources.weaponSlot=unsigned(activeWeaponSlot_+1);
-            for(size_t i=0;i<slotNames_.size();++i){
+            sources.weaponSlot=activeWeaponSlot_<authoredWeaponSlots_?unsigned(activeWeaponSlot_+1):0;
+            for(size_t i=0;i<authoredWeaponSlots_;++i){
                 if(!sources.weaponSlots.empty())sources.weaponSlots+="    ";
                 auto label=std::to_string(i+1)+" "+slotNames_[i];
                 sources.weaponSlots+=i==activeWeaponSlot_?"["+label+"]":label;
@@ -2264,7 +2272,7 @@ namespace renegade::runtime
     }
 
 #include "RuntimeWeaponSlots.inc"
-    void RuntimeApplication::SyncPlayerForScene()
+    void RuntimeApplication::SyncPlayerForScene(const XMFLOAT3* savedPosition)
     {
         if (playerSceneRevision_ == scenes_.Revision())
             return;
@@ -2285,6 +2293,7 @@ namespace renegade::runtime
         renderer_.SetProjectileAim(false);
         renderer_.SetProjectileContacts({});
         renderer_.ClearHitConfirmation();
+        characterGibs_.Reset();
         playerSceneRevision_ = scenes_.Revision();
         const auto resolved = bridge::ResolvePlayerStart(scenes_.GetScene());
         if (resolved.resolution == bridge::PlayerStartResolution::Missing)
@@ -2306,13 +2315,17 @@ namespace renegade::runtime
             return;
         }
 
+        auto start = resolved.start;
+        if (savedPosition) start.transform.translation = *savedPosition;
         propModels_.PreloadSpawn(scenes_.GetScene(),scenes_.Revision(),scenes_.TerrainPropCollisions().get(),
-            startupResult_.project.rootPath,startupResult_.project.projectId,resolved.start.transform.translation);
+            startupResult_.project.rootPath,startupResult_.project.projectId,start.transform.translation);
         playerSettings_ = resolved.start.settings;
         weaponSlots_=bridge::ReadWeaponSlots(std::filesystem::u8path(startupResult_.project.rootPath),playerSettings_.primaryEquipmentAssetId);
         weaponEffects_={};
         preparedWeapons_.clear();
         preparedWeapons_.resize(weaponSlots_.size());
+        authoredWeaponSlots_=weaponSlots_.size();inventoryWeaponInstance_.clear();inventoryWeaponAmmo_.clear();
+        returnWeaponSlot_=0;checkedInventoryRevision_=0;
         activeWeaponSlot_=0;slotNames_.clear();slotAmmo_.assign(weaponSlots_.size(),-1);
         for(size_t i=0;i<weaponSlots_.size();++i){
             bridge::EquipmentAssetDocument doc;std::string error;
@@ -2343,7 +2356,7 @@ namespace renegade::runtime
         std::string error;
         if (!bridge::SpawnRuntimePlayer(
                 scenes_.GetScene(),
-                resolved.start,
+                start,
                 player_,
                 error,
                 playerSettings_))
@@ -2355,6 +2368,7 @@ namespace renegade::runtime
                 wi::backlog::LogLevel::Error);
             return;
         }
+        player_.spawnPosition = resolved.start.transform.translation;
         // G5 demonstration only: begin below full health so the player can
         // test one 50HP potion immediately. Use real combat damage to change
         // the same authoritative player health observed by UI and saves.
@@ -2545,6 +2559,11 @@ namespace renegade::runtime
             !inventoryUiGateway_ || !inventorySession_.Enabled() ||
             !inventorySession_.Inventory())
             return false;
+        if (const auto* stack=FindPlayerWeaponStack(instanceId)) {
+            const bool equipped=EquipInventoryWeapon(*stack);
+            SetInventoryContextStatus(equipped?"WEAPON EQUIPPED":"COULD NOT LOAD PLAYER WEAPON");
+            return equipped;
+        }
         const auto result=runtimeItemCatalogueLoaded_
             ? UseHealthPotion(*inventorySession_.Inventory(),*inventoryUiGateway_,
                               runtimeItemCatalogue_,instanceId,combatState_)
@@ -3678,6 +3697,15 @@ namespace renegade::runtime
             else if (wi::input::Press(wi::input::KEYBOARD_BUTTON_TAB))
                 navigated=inventorySelection_.SwitchContainer(view);
             if (navigated) inventoryUiStatus_.clear();
+            const auto panel=inventorySelection_.SelectedPanel();
+            const auto row=inventorySelection_.SelectedRow();
+            if (panel<view.panels.size() && view.panels[panel].containerId=="player" && row<view.panels[panel].rows.size()) {
+                const auto& stackId=view.panels[panel].rows[row].instanceId;
+                if (FindPlayerWeaponStack(stackId)) {
+                    if (wi::input::Press(wi::input::KEYBOARD_BUTTON_SPACE)) (void)TryUseInventoryStack(stackId);
+                    else if (inventoryUiStatus_.empty()) inventoryUiStatus_="SPACE TO EQUIP";
+                }
+            }
 
             if (wi::input::Press(wi::input::KEYBOARD_BUTTON_ENTER) &&
                 inventoryUiGateway_) {
@@ -3742,6 +3770,12 @@ namespace renegade::runtime
             const auto id = activeScene.metadatas.GetEntity(index);
             if (bridge::zones::IsZone(activeScene, id)) zoneContacts_.push_back({id});
         }
+        characterGibs_.Preload(activeScene,startupResult_.project.rootPath,startupResult_.project.projectId,
+            startupResult_.packageRelativeLaunch ? startupResult_.packageRootPath : std::string{});
+        std::vector<wi::ecs::Entity> fittedWeapons;
+        for (size_t i=0; i<activeScene.metadatas.GetCount(); ++i)
+            if (activeScene.metadatas[i].string_values.has(bridge::FittedWeaponEquipmentKey))
+                fittedWeapons.push_back(activeScene.metadatas.GetEntity(i));
         worldPickups_.Reset();
         runtimeItemCatalogue_={};
         runtimeItemCatalogueLoaded_=false;
@@ -3772,6 +3806,10 @@ namespace renegade::runtime
             wi::backlog::post(
                 "Renegade Runtime: inventory companion rejected: " + error,
                 wi::backlog::LogLevel::Error);
+            return;
+        }
+        if (!fittedWeapons.empty() && !inventorySession_.EnableWeaponLootInventory(error)) {
+            wi::backlog::post(error, wi::backlog::LogLevel::Error);
             return;
         }
         if (inventorySession_.Enabled())
@@ -3822,6 +3860,75 @@ namespace renegade::runtime
                 std::vector<std::string> pickupDiagnostics;
                 worldPickups_.OpenForScene(scenes_.GetScene(),
                     *inventorySession_.Inventory(),pickupDiagnostics);
+                auto& inventory=*inventorySession_.Inventory();
+                for (auto weapon : fittedWeapons) {
+                    const auto id=activeScene.metadatas.GetComponent(weapon)->string_values.get(bridge::FittedWeaponEquipmentKey);
+                    auto owner=weapon;
+                    while (owner && !activeScene.characters.Contains(owner)) {
+                        auto* parent=activeScene.hierarchy.GetComponent(owner);
+                        owner=parent?parent->parentID:wi::ecs::INVALID_ENTITY;
+                    }
+                    if (!owner || bridge::CaptureCharacterSettings(activeScene,owner).weaponEntityId !=
+                            bridge::PersistentEntityId(activeScene,weapon)) continue;
+                    auto found=std::find_if(runtimeItemCatalogue_.items.begin(),runtimeItemCatalogue_.items.end(),
+                        [&](const auto& item){return item.kind==bridge::InventoryItemKind::Equipment && item.equipmentAssetId==id;});
+                    if (found==runtimeItemCatalogue_.items.end()) {
+                        bridge::EquipmentAssetDocument equipment;
+                        if (!bridge::LoadEquipmentAsset(startupResult_.project.rootPath,startupResult_.project.projectId,
+                                id,equipment,error)) {pickupDiagnostics.push_back(error);continue;}
+                        bridge::InventoryAuthoringItem item;
+                        item.id=id;item.name=equipment.equipment.name;item.maximumStack=1;
+                        item.kind=bridge::InventoryItemKind::Equipment;item.equipmentAssetId=id;
+                        if (inventory.RegisterItem(bridge::MakeRuntimeInventoryDefinition(item))!=bridge::InventoryResult::Success) {
+                            pickupDiagnostics.push_back("Cannot register weapon pickup: "+item.name);continue;
+                        }
+                        runtimeItemCatalogue_.items.push_back(std::move(item));found=std::prev(runtimeItemCatalogue_.items.end());
+                    }
+                    const auto* definition=inventory.FindDefinition(found->id);
+                    if (!definition || !worldPickups_.RegisterEquippedWeapon(activeScene,owner,weapon,*definition,error)) {
+                        pickupDiagnostics.push_back(error);continue;
+                    }
+                    const auto ownerId=bridge::PersistentEntityId(activeScene,owner);
+                    const auto* weaponMetadata=activeScene.metadatas.GetComponent(weapon);
+                    if(weaponMetadata->string_values.has("renegade.character.weapon.cues")){
+                        auto cues=nlohmann::json::parse(weaponMetadata->string_values.get("renegade.character.weapon.cues"),nullptr,false);
+                        RuntimeWeaponEffects::ActorCues playback;
+                        playback.weaponId=bridge::PersistentEntityId(activeScene,weapon);
+                        if(cues.is_object())for(const auto& group:cues.items()){
+                            if(!group.value().is_array())continue;
+                            for(const auto& row:group.value()){
+                                if(!row.is_object()||!row.contains("event")||!row["event"].is_string()||
+                                   !row.contains("seconds")||!row["seconds"].is_number())continue;
+                                const float seconds=row["seconds"].get<float>();
+                                const auto target=row.find("target");
+                                if(std::isfinite(seconds)&&seconds>=0 && (target==row.end()||target->is_string()))
+                                    playback.clips[group.key()].push_back({seconds,row["event"].get<std::string>(),
+                                        target==row.end()?std::string{}:target->get<std::string>()});
+                            }
+                        }
+                        if(!playback.clips.empty())weaponEffects_.actorCues.emplace(ownerId,std::move(playback));
+                    }
+                    bridge::EquipmentAssetDocument playerWeapon;
+                    const auto root=std::filesystem::u8path(startupResult_.project.rootPath);
+                    if (bridge::LoadEquipmentAsset(root.u8string(),startupResult_.project.projectId,id,playerWeapon,error)) {
+                        for (const auto& binding:playerWeapon.equipment.projectiles) {
+                            if (binding.action!=bridge::EquipmentAction::PrimaryUse ||
+                                binding.fireMode!=bridge::EquipmentFireMode::Hitscan) continue;
+                            const auto muzzle=bridge::FindLaunchSocketEntity(activeScene,owner,binding.launchSocketName,error);
+                            if (!muzzle) break;
+                            auto& profile=weaponEffects_.npcProfiles[bridge::PersistentEntityId(activeScene,owner)];
+                            profile.muzzle=muzzle;profile.policy=binding.socketPolicy;
+                            if (!binding.secondSocketName.empty())
+                                profile.otherMuzzle=bridge::FindLaunchSocketEntity(activeScene,owner,binding.secondSocketName,error);
+                            for(const auto& slot:bridge::ReadWeaponSlots(root,id)) if(slot.equipment==id) {
+                                weaponEffects_.Prepare(activeScene,owner,root,slot.setup,profile.effects,true);
+                                break;
+                            }
+                            break;
+                        }
+                    }
+                    runtimeItemCatalogueLoaded_=true;
+                }
                 for (const auto& detail:pickupDiagnostics)
                     wi::backlog::post("Renegade Runtime: "+detail,
                         wi::backlog::LogLevel::Warning);
@@ -3903,7 +4010,7 @@ namespace renegade::runtime
             if(!player_.IsSpawned())return bridge::PlayerWeaponAmmo{};
             return CapturePlayerWeaponAmmo(&playerViewAnimation_,
                 activeWeaponSlot_<slotNames_.size()?slotNames_[activeWeaponSlot_]:std::string{},
-                activeWeaponSlot_<weaponSlots_.size()?unsigned(activeWeaponSlot_+1):0);
+                activeWeaponSlot_<authoredWeaponSlots_?unsigned(activeWeaponSlot_+1):0);
         });
         LoadInventoryAuthoredScreen();
         if (!creatorScripts_.StartSceneFromCompanion(
@@ -4222,8 +4329,25 @@ namespace renegade::runtime
         if (!inventorySession_.Enabled())state.inventoryBytes=bridge::InventoryService{}.SerializeSnapshot();
         if ((inventorySession_.Enabled() && !inventorySession_.CaptureRuntimeState(state.inventoryBytes,error)) ||
             !worldPickups_.CaptureRuntimeState(state.projectId,sceneId,
-                                              state.retiredWorldBytes,error))
+                                              state.retiredWorldBytes,error,&scenes_.GetScene()))
             return false;
+        if (!inventoryWeaponInstance_.empty() || !inventoryWeaponAmmo_.empty()) {
+            const auto index=std::max<std::size_t>(1,authoredWeaponSlots_);
+            auto ammo=inventoryWeaponAmmo_;
+            if (index<slotAmmo_.size() && !inventoryWeaponInstance_.empty())
+                ammo[inventoryWeaponInstance_]=activeWeaponSlot_==index?playerViewAnimation_.loadedShells:slotAmmo_[index];
+            nlohmann::json stored=nlohmann::json::object();
+            const auto* inv=inventorySession_.Inventory();
+            for (const auto* container:{"player","chest"}) {
+                const auto* bag=inv?inv->FindContainer(container):nullptr;
+                if (bag) for (const auto& stack:bag->stacks) {
+                    auto it=ammo.find(stack.instanceId);
+                    if (it!=ammo.end() && it->second>=0) stored[stack.instanceId]=it->second;
+                }
+            }
+            const auto active=activeWeaponSlot_==index?inventoryWeaponInstance_:std::string{};
+            state.inventoryEquipmentBytes=nlohmann::json{{"ammo",stored},{"active",active}}.dump();
+        }
         state.playerHealth=combatState_.playerHealth;
         state.playerMaxHealth=combatState_.playerMaxHealth;
         state.playerDead=combatState_.playerDead;
@@ -4256,9 +4380,33 @@ namespace renegade::runtime
             error="Quick save inventory snapshot cannot be restored.";
             return false;
         }
+        std::map<std::string,int> savedAmmo;
+        std::string activeInventoryWeapon;
+        if (!state.inventoryEquipmentBytes.empty()) {
+            try {
+                const auto doc=nlohmann::json::parse(state.inventoryEquipmentBytes);
+                savedAmmo=doc.at("ammo").get<decltype(savedAmmo)>();
+                activeInventoryWeapon=doc.at("active").get<std::string>();
+                std::set<std::string> valid;
+                for (const auto* container:{"player","chest"}) {
+                    const auto* bag=validation.FindContainer(container);
+                    if (bag) for (const auto& stack:bag->stacks) {
+                        const auto* item=validation.FindDefinition(stack.definitionId);
+                        if (item && bridge::IsValidStableId(item->equipmentAssetId)) valid.insert(stack.instanceId);
+                    }
+                    if (std::string(container)=="player" && !activeInventoryWeapon.empty() && !valid.count(activeInventoryWeapon))
+                        throw std::runtime_error("Equipped stack is missing from the saved backpack.");
+                }
+                for (const auto& [id,count]:savedAmmo)
+                    if (!valid.count(id) || count<0 || count>100000) throw std::runtime_error("Invalid saved weapon ammunition.");
+                if (!activeInventoryWeapon.empty() && !savedAmmo.count(activeInventoryWeapon))
+                    throw std::runtime_error("Saved weapon is missing ammunition state.");
+            } catch (const std::exception& ex) {error=ex.what();return false;}
+        }
         // Reload the authored scene first: an earlier quick save can legitimately
         // include pickups that were collected after the save was written.
-        if (!ResetPlaySession(error))return false;
+        const XMFLOAT3 savedPosition(state.playerX,state.playerY,state.playerZ);
+        if (!ResetPlaySession(error, &savedPosition))return false;
         if((!inventorySession_.Enabled() && state.inventoryBytes!=bridge::InventoryService{}.SerializeSnapshot()) || !player_.IsSpawned()) {
             error="Quick load could not reopen the saved inventory/Player.";
             return false;
@@ -4276,17 +4424,12 @@ namespace renegade::runtime
             return false;
         if(inventorySession_.Enabled() && !inventorySession_.RestoreRuntimeState(state.inventoryBytes,error))
             return false;
-        auto* transform=scenes_.GetScene().transforms.GetComponent(player_.entity);
-        if(!transform) {error="Restored Player transform is unavailable.";return false;}
-        const XMFLOAT3 position(state.playerX,state.playerY,state.playerZ);
-        if(!bridge::RequireTerrainPropDestination(scenes_.GetScene(),player_.entity,position,1,error))
-            return false;
-        transform->ClearTransform();
-        transform->Translate(position);
-        transform->UpdateTransform();
-        if(auto* body=scenes_.GetScene().rigidbodies.GetComponent(player_.entity);
-           body && body->physicsobject)
-            wi::physics::SetPosition(*body,position);
+        characterGibs_.RestoreDeadCharacters(scenes_.GetScene());
+        inventoryWeaponAmmo_=std::move(savedAmmo);
+        if (!activeInventoryWeapon.empty()) {
+            const auto* stack=FindPlayerWeaponStack(activeInventoryWeapon);
+            if (!stack || !EquipInventoryWeapon(*stack)) {error="Cannot restore the saved first-person weapon.";return false;}
+        }
         player_.yaw=state.playerYaw;player_.pitch=state.playerPitch;
         dialogue_.Memory()=std::move(restoredDialogue);
         combatState_.hurt.Reset();
@@ -4299,7 +4442,7 @@ namespace renegade::runtime
         return true;
     }
 
-    bool RuntimeApplication::ResetPlaySession(std::string& error)
+    bool RuntimeApplication::ResetPlaySession(std::string& error, const XMFLOAT3* savedPosition)
     {
         dialogue_.Reset(renderer_);
         if(!LoadGameplayAttributes(error))return false;
@@ -4432,7 +4575,7 @@ namespace renegade::runtime
         // full governed Character/AI initialization still owns the next frame.
         for(const auto entity:bridge::CollectCharacters(scenes_.GetScene()))
             bridge::SyncNativeCharacterPoseFromTransform(scenes_.GetScene(),entity);
-        SyncPlayerForScene();
+        SyncPlayerForScene(savedPosition);
         SyncAudioForScene();
         if (!screenPresenter_->IsLoaded())
             SyncCreatorScriptsForScene();

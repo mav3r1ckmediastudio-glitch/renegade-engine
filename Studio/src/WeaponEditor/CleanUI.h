@@ -105,7 +105,7 @@
         for(auto& w:armSelect)cleanSetVisible(w,false);for(auto& w:fingerLabels)cleanSetVisible(w,false);for(auto& w:fingerAngles)cleanSetVisible(w,false);for(auto& w:poseNumbers)cleanSetVisible(w,false);for(auto& w:cleanJoint)cleanSetVisible(w,false);
         cleanPlace(cleanBackground[0],0,0,width,viewportTop);cleanPlace(cleanBackground[1],0,68,left,height-68);cleanPlace(cleanBackground[2],edge,68,right,height-68);cleanPlace(cleanBackground[3],left,viewportBottom(),edge-left,height-viewportBottom());cleanPlace(cleanBackground[4],0,height-30,width,30);
         cleanSetVisible(title,false);cleanPlace(backToStudio,18,17,185,32);title.SetText("RENEGADE / WEAPONS");title.font.params.size=16;
-        cleanPlace(load,220,18,104,32);load.SetText("Open setup");cleanPlace(save,332,18,104,32);save.SetText("Save setup");
+        cleanPlace(load,220,18,104,32);load.SetText("Open setup");cleanPlace(save,332,18,104,32);save.SetText(character && publishCharacterFit ? "Save..." : "Save setup");
         for(int i=0;i<3;i++)cleanPlace(tools[i],460.f+i*109,18,103,32);
         cleanPlace(undoButton,802,18,72,32);cleanPlace(redoButton,882,18,72,32);
         cleanPlace(fullIKButton,width-130,18,112,32);
@@ -228,6 +228,8 @@
         layoutSurfaces(x,span,width);layoutFiring(x,span,tx,tw,y);layoutMelee(x,span,tx,tw,y);styleControl(surfaceButton,surfaceOpen);
         if(character){
             backToStudio.SetText("Back to Studio");
+            open.SetText("Add Weapon from Library");
+            if(model.empty())cleanDescription.SetText("Choose a saved player weapon and fit it to this character.");
             cleanObjects.SetText("CHARACTER WEAPON SETUP");
             if(model.empty())cleanInspector.SetText(preset.value("name",std::string{"Character"}));
             cleanSetVisible(publishWeapon,false);

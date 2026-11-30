@@ -1,10 +1,13 @@
 #include "renegade/bridge/CharacterPrefabService.h"
+#include "renegade/bridge/CharacterGibSettings.h"
+#include "renegade/bridge/SceneAssemblyScriptService.h"
 
 #include "renegade/bridge/AssetRegistryService.h"
 #include "renegade/bridge/CreatorModelImportRecipe.h"
 #include "renegade/bridge/IdentityService.h"
 
 #include "json.hpp"
+#include "renegade/bridge/EquipmentAssetService.h"
 
 #include <algorithm>
 #include <cctype>
@@ -46,17 +49,21 @@ namespace renegade::bridge
             std::string& error)
         {
             text.clear();
-            std::ifstream stream(path, std::ios::binary);
+            std::ifstream stream(path, std::ios::binary | std::ios::ate);
             if (!stream)
             {
                 error = "Could not read Character Prefab file: " +
                     path.generic_u8string();
                 return false;
             }
-            text.assign(
-                std::istreambuf_iterator<char>(stream),
-                std::istreambuf_iterator<char>());
-            if (!stream && !stream.eof())
+            const auto size = stream.tellg();
+            if (size < 0 || static_cast<std::uintmax_t>(size) > text.max_size()) {
+                error = "Invalid Character Prefab file size.";
+                return false;
+            }
+            text.resize(static_cast<std::size_t>(size));
+            stream.seekg(0);
+            if (!stream.read(text.data(), static_cast<std::streamsize>(size)))
             {
                 text.clear();
                 error = "Could not read the complete Character Prefab file.";
@@ -466,6 +473,16 @@ namespace renegade::bridge
                 error = "Character Prefab requires valid project, prefab and base Character IDs.";
                 return false;
             }
+            if ((!document.fittedSceneAssetId.empty() || !document.playerEquipmentId.empty()) &&
+                (!IsValidStableId(document.fittedSceneAssetId) || !IsValidStableId(document.playerEquipmentId)))
+            {
+                error = "Equipped Character Prefab needs both a fitted scene and player equipment ID.";
+                return false;
+            }
+            if (!document.gibSettings.empty()) {
+                CharacterGibSettings gibs;
+                if(!DecodeCharacterGibs(document.gibSettings,gibs,error))return false;
+            }
             if (!ValidateCharacterSettings(document.settings, error))
                 return false;
             if (!document.settings.patrolRouteEntityId.empty() ||
@@ -576,6 +593,35 @@ namespace renegade::bridge
         }
     }
 
+    bool ResolvePrefabWeaponSettings(wi::scene::Scene& scene, wi::ecs::Entity character,
+        const CharacterPrefabDocument& prefab, CharacterAuthoringSettings& settings, std::string& error)
+    {
+        settings = prefab.settings;
+        if (prefab.playerEquipmentId.empty()) return true;
+        wi::vector<wi::ecs::Entity> children;
+        scene.GatherChildren(character, children);
+        for (auto child : children)
+        {
+            auto* metadata = scene.metadatas.GetComponent(child);
+            if (!metadata || !metadata->string_values.has(FittedWeaponEquipmentKey) ||
+                metadata->string_values.get(FittedWeaponEquipmentKey) != prefab.playerEquipmentId) continue;
+            if (!settings.weaponEntityId.empty())
+            {
+                error = "Fitted Character contains more than one matching weapon.";
+                return false;
+            }
+            settings.weaponEntityId = PersistentEntityId(scene, child);
+            if (!IsValidStableId(settings.weaponEntityId))
+            {
+                if (!AssignNewPersistentEntityId(scene, child, error)) return false;
+                settings.weaponEntityId = PersistentEntityId(scene, child);
+            }
+            metadata->string_values.set(FittedWeaponSceneKey, prefab.fittedSceneAssetId);
+        }
+        if (settings.weaponEntityId.empty()) error = "The fitted weapon is missing from the character hierarchy.";
+        return !settings.weaponEntityId.empty();
+    }
+
     bool ResolveCharacterModelAssetPath(
         const wi::scene::Scene& scene, wi::ecs::Entity character,
         const std::string& projectRoot, const StableId& projectId,
@@ -616,8 +662,14 @@ namespace renegade::bridge
         root["project_id"] = document.projectId;
         root["asset_id"] = document.assetId;
         root["base_character_asset_id"] = document.baseCharacterAssetId;
-        root["reference_policy"] = "scene-local-cleared-v1";
+        root["reference_policy"] = document.fittedSceneAssetId.empty() ? "scene-local-cleared-v1" : "fitted-weapon-v1";
+        if (!document.fittedSceneAssetId.empty())
+        {
+            root["fitted_scene_id"] = document.fittedSceneAssetId;
+            root["player_equipment_id"] = document.playerEquipmentId;
+        }
         root["character"] = SerializeSettings(document.settings);
+        if (!document.gibSettings.empty()) root["gibs"] = json::parse(document.gibSettings);
         root["advanced_overrides"] = document.advancedOverrides;
         root["scripts"] = json::array();
         for (const auto& script : document.scripts)
@@ -646,11 +698,21 @@ namespace renegade::bridge
         {
             const json root = json::parse(input);
             if (!root.is_object() || root.dump() != input ||
-                root.value("reference_policy", std::string{}) !=
-                    "scene-local-cleared-v1")
+                (root.value("reference_policy", std::string{}) != "scene-local-cleared-v1" &&
+                 root.value("reference_policy", std::string{}) != "fitted-weapon-v1"))
             {
                 error = "Character Prefab document is not canonical version-1 JSON.";
                 return false;
+            }
+            if (root.at("reference_policy") == "fitted-weapon-v1")
+            {
+                document.fittedSceneAssetId = root.at("fitted_scene_id").get<std::string>();
+                document.playerEquipmentId = root.at("player_equipment_id").get<std::string>();
+                if (!IsValidStableId(document.fittedSceneAssetId) || !IsValidStableId(document.playerEquipmentId))
+                {
+                    error = "Invalid fitted weapon reference.";
+                    return false;
+                }
             }
             document.formatIdentifier = root.at("format").get<std::string>();
             document.schemaVersion = root.at("schema_version").get<std::uint32_t>();
@@ -660,6 +722,11 @@ namespace renegade::bridge
                 root.at("base_character_asset_id").get<std::string>();
             if (!DeserializeSettings(root.at("character"), document.settings, error))
                 return false;
+            if (root.contains("gibs")) {
+                CharacterGibSettings parsed;
+                document.gibSettings=root.at("gibs").dump();
+                if (!DecodeCharacterGibs(document.gibSettings,parsed,error)) return false;
+            }
             document.advancedOverrides =
                 root.value("advanced_overrides", std::string{});
             if (root.contains("scripts"))
@@ -779,11 +846,39 @@ namespace renegade::bridge
         document.baseCharacterAssetId = result.baseCharacterAssetId;
         document.settings = CaptureCharacterSettings(
             *request.scene, request.character);
+        const auto* characterMetadata=request.scene->metadatas.GetComponent(request.character);
+        if (characterMetadata && characterMetadata->string_values.has(CharacterGibsKey))
+            document.gibSettings=characterMetadata->string_values.get(CharacterGibsKey);
         if (!document.settings.patrolRouteEntityId.empty())
         {
             document.settings.patrolRouteEntityId.clear();
             result.warnings.push_back(
                 "Patrol Route was scene-local and was cleared from the reusable Character Prefab.");
+        }
+        if (!request.fittedSceneFile.empty())
+        {
+            document.playerEquipmentId = request.playerEquipmentId;
+            document.fittedSceneAssetId = GenerateStableId();
+            document.settings.combatStyle = request.fittedStyle;
+            document.settings.weaponEntityId.clear();
+        }
+        else if (!document.settings.weaponEntityId.empty())
+        {
+            wi::vector<wi::ecs::Entity> children;
+            request.scene->GatherChildren(request.character, children);
+            for (auto child : children)
+            {
+                if (PersistentEntityId(*request.scene, child) != document.settings.weaponEntityId) continue;
+                auto* metadata = request.scene->metadatas.GetComponent(child);
+                if (metadata && metadata->string_values.has(FittedWeaponSceneKey) &&
+                    metadata->string_values.has(FittedWeaponEquipmentKey))
+                {
+                    document.fittedSceneAssetId = metadata->string_values.get(FittedWeaponSceneKey);
+                    document.playerEquipmentId = metadata->string_values.get(FittedWeaponEquipmentKey);
+                    document.settings.weaponEntityId.clear();
+                }
+                break;
+            }
         }
         if (!document.settings.weaponEntityId.empty())
         {
@@ -930,6 +1025,59 @@ namespace renegade::bridge
         record.root = false;
         record.sourceAvailable = true;
         record.dependencyAssetIds = {document.baseCharacterAssetId};
+        if (!document.gibSettings.empty()) {
+            CharacterGibSettings gibs;
+            if (!DecodeCharacterGibs(document.gibSettings,gibs,result.error))return result;
+            for(const auto& model:gibs.models) {
+                if(!FindRecord(registry,model)){result.error="Missing model in gib collection.";return result;}
+                record.dependencyAssetIds.push_back(model);
+            }
+        }
+        std::vector<ProjectDocumentWrite> writes;
+        if (!document.fittedSceneAssetId.empty())
+        {
+            EquipmentAssetDocument equipment;
+            if (!LoadEquipmentAsset(request.projectRoot, request.projectId, document.playerEquipmentId, equipment, result.error))
+                return result;
+            if (!request.fittedSceneFile.empty())
+            {
+                std::string bytes;
+                if (!ReadTextFile(fs::u8path(request.fittedSceneFile), bytes, result.error)) return result;
+                AssetRecord fitted;
+                fitted.assetId = document.fittedSceneAssetId;
+                fitted.dependencyNodeId = "character-fit:" + fitted.assetId;
+                fitted.projectRelativePath = "Content/Prefabs/Fittings/" + fitted.assetId + ".wiscene";
+                fitted.provider = "renegade.character_fit";
+                fitted.contentHash = HashText(bytes);
+                auto path = root / fs::u8path(fitted.projectRelativePath);
+                fs::create_directories(path.parent_path(), ec);
+                if (ec || !IsWithin(fs::weakly_canonical(path.parent_path(), ec), root) || fs::exists(path))
+                {
+                    result.error = "Cannot create the fitted scene in this project.";
+                    return result;
+                }
+                ProjectDocumentWrite write;
+                write.destinationPath = path.generic_u8string();
+                write.content = Bytes(bytes);
+                write.validator = [hash = fitted.contentHash](const std::string& path, std::string& error)
+                {
+                    std::string staged;
+                    if (!ReadTextFile(fs::u8path(path), staged, error)) return false;
+                    if (HashText(staged) == hash) return true;
+                    error = "Staged character fitting changed.";
+                    return false;
+                };
+                writes.push_back(std::move(write));
+                registry.records.push_back(std::move(fitted));
+            }
+            else if (!FindRecord(registry, document.fittedSceneAssetId))
+            {
+                result.error = "The original character fitting is missing from the registry.";
+                return result;
+            }
+            record.dependencyAssetIds.push_back(document.fittedSceneAssetId);
+            record.dependencyAssetIds.push_back(document.playerEquipmentId);
+        }
         registry.records.push_back(std::move(record));
 
         std::string registryJson;
@@ -991,9 +1139,9 @@ namespace renegade::bridge
         options.operationHook = request.transactionHook;
 
         ProjectDocumentTransaction transaction;
-        result.transaction = transaction.Execute(
-            {std::move(prefabWrite), std::move(registryWrite)},
-            std::move(options));
+        writes.push_back(std::move(prefabWrite));
+        writes.push_back(std::move(registryWrite));
+        result.transaction = transaction.Execute(std::move(writes), std::move(options));
         if (!result.transaction.success)
         {
             result.error = result.transaction.message.empty()
@@ -1091,6 +1239,45 @@ namespace renegade::bridge
                 ModelScaleMode::Automatic, *base.PeekScene());
         result.bounds = ImportService::MeasureModelBounds(*base.PeekScene());
         result.scene = base.ReleaseScene();
+        if (!result.document.fittedSceneAssetId.empty())
+        {
+            auto& doc = result.document;
+            const auto* fit = FindRecord(registry, doc.fittedSceneAssetId);
+            auto depends = [&](const StableId& id) {
+                return std::find(record->dependencyAssetIds.begin(), record->dependencyAssetIds.end(), id) != record->dependencyAssetIds.end();
+            };
+            if (!fit || !fit->sourceAvailable || fit->provider != "renegade.character_fit" ||
+                fit->projectRelativePath != "Content/Prefabs/Fittings/" + fit->assetId + ".wiscene" ||
+                !depends(doc.fittedSceneAssetId) || !depends(doc.playerEquipmentId) || !FindRecord(registry, doc.playerEquipmentId))
+            {
+                result.error = "Equipped prefab references missing or incompatible assets.";
+                return result;
+            }
+            const auto fittedPath = fs::weakly_canonical(root / fs::u8path(fit->projectRelativePath), ec);
+            std::string bytes;
+            if (ec || !IsWithin(fittedPath, contentRoot) || !ReadTextFile(fittedPath, bytes, result.error) ||
+                HashText(bytes) != fit->contentHash)
+            {
+                result.error = "The fitted character payload is missing or changed.";
+                return result;
+            }
+            wi::Archive archive(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size(),
+                fittedPath.parent_path().generic_u8string() + "/", false);
+            if (!archive.IsOpen()) { result.error = "Cannot open fitted character payload."; return result; }
+            archive.SetCompressionEnabled(true);
+            auto fitted = wi::allocator::make_shared_single<wi::scene::Scene>();
+            fitted->Serialize(archive);
+            if (archive.GetPos() != archive.GetSize() || !IsCharacterAssetTemplateScene(*fitted))
+            {
+                result.error = "Incomplete fitted Character template.";
+                return result;
+            }
+            // The editor baked the equipped hierarchy in world units. The raw
+            // source model's automatic import factor belongs only to that source.
+            result.scale = 1.0f;
+            result.bounds = ImportService::MeasureModelBounds(*fitted);
+            result.scene = std::move(fitted);
+        }
         result.succeeded = result.scene.IsValid();
         if (!result.succeeded)
             result.error = "Character Prefab base Character scene was unavailable.";
@@ -1118,6 +1305,9 @@ namespace renegade::bridge
         // accepted Character foundation so no transient native controller state
         // can leak into the new actor. Authoring settings/advanced overrides are
         // then restored explicitly.
+        // The native duplicate command already remapped any held weapon to
+        // its own hierarchy. Preserve that binding when rebuilding the actor.
+        settings_.weaponEntityId = CaptureCharacterSettings(*scene_, duplicate_).weaponEntityId;
         RemoveCharacterCommand remove(*scene_, duplicate_);
         if (!remove.Execute())
             return false;
@@ -1251,9 +1441,11 @@ namespace renegade::bridge
             !IsRenegadeCharacter(*scene_, placed_))
             return false;
 
-        SetCharacterSettingsCommand settings(
-            *scene_, placed_, document_.settings);
-        if (CaptureCharacterSettings(*scene_, placed_) != document_.settings &&
+        CharacterAuthoringSettings resolved;
+        std::string bindingError;
+        if (!ResolvePrefabWeaponSettings(*scene_, placed_, document_, resolved, bindingError)) return false;
+        SetCharacterSettingsCommand settings(*scene_, placed_, resolved);
+        if (CaptureCharacterSettings(*scene_, placed_) != resolved &&
             !settings.Execute())
             return false;
 
@@ -1263,6 +1455,12 @@ namespace renegade::bridge
                 document_.advancedOverrides, overrides, error) ||
             !ApplyCharacterAdvancedOverrides(*scene_, placed_, overrides, error))
             return false;
+        if (!document_.playerEquipmentId.empty()) scene_->metadatas.GetComponent(placed_)->bool_values.set(SceneAssemblyPreserveContentsKey,true);
+        if (!document_.gibSettings.empty()) {
+            CharacterGibSettings gibs;
+            if (!DecodeCharacterGibs(document_.gibSettings,gibs,bindingError) ||
+                !SetCharacterGibs(*scene_,placed_,gibs,bindingError)) return false;
+        }
         return StampPrefabOrigin(*scene_, placed_, document_);
     }
 

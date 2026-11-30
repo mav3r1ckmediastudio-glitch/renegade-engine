@@ -56,8 +56,9 @@ inline InventoryItemContextMenu DescribeInventoryItemActions(
     }
     const bool usable=item->kind==InventoryItemKind::Consumable &&
         item->effect==InventoryItemEffect::RestoreHealth && item->healthRestored>0;
-    result.options.push_back({InventoryItemContextAction::Use,"Use",usable,
-        usable?"":"No supported Use effect on this item"});
+    const bool equip=item->kind==InventoryItemKind::Equipment && IsValidStableId(item->equipmentAssetId);
+    result.options.push_back({InventoryItemContextAction::Use,equip?"Equip":"Use",usable||equip,
+        usable||equip?"":"No supported Use effect on this item"});
     const bool restricted=item->kind==InventoryItemKind::KeyItem;
     const bool canDrop=!restricted && worldDropReady;
     const std::string reason=restricted?"Key items cannot be dropped":

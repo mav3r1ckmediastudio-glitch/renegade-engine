@@ -10,6 +10,7 @@ struct RuntimeGameSaveState {
     std::string inventoryBytes;
     std::string retiredWorldBytes;
     std::string dialogueBytes;
+    std::string inventoryEquipmentBytes;
     float playerHealth=100.0f;
     float playerMaxHealth=100.0f;
     bool playerDead=false;

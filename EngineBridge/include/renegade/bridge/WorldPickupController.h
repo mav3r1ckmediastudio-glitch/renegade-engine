@@ -25,6 +25,7 @@ public:
         std::string displayName;
         std::string persistentId;
         bool dynamic=false;
+        bool equipped=false;
     };
     struct DroppedItem {
         std::string id, itemId;
@@ -43,13 +44,17 @@ public:
     // Invalid saved entries are skipped with diagnostics, never auto-enabled.
     void OpenForScene(const wi::scene::Scene& scene, const InventoryService& inventory,
                       std::vector<std::string>& diagnostics);
+    bool RegisterEquippedWeapon(const wi::scene::Scene& scene, wi::ecs::Entity owner,
+        wi::ecs::Entity weapon, const InventoryItemDefinition& item, std::string& error);
+    void UpdateWeaponDrops(wi::scene::Scene& scene);
     [[nodiscard]] std::size_t CandidateCount() const noexcept { return entries_.size(); }
     // A versioned *payload* for the future governed Save Game owner. The host
     // must atomically pair it with InventorySession state, project and scene
     // identity, and restore into a fresh authored scene before gameplay.
     // These methods NEVER write to the creator's .wiscene or .rinventory.
     [[nodiscard]] bool CaptureRuntimeState(const std::string& projectId,
-        const std::string& sceneId,std::string& out,std::string& error) const;
+        const std::string& sceneId,std::string& out,std::string& error,
+        const wi::scene::Scene* scene=nullptr) const;
     [[nodiscard]] bool RestoreRuntimeState(wi::scene::Scene& scene,
         const std::string& projectId,const std::string& sceneId,
         const std::string& bytes,std::string& error,bool validateOnly=false,
@@ -65,6 +70,11 @@ private:
     std::map<std::string,wi::ecs::Entity> authoredInstanceIds_;
     std::set<std::string> retiredInstanceIds_;
     std::map<std::string,DroppedItem> dropped_;
+    struct EquippedDrop {
+        wi::ecs::Entity owner, weapon;
+        bool released = false;
+    };
+    std::map<std::string,EquippedDrop> equippedDrops_;
     bool saveIdentityValid_=true;
 };
 } // namespace renegade::bridge

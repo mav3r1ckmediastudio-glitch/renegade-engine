@@ -1,4 +1,6 @@
 #include "WeaponWorkspace.h"
+#include "renegade/bridge/CharacterPrefabService.h"
+#include "renegade/bridge/WeaponCombatService.h"
 #include "renegade/bridge/HumanoidRetargetService.h"
 #include "renegade/bridge/MaterialTextureCook.h"
 #include "renegade/bridge/CreatorModelImportRecipe.h"
@@ -72,6 +74,9 @@ static void readModel(const fs::path& p, Scene& result){
 struct Preview:wi::RenderPath3D {
     bool assembled=false;
     bool character=false;
+    PublishCharacterFit publishCharacterFit;
+    void saveCharacterMenu();
+    void bakeCharacterFit(const fs::path& destination);
     json assembledActions=json::object();
     wi::gui::ComboBox actionRole,actionSource;
     static std::string clipKey(std::string name){
@@ -130,6 +135,7 @@ struct Preview:wi::RenderPath3D {
 #include "FiringPanel.h"
 #include "MeleePanel.h"
 #include "FreshStart.h"
+#include "CharacterWeaponLibrary.inc"
     wi::gui::Label boltCaption,boltGrabLabel,boltReleaseLabel,reloadStage;
     wi::gui::Button boltGrabHere,boltReleaseHere;
     wi::gui::TextInputField boltGrabInput,boltReleaseInput;
@@ -743,6 +749,7 @@ struct Preview:wi::RenderPath3D {
             json j={{"version",1},{"model",model.lexically_relative(file.parent_path()).empty()?model.generic_u8string():model.lexically_relative(file.parent_path()).generic_u8string()},{"scale",modelScale},{"gripOrientation",{gripOrientation.x,gripOrientation.y,gripOrientation.z,gripOrientation.w}},{"rotation",{rotation[0].GetValue(),rotation[1].GetValue(),rotation[2].GetValue()}}};
             if(character){
                 j["characterRig"]=true;
+                if(!characterEquipmentId.empty())j["playerEquipmentId"]=characterEquipmentId;
                 j["characterCues"]=characterCues;
             }
             if(assembled){j["assembled"]=true;j["actions"]=assembledActions;}
@@ -798,6 +805,12 @@ struct Preview:wi::RenderPath3D {
         if(writing && model.empty())throw std::runtime_error("Open a weapon model first.");
         if(file.empty())file=choose(writing,L"Weapon setup (*.weapon)\0*.weapon\0\0",L"weapon");if(file.empty())return;
         if(writing){
+            if (character && fs::exists(file)) {
+                std::ifstream existing(file);
+                auto previous = json::parse(existing, nullptr, false);
+                if (!previous.is_object() || !previous.value("characterRig", false))
+                    throw std::runtime_error("Choose a character setup filename to preserve the player weapon setup.");
+            }
             auto j=describeSetup(file);
             auto tmp=file;tmp+=L".tmp-"+std::to_wstring(GetCurrentProcessId());
             std::ofstream out(tmp);out<<j.dump(2);out.close();
@@ -885,6 +898,7 @@ struct Preview:wi::RenderPath3D {
                 f.position={pos[0],pos[1],pos[2]};f.rotation={rot[0],rot[1],rot[2],rot[3]};f.scale={sc[0],sc[1],sc[2]};f.modelScale=modelScale;restoreFit(f);
             }
             characterCues=std::move(savedCharacterCues);
+            characterEquipmentId=j.value("playerEquipmentId",std::string{});
             if(j.contains("magazineSeatTransform")&&magazineBone){auto v=j.at("magazineSeatTransform");auto p=v.at("position").get<std::array<float,3>>();auto q=v.at("rotation").get<std::array<float,4>>();auto sc=v.at("scale").get<std::array<float,3>>();for(float n:p)if(!std::isfinite(n))throw std::runtime_error("Invalid magazine seat.");for(float n:q)if(!std::isfinite(n))throw std::runtime_error("Invalid magazine seat.");for(float n:sc)if(!std::isfinite(n)||n<=0)throw std::runtime_error("Invalid magazine seat.");magazineSeat.translation_local={p[0],p[1],p[2]};magazineSeat.rotation_local={q[0],q[1],q[2],q[3]};magazineSeat.scale_local={sc[0],sc[1],sc[2]};magazineSeat.SetDirty();if(!magazineHeld)*arms.transforms.GetComponent(magazineBone)=magazineSeat;}
             fingerOverrides.clear();for(auto& hand:fingerFit.fingers)for(auto& finger:hand)finger.hasVisible=false;
             fingerFit.read(j.value("fingerGrips",json::object()));refreshFingerUI();
@@ -984,7 +998,13 @@ struct Preview:wi::RenderPath3D {
         btn(view,"First-person / Orbit",176,[this]{if(!editing)first=!first;});view.SetTooltip("Orbit view: RMB drag rotates, MMB drag pans, wheel zooms. F frames the weapon.");
         btn(backToStudio,"Back to importer",0,[]{leaveRequested=true;});
         backToStudio.SetTooltip("Return to Studio. This weapon session stays open until another setup is selected.");
-        btn(open,"Open weapon model...",213,[this]{auto p=choose(false,L"Weapon model\0*.rasset;*.glb;*.gltf;*.fbx;*.obj\0\0",nullptr);if(!p.empty())try{importWeapon(p);}catch(std::exception& e){status.SetText(e.what());}});
+        btn(open,"Open weapon model...",213,[this]{
+            try{
+                if(character){pickCharacterWeapon();return;}
+                auto p=choose(false,L"Weapon model\0*.rasset;*.glb;*.gltf;*.fbx;*.obj\0\0",nullptr);
+                if(!p.empty())importWeapon(p);
+            }catch(const std::exception& e){status.SetText(e.what());}
+        });
         btn(mainGrip,"Place main grip",240,[this]{armMarker(0);});
         btn(support,"Place support hand",272,[this]{armMarker(1);});
         btn(assemble,"Preview with arms",310,[this]{mount();});
@@ -998,7 +1018,7 @@ struct Preview:wi::RenderPath3D {
         sizeLabel.Create("Dimensions");sizeLabel.SetPos({18,512});sizeLabel.SetSize({230,25});GetGUI().AddWidget(&sizeLabel);sizeLabel.SetVisible(false);
         btn(matchSize,"Match reference size",543,[this]{if(referenceLength>0 && longest(sourceSize)>0)applyScale(referenceLength/longest(sourceSize));});
         matchSize.SetVisible(false);
-        btn(save,"Save setup...",580,[this]{if(model.empty()){status.SetText("Open a weapon model first.");return;}try{setupFile(true);}catch(std::exception& e){status.SetText(e.what());}});
+        btn(save,"Save setup...",580,[this]{if(model.empty()){status.SetText("Open a weapon model first.");return;}try{if(character && publishCharacterFit)saveCharacterMenu();else setupFile(true);}catch(std::exception& e){status.SetText(e.what());}});
         btn(load,"Open setup...",613,[this]{try{setupFile(false);}catch(std::exception& e){status.SetText(e.what());}});
         status.Create("Status");status.SetPos({18,654});status.SetSize({250,54});status.SetText("RMB orbit  |  Wheel zoom");status.SetColor(wi::Color(31,35,38));GetGUI().AddWidget(&status);
         const char* toolNames[]={"Move  [W]","Rotate  [E]","Scale  [R]"};

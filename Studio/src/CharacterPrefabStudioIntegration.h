@@ -16,5 +16,6 @@ namespace renegade::studio
     // Content/Prefabs and revealed in the existing Asset Browser.
     [[nodiscard]] bool SaveSelectedCharacterPrefab(
         wi::ecs::Entity character,
-        std::string& status);
+        std::string& status, const std::string& fittedScene = {},
+        const std::string& equipmentId = {}, bool melee = false);
 }

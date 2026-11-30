@@ -190,6 +190,7 @@ add_library(RenegadeEngineBridge STATIC
     src/WeatherEffectsTransitionService.cpp
     include/renegade/bridge/WeatherEffectsTransitionService.h
     include/renegade/bridge/SheetLightningService.h
+    src/CharacterGibSettings.cpp
     src/CharacterDuplicateCommand.cpp
     src/HumanoidRetargetService.cpp
     src/DiagnosticService.cpp

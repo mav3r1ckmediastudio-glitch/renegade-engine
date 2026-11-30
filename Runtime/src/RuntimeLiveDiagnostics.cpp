@@ -238,6 +238,13 @@ namespace renegade::runtime
                 bridge::GameplayEvent event,
                 std::string& error)
             {
+                if (event.name=="ai.weapon_fired") {
+                    if (const auto* player=scenes_.GetScene().transforms.GetComponent(player_.entity)) {
+                        auto target=player->GetPosition();target.y+=playerSettings_.eyeHeight*.75f;
+                        weaponEffects_.NpcShot(scenes_.GetScene(),event.senderEntityId,target,
+                            event.payload.find(";hit=1")!=std::string::npos);
+                    }
+                }
                 const std::string eventName = event.name;
                 const std::string eventPayload = event.payload;
                 const bool accepted = creatorScripts_.EnqueueGameplayEvent(
@@ -288,6 +295,26 @@ namespace renegade::runtime
                 combatState_,
                 characterAnimationState_,
                 simulationDt);
+            for(const auto& actor:characterAnimationState_.characters){
+                auto found=weaponEffects_.actorCues.find(actor.characterId);
+                if(found==weaponEffects_.actorCues.end())continue;
+                auto& playback=found->second;
+                auto* clip=scenes_.GetScene().animations.GetComponent(actor.activeClip);
+                if(!clip){playback.previousClip=0;continue;}
+                const float now=clip->timer-clip->start;
+                const bool restarted=playback.previousClip!=actor.activeClip || playback.previousRequest!=actor.playbackRequests;
+                const float previous=restarted?-1.f:playback.previousTime;
+                auto group=playback.clips.find(actor.resolvedClipName);
+                if(group!=playback.clips.end())for(const auto& cue:group->second){
+                    const bool crossed=now<previous?(cue.seconds>previous||cue.seconds<=now):(cue.seconds>previous&&cue.seconds<=now);
+                    if(!crossed)continue;
+                    const auto payload=nlohmann::json{{"cue",cue.event},{"target",cue.target},{"clip",actor.resolvedClipName},{"seconds",cue.seconds}}.dump();
+                    std::string error;
+                    if(!creatorScripts_.EnqueueGameplayEvent({0,"npc.weapon_cue",payload,actor.characterId,playback.weaponId},error))
+                        wi::backlog::post("NPC weapon cue: "+error,wi::backlog::LogLevel::Warning);
+                }
+                playback.previousClip=actor.activeClip;playback.previousRequest=actor.playbackRequests;playback.previousTime=now;
+            }
             // Log only native clip transitions, not every frame. This makes a
             // real TestGame T-pose distinguishable from missing AI activation.
             if (characterAnimationState_.playbackRequests != priorPlayback)

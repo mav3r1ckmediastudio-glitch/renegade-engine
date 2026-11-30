@@ -61,7 +61,9 @@ void Preview::bakePrefab(Scene& baked,json& recipe){
     arms.Entity_Remove(arms.Entity_FindByName("Studio softbox"));arms.weathers.Clear();
     std::vector<Entity> nodes,parents;
     for(size_t i=0;i<arms.transforms.GetCount();++i){
-        auto node=arms.transforms.GetEntity(i);nodes.push_back(node);
+        auto node=arms.transforms.GetEntity(i);
+        if (character && node == instance) continue; // detachable weapon retains its static hand-local fit
+        nodes.push_back(node);
         auto h=arms.hierarchy.GetComponent(node);parents.push_back(h?h->parentID:0);
         if(!arms.names.Contains(node)||arms.names.GetComponent(node)->name.empty())
             arms.names.Create(node).name="Prefab node "+std::to_string(i);
@@ -73,6 +75,14 @@ void Preview::bakePrefab(Scene& baked,json& recipe){
         auto parent=mountedSocketParent(sockets[i]);requirePublish(parent!=0,"Missing PSP or casing parent: "+sockets[i].name);
         auto label="Renegade weapon anchor "+std::to_string(i);
         auto anchor=arms.Entity_CreateTransform(label);arms.Component_Attach(anchor,parent,true);
+        if (character) {
+            const auto& marker = sockets[i];
+            auto* transform = arms.transforms.GetComponent(anchor);
+            transform->RotateRollPitchYaw(XMFLOAT3{XMConvertToRadians(marker.rotationDegrees.x),
+                XMConvertToRadians(marker.rotationDegrees.y),XMConvertToRadians(marker.rotationDegrees.z)});
+            transform->Translate(marker.position);
+            arms.metadatas.Create(anchor).string_values.set(bridge::LaunchSocketNameKey,marker.name);
+        }
         auto socket=sockets[i];socket.part=LaunchSocketPart::Arms;socket.parentPath="";
         std::string encoded,error;requirePublish(SerializeLaunchSockets({socket},encoded,error),error);
         socketList.push_back({{"anchor",label},{"socket",json::parse(encoded)["sockets"][0]}});
@@ -151,16 +161,94 @@ void Preview::bakePrefab(Scene& baked,json& recipe){
             requirePublish(recipe["actions"].contains(meleeRoles[i]),"Assigned melee clip is missing: "+extraMeleeClips[i]);
         requirePublish((extraMeleeClips[2].empty()&&extraMeleeClips[4].empty())||!extraMeleeClips[3].empty(),"Choose a held block clip to use guard transitions.");
     }
-    if(melee)requirePublish(!attackClip.empty()&&restClip!=attackClip&&recipe["actions"].contains("Attack"),"Choose distinct idle and attack clips in Melee attack.");
-    requirePublish(recipe["actions"].contains("Idle"),"An Idle animation is required for Starting Equipment.");
+    if(melee && !character)requirePublish(!attackClip.empty()&&restClip!=attackClip&&recipe["actions"].contains("Attack"),"Choose distinct idle and attack clips in Melee attack.");
+    if (!character) requirePublish(recipe["actions"].contains("Idle"),"An Idle animation is required for Starting Equipment.");
+    std::map<std::string, Entity> characterAnimationIds;
+    if (character) {
+        for (size_t i = 0; i < arms.animations.GetCount(); ++i) {
+            const auto id = arms.animations.GetEntity(i);
+            if (const auto* name = arms.names.GetComponent(id)) characterAnimationIds.emplace(name->name, id);
+        }
+        requirePublish(!tracks.empty(), "Character has no usable animation clips.");
+    }
     arms.animations.Clear();std::set<Entity> retained;
     for(auto& t:tracks){
-        auto id=wi::ecs::CreateEntity();arms.names.Create(id).name=t.first;
+        const auto original = characterAnimationIds.find(t.first);
+        const auto id = original != characterAnimationIds.end() ? original->second : wi::ecs::CreateEntity();
+        if (!arms.names.Contains(id)) arms.names.Create(id).name=t.first;
         for(auto& sampler:t.second.samplers)retained.insert(sampler.data);
         arms.animations.Create(id)=std::move(t.second);
     }
     for(size_t i=arms.animation_datas.GetCount();i-->0;){auto id=arms.animation_datas.GetEntity(i);if(!retained.count(id))arms.animation_datas.Remove(id);}
     baked.Merge(arms);
+}
+
+void Preview::bakeCharacterFit(const fs::path& destination)
+{
+    requirePublish(character && hand && instance && !editing, "Mount the weapon on the character first.");
+    const auto choices = characterWeaponChoices();
+    const auto selected = std::find_if(choices.begin(), choices.end(), [&](const auto& choice) {
+        std::error_code ec;
+        return choice.equipmentId == characterEquipmentId && fs::equivalent(choice.model, model, ec);
+    });
+    requirePublish(selected != choices.end(), "Choose a published player weapon from this project.");
+    PublishScratch scratch;
+    const auto setup = scratch.path / "fit.weapon";
+    std::ofstream(setup) << describeSetup(setup).dump();
+    struct Restore { fs::path original = requestedSetup; ~Restore() { requestedSetup = original; } } restore;
+    requestedSetup = setup;
+    auto copy = std::make_unique<Preview>();
+    copy->init(*this);
+    copy->Load();
+    const auto weapon = copy->instance;
+    Scene baked;
+    json recipe;
+    copy->bakePrefab(baked, recipe);
+    auto* metadata = baked.metadatas.GetComponent(weapon);
+    if (!metadata) metadata = &baked.metadatas.Create(weapon);
+    metadata->string_values.set(bridge::FittedWeaponEquipmentKey, characterEquipmentId);
+    metadata->string_values.set(bridge::WeaponAiMetadataKey, "1");
+    metadata->int_values.set(bridge::WeaponAiSchemaMetadataKey, bridge::WeaponAiSchemaVersion);
+    metadata->int_values.set(bridge::WeaponAiStyleMetadataKey,
+        int(melee ? bridge::WeaponAiStyle::Melee : bridge::WeaponAiStyle::Ranged));
+    metadata->string_values.set("renegade.character.weapon.anchors", recipe.at("anchors").dump());
+    metadata->string_values.set("renegade.character.weapon.cues", json(characterCues).dump());
+    // Keep every imported transform (including the rig's unit conversion) and
+    // orphan animation clip under one payload when the prefab is instantiated.
+    wi::vector<Entity> roots;
+    for (size_t i = 0; i < baked.transforms.GetCount(); ++i) {
+        auto entity = baked.transforms.GetEntity(i);
+        if (!baked.hierarchy.Contains(entity)) roots.push_back(entity);
+    }
+    const auto payload = baked.Entity_CreateTransform(bridge::CreatorAuthoredTransformRootName);
+    for (auto root : roots) baked.Component_Attach(root, payload, true);
+    for (size_t i = 0; i < baked.animations.GetCount(); ++i) {
+        auto clip = baked.animations.GetEntity(i);
+        if (!baked.hierarchy.Contains(clip)) baked.Component_Attach(clip, payload, true);
+    }
+    requirePublish(bridge::MarkCharacterAssetTemplate(baked), "Character template has no transform root.");
+    saveNativePart(baked, destination);
+}
+
+void Preview::saveCharacterMenu()
+{
+    HMENU menu = CreatePopupMenu();
+    if (!menu) return;
+    AppendMenuW(menu, MF_STRING, 1, L"Save editable setup...");
+    const bool fitted = instance && hand && !editing && !characterEquipmentId.empty();
+    AppendMenuW(menu, fitted ? MF_STRING : MF_GRAYED, 2, L"Save equipped character to library");
+    POINT pos{};
+    GetCursorPos(&pos);
+    const auto choice = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_NONOTIFY, pos.x, pos.y, 0, editorWindow, nullptr);
+    DestroyMenu(menu);
+    if (choice == 1) setupFile(true);
+    if (choice != 2) return;
+    PublishScratch scratch;
+    auto snapshot = scratch.path / "equipped.wiscene";
+    bakeCharacterFit(snapshot);
+    std::string message;
+    publishCharacterFit(snapshot, characterEquipmentId, melee, message);
+    status.SetText(message);
 }
 
 void Preview::makeWeaponPrefab(const fs::path& dest){

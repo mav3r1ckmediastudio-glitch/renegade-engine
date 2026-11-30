@@ -7,6 +7,7 @@ struct WorkspaceSelection {
     fs::path project, model, preset, setup, arms;
     bool assembled=false;
     bool character=false;
+    PublishCharacterFit publish;
 };
 static WorkspaceSelection pending;
 
@@ -78,9 +79,10 @@ static void ChooseWorkspace(const fs::path& project, const fs::path& model,bool 
     enterRequested=true;
 }
 
-void ChooseCharacter(const fs::path& project,const fs::path& model)
+void ChooseCharacter(const fs::path& project,const fs::path& model, PublishCharacterFit publish)
 {
     ChooseWorkspace(project, model, true, false, true);
+    if (enterRequested && pending.character) pending.publish = std::move(publish);
 }
 
 void Choose(const fs::path& project,const fs::path& model,bool useAsArms,bool assembled)
@@ -105,6 +107,7 @@ bool Run(wi::Application& app)
                 auto next=std::make_unique<Preview>();
                 next->assembled=pending.assembled;
                 next->character=pending.character;
+                next->publishCharacterFit=std::move(pending.publish);
                 next->init(app.canvas);
                 next->Load();
                 active=std::move(next);

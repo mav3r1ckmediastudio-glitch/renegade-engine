@@ -44,6 +44,11 @@ int main() {
     }
     CHECK(RuntimeGameSaveSlot::ReadQuick(local,saveDataId,
         productId,sceneId,retrieved,error));
+    CHECK(retrieved.inventoryEquipmentBytes.empty());
+    written.inventoryEquipmentBytes=R"({"ammo":{"stack-1":17},"active":"stack-1"})";
+    CHECK(RuntimeGameSaveSlot::WriteQuick(local,saveDataId,written,error));
+    CHECK(RuntimeGameSaveSlot::ReadQuick(local,saveDataId,productId,sceneId,retrieved,error));
+    CHECK(retrieved.inventoryEquipmentBytes==written.inventoryEquipmentBytes);
     CHECK(retrieved.inventoryBytes==written.inventoryBytes);
     CHECK(retrieved.dialogueBytes==written.dialogueBytes);
     CHECK(retrieved.retiredWorldBytes==written.retiredWorldBytes);

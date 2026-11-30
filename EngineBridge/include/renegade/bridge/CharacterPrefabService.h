@@ -40,6 +40,9 @@ namespace renegade::bridge
         std::vector<CharacterPrefabScriptProperty> properties;
     };
 
+    inline constexpr const char* FittedWeaponEquipmentKey = "renegade.character.weapon.equipment";
+    inline constexpr const char* FittedWeaponSceneKey = "renegade.character.weapon.scene";
+
     struct CharacterPrefabDocument
     {
         std::string formatIdentifier = CharacterPrefabFormat;
@@ -47,6 +50,9 @@ namespace renegade::bridge
         StableId projectId;
         StableId assetId;
         StableId baseCharacterAssetId;
+        std::string gibSettings;
+        StableId fittedSceneAssetId;
+        StableId playerEquipmentId;
         CharacterAuthoringSettings settings;
         std::string advancedOverrides;
         std::vector<CharacterPrefabScriptTemplate> scripts;
@@ -61,6 +67,10 @@ namespace renegade::bridge
         std::string prefabName;
         const ScriptDocument* scriptDocument = nullptr;
         ProjectDocumentTransactionHook transactionHook;
+        // Optional native preview snapshot. Stored atomically with the portable prefab.
+        std::string fittedSceneFile;
+        StableId playerEquipmentId;
+        CombatStyle fittedStyle = CombatStyle::None;
     };
 
     struct CharacterPrefabSaveResult
@@ -104,6 +114,10 @@ namespace renegade::bridge
             return std::move(scene);
         }
     };
+
+    [[nodiscard]] bool ResolvePrefabWeaponSettings(
+        wi::scene::Scene& scene, wi::ecs::Entity character, const CharacterPrefabDocument& prefab,
+        CharacterAuthoringSettings& settings, std::string& error);
 
     [[nodiscard]] bool SerializeCharacterPrefab(
         const CharacterPrefabDocument& document,

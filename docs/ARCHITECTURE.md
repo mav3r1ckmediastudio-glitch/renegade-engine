@@ -2668,3 +2668,7 @@ Hurt viewport correction: shared render-item layout maps hurt rectangles to actu
 ## UI button audio export closure (28 November 2026)
 
 MakeProjectDependencyReader treats an existing ButtonSounds.rui-audio sidecar as required project Data and its configured default/per-button clips as required Audio. The sidecar is resolved inside the project before reading. Missing clips and malformed settings remain explicit dependency failures; an absent optional sidecar preserves prior projects. Studio, Test Game and Build Game therefore consume the same authored sound settings rather than relying on editor-only file discovery. ProjectUiScaffoldTests exercises the production collector.
+
+## NPC equipment identity and loot
+
+A fitted character prefab owns its skeletal attachment and clip cues. The fitted weapon references the same published equipment asset used by first-person arms. Each placement gets an independent world entity. On death the world pickup transfers that equipment identity to the inventory stack. The runtime binds the player presentation and saves ammo against the stack instance. Death fragments and their optional particle effect have a separate lifetime. See docs/NPC_WEAPON_LOOT_AND_GIBS.md.

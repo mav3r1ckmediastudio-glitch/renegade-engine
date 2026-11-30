@@ -1088,6 +1088,8 @@ namespace renegade::studio
             deliveryResources.push_back({std::string("renegade-meteor-")+file,
                 (studioDirectory / fs::u8path(relative)).generic_u8string(),relative});
         }
+        const std::string stockGibs="Content/Models/Gibs/Stock.glb";
+        deliveryResources.push_back({"renegade-stock-character-gibs",(studioDirectory/fs::u8path(stockGibs)).generic_u8string(),stockGibs});
         // Effect-owned vector field variants are required Runtime support.
         for(int variant=0;variant<7;++variant) {
             const auto relative="Content/particles/MovementField"+std::to_string(variant)+".cso";
