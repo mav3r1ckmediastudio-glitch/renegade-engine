@@ -1351,6 +1351,7 @@ namespace renegade::runtime
                 if (worldPickupFeedbackSeconds_==0.0f)
                     worldPickupFeedback_.clear();
             }
+            if (weaponExchange_.pickup) renderer_.SetZoneMessage({});
             renderer_.SetInteractionPrompt(weaponExchange_.pickup?weaponExchange_.prompt:dialogue_.Active()?std::string{}:!dialogue_.Prompt().empty()?dialogue_.Prompt():!worldPickupFeedback_.empty()
                 ? worldPickupFeedback_ : !vehicleTrial.prompt.empty() ? vehicleTrial.prompt : !pickupFrame.prompt.empty()
                     ? pickupFrame.prompt : creatorScripts_.CurrentPrompt());

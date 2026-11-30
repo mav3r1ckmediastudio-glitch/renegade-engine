@@ -596,6 +596,16 @@ bool WorldPickupController::RestoreRuntimeState(
     // reject corrupt/mismatched world IDs without altering live gameplay.
     if (validateOnly) { error.clear(); return true; }
     if (!dropped_.empty()) { error="Reload the original scene before restoring saved dropped objects."; return false; }
+    // Prepare all incoming geometry before retiring an authored pickup or changing an NPC.
+    for (auto& [id,drop] : desiredDrops) {
+        if (CreateDropVisual(scene,*inventory->FindDefinition(drop.itemId),drop,error)) continue;
+        for (const auto& [createdId,created] : desiredDrops) {
+            if (createdId==id) break;
+            for (auto entity : created.modelEntities) scene.Entity_Remove(entity,false);
+            scene.Entity_Remove(created.entity,true);
+        }
+        return false;
+    }
     for (auto& [id,drop] : equippedDrops_) {
         auto saved = weapons.find(id);
         if (saved == weapons.end() && !desired.count(id)) continue;
@@ -621,16 +631,6 @@ bool WorldPickupController::RestoreRuntimeState(
     // Rebuild persisted dynamic objects only from the fresh authored scene.
     // The validateOnly pass above cannot create or remove scene entities.
     for(auto& [id,drop]:desiredDrops) {
-        if (!CreateDropVisual(scene,*inventory->FindDefinition(drop.itemId),drop,error)) {
-            for (const auto& [createdId,created]:dropped_) {
-                for (auto entity : created.modelEntities) scene.Entity_Remove(entity,false);
-                scene.Entity_Remove(created.entity,true);
-            }
-            entries_.erase(std::remove_if(entries_.begin(),entries_.end(),
-                [](const Entry& e){return e.dynamic;}),entries_.end());
-            dropped_.clear();
-            return false;
-        }
         const auto entity=drop.entity;
         InventoryPickupConfig config;
         config.canCollect=true;

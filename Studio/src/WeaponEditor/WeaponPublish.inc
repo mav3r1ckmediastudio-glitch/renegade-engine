@@ -386,8 +386,13 @@ ProjectDocumentWrite publishedPickupCatalogue(const fs::path& stage, const fs::p
             relative, "Weapon Editor");
     }
     InventoryAuthoringItem item;
+    if (const auto* existing=FindInventoryAuthoringItem(catalogue,equipment.assetId)) {
+        requirePublish(existing->kind==InventoryItemKind::Equipment && existing->equipmentAssetId==equipment.assetId,
+            "Another catalogue item uses this weapon ID.");
+        item=*existing;
+    }
     item.id = equipment.assetId;
-    item.name = equipment.name;
+    if (item.name.empty()) item.name = equipment.name;
     item.kind = InventoryItemKind::Equipment;
     item.equipmentAssetId = equipment.assetId;
     item.maximumStack = 1;
