@@ -480,7 +480,7 @@ void chooseExistingWeaponPickup(const fs::path& project) {
     MessageBoxA(editorWindow,message.c_str(),"Weapon pickup",MB_OK);
 }
 
-StableId installWeaponPrefab(const fs::path& project,const fs::path& file){
+StableId installWeaponPrefab(const fs::path& project,const fs::path& file,bool stock=false){
     const auto name=file.stem().u8string();requirePublish(!name.empty()&&name.size()<70&&name!="."&&name!=".."&&name.find_first_of("<>:\"/\\|?*")==std::string::npos,"Choose a valid prefab name.");
     auto package=json::from_cbor(prefabBytes(file));requirePublish(package.value("format",std::string{})=="renegade.weaponprefab"&&package.value("version",0)==1,"Unsupported weapon prefab.");
     PublishScratch scratch;const auto stage=scratch.path/"Project";const auto relative=fs::path("Content/Player/Weapons")/fs::u8path(name);const auto parts=stage/relative;
@@ -543,6 +543,12 @@ StableId installWeaponPrefab(const fs::path& project,const fs::path& file){
         item.projectiles.clear();
     }
     auto equipment=SaveEquipmentAsset(stage.u8string(),meta.projectId,item);requirePublish(equipment.succeeded,equipment.error);
+    if (stock) {
+        std::ofstream receipt(parts/"stock-equipment.id");
+        receipt << equipment.document.equipment.assetId << '\n';
+        receipt.close();
+        requirePublish(bool(receipt),"Could not record the stock weapon identity.");
+    }
     const bool hasWorldPickup = !setup.value("assembled",false) && !setup.value("characterRig",false);
     if (hasWorldPickup) {
         publishWorldPickup(stage,meta,equipment.document.equipment,parts/"weapon.wiscene",setup.value("scale",1.f));

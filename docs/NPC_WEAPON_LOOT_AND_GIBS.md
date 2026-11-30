@@ -10,6 +10,10 @@
 
 ## Guided weapon setup
 
+In the internal alpha, open the Weapon Editor toolbar menu and choose **Add stock weapon to project**. Choose **Knife**, **Beretta M9** or **SG553**. Studio installs that weapon's editable setup, fitted arms and world model in the project. Assign it through **Player Start > Starting Equipment**, or drag its **Pickup** from **Content/Prefabs** onto a map. The pickup inspector offers Press E and walk-over collection. Selecting the same installed stock weapon again preserves local edits.
+
+For private release staging, place the three approved portable files in `Content/WeaponEditor/Stock` beside the installed editor's other content. Their filenames are `Knife.weaponprefab`, `Beretta M9.weaponprefab` and `SG553.weaponprefab`. The submenu lists each available file and is hidden when the stock folder is absent.
+
 In the player Weapon Editor, select an arms preset or open a saved setup, then choose **Wizard** beside **Back to Studio**. Select **Firearm** for the pistol or rifle and **Melee** for the knife. Keep the fitted markers from a saved setup with **Next**, or click the model to change a grip. Fit the weapon, preview the animation and choose its firing or contact time. **Save setup** keeps an editable file. The final step publishes a new library item or updates the linked weapon. Opening **Weapon only** provides the marker and setup-file steps.
 
 For a character, launch **Open Weapon Setup** from its Combat inspector and choose **Wizard**. The source picker uses the published player weapon. Preview the attachment, select a clip and scrub to the action frame. **Action cues** adds events at that time. **Save...** can publish the fitted character or keep the editable character setup. **Back** revisits a step. **Exit guide** or **Escape** returns to free editing and keeps edits already made.
