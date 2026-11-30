@@ -104,12 +104,12 @@
         {
           "path": "EngineBridge/src/ModelImportCandidateService.cpp",
           "needle": "External animation import currently accepts FBX only.",
-          "sha256": "a66f5e002c095ca9eb185cf07414f88527e0f19ad6fc75a713b3bf617a715aad"
+          "sha256": "e34f4bc3bac30b7f3edf90802aca7f08102e5df9faa64a45ed1e2444592bd461"
         },
         {
           "path": "EngineBridge/src/ModelImportCandidateService.cpp",
           "needle": "External animation import requires exactly one humanoid rig.",
-          "sha256": "a66f5e002c095ca9eb185cf07414f88527e0f19ad6fc75a713b3bf617a715aad"
+          "sha256": "e34f4bc3bac30b7f3edf90802aca7f08102e5df9faa64a45ed1e2444592bd461"
         },
         {
           "path": "docs/MODEL_IMPORTER_REBUILD.md",

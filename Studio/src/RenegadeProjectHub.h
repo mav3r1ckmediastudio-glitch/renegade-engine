@@ -78,6 +78,7 @@ namespace renegade::studio
             Example3,
             Example4,
             Example5,
+            Example6,
             PreviousRecent,
             NextRecent,
             RecentCard0,

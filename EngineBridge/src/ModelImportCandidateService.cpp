@@ -511,7 +511,24 @@ namespace renegade::bridge
                 }
             }
             else if (candidate.sourceFormat_ == ModelSourceFormat::Obj) ImportModel_OBJ(candidate.sourcePath_, *candidate.scene_);
-            else ImportModel_GLTF(candidate.sourcePath_, *candidate.scene_);
+            else
+            {
+                auto& scene = *candidate.scene_;
+                ImportModel_GLTF(candidate.sourcePath_, scene);
+                // This stock GLB convention survives project-local source reimport.
+                constexpr char solid[] = "Renegade_StaticCollision_";
+                for (size_t i = 0; i < scene.objects.GetCount(); ++i)
+                {
+                    const auto entity = scene.objects.GetEntity(i);
+                    auto* name = scene.names.GetComponent(entity);
+                    if (!name || name->name.compare(0, sizeof(solid) - 1, solid) != 0) continue;
+                    name->name.erase(0, sizeof(solid) - 1);
+                    auto& body = scene.rigidbodies.Create(entity);
+                    body.shape = wi::scene::RigidBodyPhysicsComponent::TRIANGLE_MESH;
+                    body.mass = 0;
+                    body.friction = .85f;
+                }
+            }
             (void)DisableDefaultHumanoidLookAt(*candidate.scene_);
             if (!RepairInvalidSkinWeights(*candidate.scene_, candidate.warnings_, candidate.error_))
             {

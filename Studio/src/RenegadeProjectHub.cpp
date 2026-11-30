@@ -38,9 +38,10 @@ namespace
     const XMFLOAT4 LeftNew = XMFLOAT4(50.0f, 174.0f, 370.0f, 266.0f);
     const XMFLOAT4 LeftOpen = XMFLOAT4(50.0f, 284.0f, 370.0f, 376.0f);
     const XMFLOAT4 LeftImport = XMFLOAT4(50.0f, 394.0f, 370.0f, 486.0f);
-    const std::array<XMFLOAT4, 6> ExampleRows = {{
-        {50, 539, 207, 578}, {50, 583, 207, 622}, {50, 627, 207, 666},
-        {213, 539, 370, 578}, {213, 583, 370, 622}, {213, 627, 370, 666}
+    const std::array<XMFLOAT4, 7> ExampleRows = {{
+        {50, 537, 207, 571}, {50, 575, 207, 609}, {50, 613, 207, 647},
+        {213, 537, 370, 571}, {213, 575, 370, 609}, {213, 613, 370, 647},
+        {213, 651, 370, 685}
     }};
     const XMFLOAT4 LeftBack = XMFLOAT4(50.0f, 690.0f, 370.0f, 752.0f);
     const XMFLOAT4 LeftExit = XMFLOAT4(50.0f, 760.0f, 370.0f, 786.0f);
@@ -658,6 +659,7 @@ namespace renegade::studio
         case HoverTarget::Example3:
         case HoverTarget::Example4:
         case HoverTarget::Example5:
+        case HoverTarget::Example6:
         {
             const auto index = static_cast<size_t>(int(hovered_) - int(HoverTarget::Example0));
             if (exampleSelected_ && index < examples_.size())

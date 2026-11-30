@@ -353,6 +353,11 @@ namespace renegade::bridge
                 continue;
             }
 
+            // Jolt obtains mesh-derived shapes from the object on the same entity.
+            // Moving one to a transform-only instance root loses its geometry.
+            if (IsMeshDerivedShape(nested->shape))
+                continue;
+
             wi::scene::RigidBodyPhysicsComponent migrated;
             migrated = *nested;
             migrated.physicsobject.reset();

@@ -4,6 +4,7 @@
 #include "renegade/bridge/ProjectService.h"
 #include "renegade/bridge/ReusableAssetInstanceService.h"
 #include "renegade/bridge/CommandService.h"
+#include "renegade/bridge/PlayerService.h"
 #include <Windows.h>
 #include <algorithm>
 #include <filesystem>
@@ -28,7 +29,9 @@ static void Save(wi::scene::Scene& scene, const std::string& path)
 
 int main(int argc, char** argv)
 {
-    if (argc != 3) return 2;
+    if (argc != 3 && (argc != 4 || std::string(argv[3]) != "docks")) return 2;
+    const bool docks = argc == 4;
+    const std::string pack = docks ? "Medieval Docks" : "Canopy Village";
     const auto root = fs::absolute(fs::u8path(argv[1]));
     const auto library = fs::absolute(fs::u8path(argv[2]));
     try
@@ -60,12 +63,25 @@ int main(int argc, char** argv)
         pose->UpdateTransform();
         scene.cameras.GetComponent(cam)->TransformCamera(*pose);
         const auto seed = (root / "Seed.wiscene").generic_u8string();
+        if (docks)
+        {
+            TransformState start;
+            start.translation = {1,.10f,.65f};
+            CreatePlayerStartCommand marker(scene, start);
+            Check(marker.Execute(), "Could not place the Docks seam test start");
+        }
         Save(scene, seed);
         ProjectService projects;
         projects.Initialize((root / "recents.json").generic_u8string());
-        Check(projects.CreateProject(root.generic_u8string(), "CanopyReview", seed), projects.LastError());
+        Check(projects.CreateProject(root.generic_u8string(), docks ? "DockReview" : "CanopyReview", seed), projects.LastError());
         const auto project = projects.CurrentProject();
-        const std::vector<std::pair<std::string,XMFLOAT3>> entries = {
+        using Layout = std::vector<std::pair<std::string,XMFLOAT3>>;
+        const Layout entries = docks ? Layout{
+            {"Modules/Deck 2x4", {0,0,0}}, {"Modules/Deck 2x2", {0,0,4}},
+            {"Modules/Cargo Crate Small", {-3,0,4}},
+            {"Assemblies/Enterable Warehouse 4x6", {5,0,3}},
+            {"Assemblies/Headland Windmill with Machinery", {-9,0,14}}
+        } : Layout{
             {"Modules/CV_Access_RusticRamp90_Rise150", {11,0,-6}},
             {"Buildings/P01_Cottage", {-13,0,-3}},
             {"Trees/T04_Towering_Conifer_D", {-12,0,11}},
@@ -76,7 +92,7 @@ int main(int argc, char** argv)
         CreatorAssetWorkflowService workflow;
         for (const auto& [relative, position] : entries)
         {
-            const auto recipe = library / "Canopy Village" / (relative + ".rmodel");
+            const auto recipe = library / pack / (relative + ".rmodel");
             auto first = AdoptStockEnvironmentModel(library, recipe, project.rootPath, project.projectId);
             Check(first.succeeded, relative + ": " + first.error);
             auto again = AdoptStockEnvironmentModel(library, recipe, project.rootPath, project.projectId);
@@ -89,6 +105,10 @@ int main(int argc, char** argv)
             auto prepared = workflow.PrepareModelPlacement(project.rootPath, project.projectId, first.assetId);
             Check(prepared.IsReady(), prepared.Result().error);
             auto* model = prepared.PeekScene();
+            if (docks && relative != "Assemblies/Headland Windmill with Machinery")
+                Check(model->rigidbodies.GetCount() > 0, "Missing collision on " + relative);
+            if (docks && relative == "Assemblies/Headland Windmill with Machinery")
+                Check(model->animations.GetCount() > 0, "Lost windmill animation");
             size_t textures = 0;
             for (size_t i=0; i<model->materials.GetCount(); ++i)
                 for (const auto& t : model->materials[i].textures)

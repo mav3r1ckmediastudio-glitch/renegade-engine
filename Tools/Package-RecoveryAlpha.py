@@ -134,6 +134,13 @@ def stage(args):
         subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File",
                         str(checkout / "Tools/Stage-AlphaArcadeExamples.ps1"), "-SourceRoot",
                         str(args.alpha_arcade_source_root.resolve()), "-PackageRoot", str(root)], check=True)
+    if args.alpha_docks_project and not args.alpha_docks_archive:
+        raise ValueError("The harbour project requires --alpha-docks-archive")
+    if args.alpha_docks_archive:
+        flags = ["--harbour-project", str(args.alpha_docks_project.resolve())] if args.alpha_docks_project else []
+        subprocess.run([sys.executable, str(checkout / "Tools/Stage-AlphaDocks.py"), "--package", str(root),
+                        "--archive", str(args.alpha_docks_archive.resolve()), "--blender", args.alpha_docks_blender,
+                        *flags], check=True)
     if args.alpha_kestrel_root:
         subprocess.run([sys.executable, str(checkout / "Tools/Stage-AlphaKestrel.py"), "--package", str(root),
                         "--source", str(args.alpha_kestrel_root.resolve())], check=True)
@@ -261,6 +268,9 @@ def main():
         prepare.add_argument("--" + option, type=Path, required=True)
     prepare.add_argument("--version", required=True)
     prepare.add_argument("--manual-zip", type=Path)
+    prepare.add_argument("--alpha-docks-archive", type=Path, help="Approved Medieval Docks asset zoo ZIP")
+    prepare.add_argument("--alpha-docks-blender", default="blender", help="Blender executable for the Docks export")
+    prepare.add_argument("--alpha-docks-project", type=Path, help="Original Medieval Docks harbour project")
     prepare.add_argument("--alpha-kestrel-root", type=Path, help="Published cumulative Kestrel Station pack")
     prepare.add_argument("--alpha-moonlit-project", type=Path, help="Owner-approved Moonlit Ruins project")
     prepare.add_argument("--alpha-canopy-archive", type=Path, help="Approved Canopy Village asset zoo ZIP")

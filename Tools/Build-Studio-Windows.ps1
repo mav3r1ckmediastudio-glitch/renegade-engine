@@ -15,6 +15,10 @@ param(
 
     [string]$AlphaCanopyArchive,
 
+    [string]$AlphaDocksArchive,
+    [string]$AlphaDocksBlender = "blender",
+    [string]$AlphaDocksProject,
+
     [string]$AlphaKestrelRoot,
 
     [string]$AlphaMoonlitProject,
@@ -513,6 +517,13 @@ try {
         if ($AlphaArcadeSourceRoot) {
             & (Join-Path $PSScriptRoot 'Stage-AlphaArcadeExamples.ps1') `
                 -SourceRoot $AlphaArcadeSourceRoot -PackageRoot $packageRoot
+        }
+        if ($AlphaDocksProject -and -not $AlphaDocksArchive) { throw 'The harbour project requires -AlphaDocksArchive.' }
+        if ($AlphaDocksArchive) {
+            $docksArgs = @("--archive", $AlphaDocksArchive, "--package", $packageRoot, "--blender", $AlphaDocksBlender)
+            if ($AlphaDocksProject) { $docksArgs += @("--harbour-project", $AlphaDocksProject) }
+            python (Join-Path $PSScriptRoot 'Stage-AlphaDocks.py') @docksArgs
+            if ($LASTEXITCODE -ne 0) { throw 'Could not stage Medieval Docks.' }
         }
         if ($AlphaKestrelRoot) {
             python (Join-Path $PSScriptRoot 'Stage-AlphaKestrel.py') --source $AlphaKestrelRoot --package $packageRoot

@@ -1,3 +1,13 @@
+# Medieval Docks internal alpha pack | 30 November 2026
+
+The private preview now contains 105 Medieval Docks modules and props, 35 assemblies and an editable copy of the original harbour. Open Add > Environment Model for the stock assets or Project Hub > Editable Examples > Medieval Docks for the harbour. The project retains its native ocean, existing shoreline geometry and player start. No new terrain was added. All 57 arcade files matched the previous preview. Source art remains private.
+
+From parent c41298ac, Export-AlphaDocks.py and Stage-AlphaDocks.py export each indexed Blender collection in isolation. The installed GLBs preserve metre scale, module grid pivots, assembly origins, applied modifiers, lights and the windmill rotor animation. Embedded textures share storage. Meshes matching catalogue modules with collision use static triangle geometry. Mesh-derived bodies must remain attached to the original mesh during instance repair. The harbour preserves its original collision and uses a file allowlist.
+
+Build-Studio-Windows.ps1 accepts -AlphaDocksArchive, -AlphaDocksBlender and optional -AlphaDocksProject. Package-RecoveryAlpha.py has the equivalent CLI options. Native source verification used Blender 5.1.1. Exported world bounds matched the evaluated mesh geometry for all 140 selections at the export pose. See BUILD/docks-all-bounds.log in the development checkout.
+
+Release verification commands: cmake --build BUILD/release --config Release --target RenegadeStockEnvironmentPackProof RenegadeJP01ReusableAssetPhysicsTests RenegadeStudio RenegadeRuntime. Run RenegadeStockEnvironmentPackProof <empty-review-dir> <installed-EnvironmentPacks> docks and ctest --test-dir BUILD/release -C Release --output-on-failure -R "JP01ReusableAssetPhysicsTests|Phase5Gate3SourceContract|Phase5Gate5LutTests|StudioUiPolicy|RenegadeAssistantPackagedKnowledgeTests|RenegadeAssistantWorkflowSuite". All six tests passed. Two decks, a cargo crate, warehouse and the animated windmill passed native adoption, repeat selection, placement, undo/redo and save/reopen. In Runtime the player crossed the four-metre seam at grade, and separately spawned and walked through the actual harbour. The verified preview contains 7,831 entries. Broader architectural traversal still needs testing. The next pack task is the individual Moonlit Ruins pieces. No startup artwork was changed.
+
 # Terrain and Player Starts in the internal environment examples | 30 November 2026
 
 Terrain applies to Canopy Village, Kestrel Station and Moonlit Ruins. Preserve the approved Blockfall, Coin Pusher and Pinball projects as supplied. The internal package comparison matched all 57 arcade files byte for byte. No arcade camera, level or Runtime changes form part of this update.
