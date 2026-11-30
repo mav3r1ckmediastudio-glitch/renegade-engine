@@ -1,5 +1,6 @@
 #pragma once
 #include "json.hpp"
+#include "renegade/bridge/WeaponLoadout.h"
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -23,6 +24,19 @@ inline bool CollectWeaponSetupResources(const std::filesystem::path& root,const 
             else if(fs::exists(root/texture))shotResources.insert(texture);
         }
     }catch(const std::exception& ex){error="Invalid weapon setup: "+std::string(ex.what());return false;}
+    return true;
+}
+
+inline bool CollectPublishedWeaponFiles(const std::filesystem::path& root, const StableId& equipmentId,
+        std::set<std::filesystem::path>& files, std::string& error) {
+    const auto loadout = WeaponLoadoutPath(equipmentId);
+    if (std::filesystem::is_regular_file(root / loadout)) files.insert(loadout);
+    for (const auto& slot : ReadWeaponSlots(root, equipmentId)) {
+        if (slot.equipment != equipmentId || slot.setup.empty()) continue;
+        const auto setup = std::filesystem::u8path(slot.setup);
+        files.insert(setup);
+        if (!CollectWeaponSetupResources(root, setup, files, error)) return false;
+    }
     return true;
 }
 }

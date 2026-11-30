@@ -263,6 +263,8 @@ namespace renegade::runtime
         bool worldMapOpen_=false,worldMapWasPaused_=false,worldMapCloseRequested_=false;
         bridge::MinimapCameraService minimapCameras_;
         std::set<std::string> actorNavigationTargets_;
+        void SyncCharacterCombatForScene();
+        void RestoreCampaignCombat(const RuntimeGameSaveState& saved);
         void UpdateLiveDiagnostics();
         std::uint64_t lastDiagnosticSampleMs_ = 0;
         std::uint64_t lastDiagnosticProjectileLaunched_ = 0;

@@ -386,14 +386,8 @@ namespace renegade::bridge
                     candidate.provenance="p2.equipment.presentation:"+presentation->assetId;emit(candidate);
                 }
                 const auto root=fs::u8path(context.projectRoot);
-                const auto loadoutFile=WeaponLoadoutPath(d.equipment.assetId);
                 std::set<fs::path> files;
-                if(fs::exists(root/loadoutFile))files.insert(loadoutFile);
-                for(const auto& slot:ReadWeaponSlots(root,d.equipment.assetId)) {
-                    if(slot.equipment!=d.equipment.assetId || slot.setup.empty())continue;
-                    auto setup=fs::u8path(slot.setup);files.insert(setup);
-                    if(!CollectWeaponSetupResources(root,setup,files,error))return false;
-                }
+                if (!CollectPublishedWeaponFiles(root,d.equipment.assetId,files,error)) return false;
                 for(const auto& file:files){
                     auto path=file.lexically_normal().generic_u8string();
                     if(file.has_root_path() || path.rfind("Content/",0)!=0){error="Weapon dependency escapes Content.";return false;}

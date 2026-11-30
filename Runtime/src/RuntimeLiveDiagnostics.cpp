@@ -6,12 +6,8 @@
 
 namespace renegade::runtime
 {
-    void RuntimeApplication::UpdateLiveDiagnostics()
+    void RuntimeApplication::SyncCharacterCombatForScene()
     {
-        // This method is already the one lightweight Runtime hook called once
-        // per application frame before Wicked advances the active RenderPath.
-        // Character discovery, native navigation and bounded AI cognition stay
-        // here rather than introducing another Runtime or Scene owner.
         const std::uint64_t sceneRevision = scenes_.Revision();
         const bool hasLevel = !scenes_.CurrentPath().empty();
 
@@ -212,6 +208,13 @@ namespace renegade::runtime
             }
         }
 
+    }
+
+    void RuntimeApplication::UpdateLiveDiagnostics()
+    {
+        SyncCharacterCombatForScene();
+        const auto sceneRevision = scenes_.Revision();
+        const bool hasLevel = !scenes_.CurrentPath().empty();
         const auto collisionWorld=scenes_.TerrainPropCollisions();
         if (hasLevel && !paused_ && (!collisionWorld||collisionWorld->Ready()) && !characterSceneSyncFailed_ &&
             characterSceneRevision_ == sceneRevision &&

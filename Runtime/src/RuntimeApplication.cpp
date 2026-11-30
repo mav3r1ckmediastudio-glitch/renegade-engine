@@ -4349,6 +4349,24 @@ namespace renegade::runtime
         }
     }
 
+    void RuntimeApplication::RestoreCampaignCombat(const RuntimeGameSaveState& saved)
+    {
+        // A Load action may run between frames, before the new level has its combat records.
+        SyncCharacterCombatForScene();
+        const auto& scene = scenes_.GetScene();
+        for (auto& actor : combatState_.characters) {
+            const auto* character = scene.characters.GetComponent(actor.entity);
+            if (character && character->health <= 0) {
+                actor.health = 0;
+                actor.dead = true;
+            }
+        }
+        combatState_.hurt.Reset();
+        combatState_.playerMaxHealth = saved.playerMaxHealth;
+        combatState_.playerHealth = saved.playerHealth;
+        combatState_.playerDead = saved.playerDead;
+    }
+
     bool RuntimeApplication::RestoreCampaignArrival(const std::string& sceneId,std::string& error)
     {
         const auto& prior=visitedLevels_.at(departingLevel_);
@@ -4400,8 +4418,7 @@ namespace renegade::runtime
             const auto* stack=FindPlayerWeaponStack(active);
             if (!stack || !EquipInventoryWeapon(*stack)) {error="Cannot equip the travelling weapon.";return false;}
         }
-        combatState_.playerHealth=prior.playerHealth;combatState_.playerMaxHealth=prior.playerMaxHealth;
-        combatState_.playerDead=prior.playerDead;
+        RestoreCampaignCombat(prior);
         return true;
     }
 
@@ -4558,7 +4575,7 @@ namespace renegade::runtime
         }
         if(!worldPickups_.RestoreRuntimeState(scenes_.GetScene(),
                 projectId,sceneId,state.retiredWorldBytes,error,true,
-                inventorySession_.Inventory()))
+                &validation))
             return false; // no world changes if saved object IDs conflict
         // World recreation may require GPU allocation; perform that part
         // first after a dry-run, while inventory is still untouched. Only
@@ -4579,10 +4596,7 @@ namespace renegade::runtime
         }
         player_.yaw=state.playerYaw;player_.pitch=state.playerPitch;
         dialogue_.Memory()=std::move(restoredDialogue);
-        combatState_.hurt.Reset();
-        combatState_.playerHealth=state.playerHealth;
-        combatState_.playerMaxHealth=state.playerMaxHealth;
-        combatState_.playerDead=state.playerDead;
+        RestoreCampaignCombat(state);
         inventoryOverlayRevision_=0;
         inventoryPagedDirty_=true;
         error.clear();

@@ -3,6 +3,7 @@
 #include "renegade/bridge/AssetRegistryService.h"
 #include "renegade/bridge/ReusableAssetService.h"
 #include "json.hpp"
+#include "renegade/bridge/WeaponSetupResources.h"
 #include "renegade/bridge/FirstPersonAssemblyService.h"
 #include "renegade/bridge/CreatorModelImportRecipe.h"
 #include <algorithm>
@@ -264,7 +265,32 @@ bool LoadEquipmentAsset(const std::string& root,const StableId& project,const St
     if(!ReadEquipmentAssetFile(path.absolutePath,d,error))return false;
     if(d.projectId!=project||d.equipment.assetId!=id){error="Equipment identity does not match its project registry.";return false;}
     const auto expected=EquipmentDependencies(d.equipment);
-    if(record->dependencyAssetIds!=expected){error="Equipment presentation dependencies do not match its registry.";return false;}
+    if (record->dependencyAssetIds != expected) {
+        // Build Game adds the published loadout, setup and its resources as direct
+        // dependencies. Creator registries can contain just the semantic assets.
+        std::set<fs::path> files;
+        if (record->provider != "lp07.rasset" ||
+            !CollectPublishedWeaponFiles(fs::u8path(root), id, files, error)) {
+            if (error.empty()) error="Equipment dependencies do not match its registry.";
+            return false;
+        }
+        auto packaged = expected;
+        for (const auto& file : files) {
+            const auto path = file.lexically_normal().generic_u8string();
+            const auto entry = std::find_if(registry.records.begin(), registry.records.end(),
+                [&](const AssetRecord& asset) { return asset.projectRelativePath == path; });
+            if (entry == registry.records.end() || !entry->sourceAvailable) {
+                error = "Published weapon resource is missing from the registry: " + path;
+                return false;
+            }
+            packaged.push_back(entry->assetId);
+        }
+        std::sort(packaged.begin(), packaged.end());
+        if (record->dependencyAssetIds != packaged) {
+            error = "Published equipment dependencies do not match its registry.";
+            return false;
+        }
+    }
     if(!PresentationAvailable(root,registry,d.equipment.presentationAssetId,error)||
        !ProjectilesAvailable(root,project,d.equipment,error))return false;
     out=std::move(d);error.clear();return true;

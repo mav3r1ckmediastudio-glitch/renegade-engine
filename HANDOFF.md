@@ -1,3 +1,11 @@
+# Packaged campaign combat and equipment | 30 November 2026
+
+A 93-file Windows Release game now passes the two-level cold-launch test with a published SG553. The private initial save has the NPC dead, its rifle collected and equipped with one round, three crystals and 62 health. Loaded it from the title screen, travelled to Depot, wrote manual slot 1, closed the executable, relaunched, selected slot 1 from the title Load screen and returned to the starting level. Fresh gameplay saves on both sides of the restart recorded the same rifle stack, one round, 62 health and three crystals. Each chest retained its own quantity (five or nine). The source NPC and pickup retained their original dead and collected identities.
+
+Build Game records the equipment setup and effects as direct registry dependencies. Runtime now checks those edges against the published loadout. Scene combat discovery runs before applying saved health. The world-drop preflight uses the saved inventory definitions, including items carried into the level. Changed files are listed by git show --stat on the corresponding commit.
+
+Reproduce locally on DESIGN with the ignored BUILD/verification/build-weapon-campaign.py and weapon-campaign-play.py fixtures after building RenegadeRuntime Release. The fixture uses the local EquipmentProject. Gameplay evidence is in BUILD/weapon-campaign-retry.log. The focused EquipmentAsset CTest also passes, including its missing-resource-edge rejection. Remaining work includes creator loot and numbered weapon pickup exchanges, then full Debug/Release and PR acceptance.
+
 # Campaign persistence and compiled game Load screen | 30 November 2026
 
 Implementation d2871319 adds campaign inventory transfer, per-scene saved inventory and world state, persistent dead NPC identities, project-owned save slots, saved Story Flow node/condition state, and editable save/load actions. The following fix keeps disabled empty-slot buttons in the Screen focus order so a partly filled Load screen opens.
