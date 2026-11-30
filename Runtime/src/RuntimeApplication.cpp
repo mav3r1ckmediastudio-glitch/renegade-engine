@@ -8,6 +8,8 @@
 #include <cmath>
 #include <filesystem>
 #include "RuntimeApplication.h"
+#include <ctime>
+#include <iomanip>
 #include "json.hpp"
 #include "renegade/bridge/WeaponSurface.h"
 #include "renegade/bridge/ZoneService.h"
@@ -18,6 +20,7 @@
 #include "renegade/bridge/StoryFlowScreenReferenceService.h"
 #include "InventoryUiInputPolicy.h"
 #include "RuntimeInventoryItemUse.h"
+#include "renegade/bridge/CharacterPrefabService.h"
 #include "renegade/bridge/ScreenLiveBinding.h"
 #include "renegade/bridge/ScreenThemeResolver.h"
 #include "renegade/bridge/InventoryScreenAssignmentService.h"
@@ -858,8 +861,11 @@ namespace renegade::runtime
         bridge::RefreshPrecipitationVisual(scenes_.GetScene());
 
         const bool typingInOtherUi=renderer_.GetGUI().IsTyping();
+        const bool exchangeOpen=weaponExchange_.pickup!=wi::ecs::INVALID_ENTITY;
+        if (exchangeOpen && !paused_ && !typingInOtherUi && !uiComposition_.Resolve().gameplayInputBlocked)
+            UpdateWeaponExchange();
         const bool gameplayInputAllowed =
-            !worldMapOpen_ && !uiComposition_.Resolve().gameplayInputBlocked && !typingInOtherUi && !dialogue_.Active() && collisionReady;
+            !exchangeOpen && !worldMapOpen_ && !uiComposition_.Resolve().gameplayInputBlocked && !typingInOtherUi && !dialogue_.Active() && collisionReady;
         const bool gameplayFrame = !scenes_.CurrentPath().empty();
         // G13E14 one-level verification uses the exact regular controller and
         // Jolt/scene movement path; synthetic input is gated to the developer
@@ -890,8 +896,9 @@ namespace renegade::runtime
             // first-person presentation to the same post-physics position.
             gameplayInput_ = (!worldMapOpen_&&(gameplayInputAllowed || inventoryInteractionAllowed))
                 ? bridge::CaptureGameplayInput(inputMap_, dt) : bridge::GameplayInputFrame{};
-            if(gameplayInputAllowed && !paused_ && playerViewAnimation_.initialized)
-                for(size_t i=0;i<weaponSlots_.size();++i)if(wi::input::Press(static_cast<wi::input::BUTTON>('1'+i)))SelectWeaponSlot(i);
+            CheckInventoryWeaponOwnership();
+            if(gameplayInputAllowed && !paused_ && !inventoryOverlayOpen_)
+                for(size_t i=0;i<numberedWeapons_.size();++i)if(wi::input::Press(static_cast<wi::input::BUTTON>('1'+i)))SelectNumberedWeapon(i);
             dialogue_.SetAccessibilitySettings(uiAccessibility_.presentation);
             dialogue_.SetItemQuery([this](const std::string& item,int count){
                 const auto* inventory=inventorySession_.Inventory();
@@ -1169,15 +1176,34 @@ namespace renegade::runtime
         // input. A button disabled/hidden by this snapshot cannot activate using
         // the previous frame's presentation state.
         UpdateGameplayAttributes(dt);
+        if (gameplayFrame && !paused_ && collisionReady) {
+            auto& scene=scenes_.GetScene();
+            worldPickups_.UpdateWeaponDrops(scene);
+            characterGibs_.Update(scene,dt,startupResult_.project.rootPath,startupResult_.project.projectId,
+                startupResult_.packageRelativeLaunch ? startupResult_.packageRootPath : std::string{});
+        }
         // G5 collection must remove scene meshes before Wicked's physics/GPU
         // upload. The player pose used here is the last completed frame.
         if (gameplayFrame && !paused_ && gameplayInputAllowed &&
             !inventoryOverlayOpen_ && player_.IsSpawned() &&
             inventoryUiGateway_ && inventorySession_.Enabled()) {
             if (const auto* transform=scenes_.GetScene().transforms.GetComponent(player_.entity)) {
+                const auto playerPosition=transform->GetPosition();
                 pickupFrame=worldPickups_.Update(scenes_.GetScene(),
-                    transform->GetPosition(),gameplayInput_.interactPressed,
-                    true,*inventoryUiGateway_);
+                    playerPosition,gameplayInput_.interactPressed,
+                    true,*inventoryUiGateway_,[this](const auto& candidate){return RequestWeaponExchange(candidate);});
+                if (pickupFrame.collected) {
+                    const auto* bag=inventorySession_.Inventory()->FindContainer("player");
+                    if (bag && !bag->stacks.empty() && bag->stacks.back().definitionId==pickupFrame.collectedItem &&
+                        pickupFrame.loadedRounds>=0)
+                        inventoryWeaponAmmo_[bag->stacks.back().instanceId]=pickupFrame.loadedRounds;
+                    CheckInventoryWeaponOwnership();
+                    if (CurrentNumberedWeapon()==numberedWeapons_.size() && bag && !bag->stacks.empty()) {
+                        const auto* stack=FindPlayerWeaponStack(bag->stacks.back().instanceId);
+                        if (stack && stack->definitionId==pickupFrame.collectedItem) EquipInventoryWeapon(*stack);
+                    }
+                }
+                if (!weaponExchange_.pickup) UpdateLootSources(pickupFrame,playerPosition);
                 if (pickupFrame.consumedInteract)
                     gameplayInput_.interactPressed=false;
             }
@@ -1325,7 +1351,8 @@ namespace renegade::runtime
                 if (worldPickupFeedbackSeconds_==0.0f)
                     worldPickupFeedback_.clear();
             }
-            renderer_.SetInteractionPrompt(dialogue_.Active()?std::string{}:!dialogue_.Prompt().empty()?dialogue_.Prompt():!worldPickupFeedback_.empty()
+            if (weaponExchange_.pickup) renderer_.SetZoneMessage({});
+            renderer_.SetInteractionPrompt(weaponExchange_.pickup?weaponExchange_.prompt:dialogue_.Active()?std::string{}:!dialogue_.Prompt().empty()?dialogue_.Prompt():!worldPickupFeedback_.empty()
                 ? worldPickupFeedback_ : !vehicleTrial.prompt.empty() ? vehicleTrial.prompt : !pickupFrame.prompt.empty()
                     ? pickupFrame.prompt : creatorScripts_.CurrentPrompt());
             RefreshInventoryOverlay(true,
@@ -1736,11 +1763,13 @@ namespace renegade::runtime
         sources.playerView = &playerViewAnimation_;
         if(activeWeaponSlot_<slotNames_.size()){
             sources.weaponName=slotNames_[activeWeaponSlot_];
-            sources.weaponSlot=unsigned(activeWeaponSlot_+1);
-            for(size_t i=0;i<slotNames_.size();++i){
+            const auto current=CurrentNumberedWeapon();
+            sources.weaponSlot=current<numberedWeapons_.size()?unsigned(current+1):0;
+            for(size_t i=0;i<numberedWeapons_.size();++i){
+                if (numberedWeapons_[i].equipment.empty()) continue;
                 if(!sources.weaponSlots.empty())sources.weaponSlots+="    ";
-                auto label=std::to_string(i+1)+" "+slotNames_[i];
-                sources.weaponSlots+=i==activeWeaponSlot_?"["+label+"]":label;
+                auto label=std::to_string(i+1)+" "+numberedWeapons_[i].name;
+                sources.weaponSlots+=i==current?"["+label+"]":label;
             }
         }
         sources.sceneGeneration = scenes_.Revision();
@@ -2264,7 +2293,7 @@ namespace renegade::runtime
     }
 
 #include "RuntimeWeaponSlots.inc"
-    void RuntimeApplication::SyncPlayerForScene()
+    void RuntimeApplication::SyncPlayerForScene(const XMFLOAT3* savedPosition)
     {
         if (playerSceneRevision_ == scenes_.Revision())
             return;
@@ -2285,6 +2314,7 @@ namespace renegade::runtime
         renderer_.SetProjectileAim(false);
         renderer_.SetProjectileContacts({});
         renderer_.ClearHitConfirmation();
+        characterGibs_.Reset();
         playerSceneRevision_ = scenes_.Revision();
         const auto resolved = bridge::ResolvePlayerStart(scenes_.GetScene());
         if (resolved.resolution == bridge::PlayerStartResolution::Missing)
@@ -2306,19 +2336,26 @@ namespace renegade::runtime
             return;
         }
 
+        auto start = resolved.start;
+        if (savedPosition) start.transform.translation = *savedPosition;
         propModels_.PreloadSpawn(scenes_.GetScene(),scenes_.Revision(),scenes_.TerrainPropCollisions().get(),
-            startupResult_.project.rootPath,startupResult_.project.projectId,resolved.start.transform.translation);
+            startupResult_.project.rootPath,startupResult_.project.projectId,start.transform.translation);
         playerSettings_ = resolved.start.settings;
         weaponSlots_=bridge::ReadWeaponSlots(std::filesystem::u8path(startupResult_.project.rootPath),playerSettings_.primaryEquipmentAssetId);
         weaponEffects_={};
         preparedWeapons_.clear();
         preparedWeapons_.resize(weaponSlots_.size());
+        authoredWeaponSlots_=weaponSlots_.size();inventoryWeaponInstance_.clear();inventoryWeaponAmmo_.clear();
+        weaponExchange_={};
+        numberedWeapons_={};
+        checkedInventoryRevision_=0;
         activeWeaponSlot_=0;slotNames_.clear();slotAmmo_.assign(weaponSlots_.size(),-1);
         for(size_t i=0;i<weaponSlots_.size();++i){
             bridge::EquipmentAssetDocument doc;std::string error;
             const auto& id=weaponSlots_[i].equipment;
             if(id==playerSettings_.primaryEquipmentAssetId)activeWeaponSlot_=i;
             slotNames_.push_back(bridge::LoadEquipmentAsset(startupResult_.project.rootPath,startupResult_.project.projectId,id,doc,error)?doc.equipment.name:"");
+            numberedWeapons_[i]={id,{},slotNames_.back()};
         }
         if (!playerEquipment_.Load(startupResult_.project.rootPath,
                 startupResult_.project.projectId, playerSettings_))
@@ -2343,7 +2380,7 @@ namespace renegade::runtime
         std::string error;
         if (!bridge::SpawnRuntimePlayer(
                 scenes_.GetScene(),
-                resolved.start,
+                start,
                 player_,
                 error,
                 playerSettings_))
@@ -2355,6 +2392,7 @@ namespace renegade::runtime
                 wi::backlog::LogLevel::Error);
             return;
         }
+        player_.spawnPosition = resolved.start.transform.translation;
         // G5 demonstration only: begin below full health so the player can
         // test one 50HP potion immediately. Use real combat damage to change
         // the same authoritative player health observed by UI and saves.
@@ -2545,6 +2583,11 @@ namespace renegade::runtime
             !inventoryUiGateway_ || !inventorySession_.Enabled() ||
             !inventorySession_.Inventory())
             return false;
+        if (const auto* stack=FindPlayerWeaponStack(instanceId)) {
+            const bool equipped=EquipInventoryWeapon(*stack);
+            SetInventoryContextStatus(equipped?"WEAPON EQUIPPED":"COULD NOT LOAD PLAYER WEAPON");
+            return equipped;
+        }
         const auto result=runtimeItemCatalogueLoaded_
             ? UseHealthPotion(*inventorySession_.Inventory(),*inventoryUiGateway_,
                               runtimeItemCatalogue_,instanceId,combatState_)
@@ -2700,10 +2743,12 @@ namespace renegade::runtime
         const auto pos=XMFLOAT3{ground.position.x,ground.position.y+0.24f,
                                  ground.position.z};
         std::string error;
+        RememberWeaponRounds();
+        const auto rounds=inventoryWeaponAmmo_.find(stackId);
         const auto result=worldPickups_.DropFromPlayer(
             scenes_.GetScene(),*inventorySession_.Inventory(),*inventoryUiGateway_,
             stackId,type==bridge::InventoryItemContextAction::DropOne
-                ? 1u:valid.quantity,pos,error);
+                ? 1u:valid.quantity,pos,error,rounds==inventoryWeaponAmmo_.end()?-1:rounds->second);
         if(result==bridge::InventoryResult::Success) {
             inventoryOverlayRevision_=0;
             inventoryPagedDirty_=true;
@@ -3678,6 +3723,15 @@ namespace renegade::runtime
             else if (wi::input::Press(wi::input::KEYBOARD_BUTTON_TAB))
                 navigated=inventorySelection_.SwitchContainer(view);
             if (navigated) inventoryUiStatus_.clear();
+            const auto panel=inventorySelection_.SelectedPanel();
+            const auto row=inventorySelection_.SelectedRow();
+            if (panel<view.panels.size() && view.panels[panel].containerId=="player" && row<view.panels[panel].rows.size()) {
+                const auto& stackId=view.panels[panel].rows[row].instanceId;
+                if (FindPlayerWeaponStack(stackId)) {
+                    if (wi::input::Press(wi::input::KEYBOARD_BUTTON_SPACE)) (void)TryUseInventoryStack(stackId);
+                    else if (inventoryUiStatus_.empty()) inventoryUiStatus_="SPACE TO EQUIP";
+                }
+            }
 
             if (wi::input::Press(wi::input::KEYBOARD_BUTTON_ENTER) &&
                 inventoryUiGateway_) {
@@ -3717,6 +3771,90 @@ namespace renegade::runtime
             inventorySelection_.SelectedRow(),inventoryUiStatus_);
     }
 
+    void RuntimeApplication::OpenLootSources() {
+        lootSources_.clear();
+        auto& scene=scenes_.GetScene();
+        std::map<std::string,size_t> ids;
+        for (size_t i=0;i<scene.metadatas.GetCount();++i) {
+            if (!scene.metadatas[i].string_values.has(bridge::InventoryLootTableKey)) continue;
+            const auto entity=scene.metadatas.GetEntity(i);
+            const auto id=bridge::PersistentEntityId(scene,entity);
+            bridge::InventoryLootTable table;
+            std::string error;
+            if (!scene.transforms.Contains(entity) || !bridge::IsValidStableId(id) ||
+                !bridge::ReadInventoryLootTable(scene,entity,table,error) ||
+                (table.source==bridge::LootSource::CharacterDeath && !scene.characters.Contains(entity))) {
+                wi::backlog::post("Invalid loot source "+id+" "+error,wi::backlog::LogLevel::Warning);
+                continue;
+            }
+            if (!ids.emplace(id,lootSources_.size()).second) {
+                lootSources_[ids.at(id)].exhausted=true;
+                wi::backlog::post("Duplicate loot source "+id,wi::backlog::LogLevel::Warning);
+                continue;
+            }
+            const auto* name=scene.names.GetComponent(entity);
+            lootSources_.push_back({entity,"loot:"+id,name?name->name:"Container",std::move(table)});
+        }
+    }
+
+    void RuntimeApplication::UpdateLootSources(bridge::WorldPickupFrame& interaction,const XMFLOAT3& position) {
+        auto* inventory=inventorySession_.Inventory();
+        if (lootSources_.empty() || !inventory) return;
+        auto& scene=scenes_.GetScene();
+        LootSourceInstance* nearest=nullptr;
+        float best=2.5f*2.5f;
+        for (auto& source:lootSources_) {
+            if (source.table.source!=bridge::LootSource::Container) continue;
+            const auto* transform=scene.transforms.GetComponent(source.entity);
+            if (!transform) continue;
+            const auto delta=transform->GetPositionV()-XMLoadFloat3(&position);
+            const auto distance=XMVectorGetX(XMVector3LengthSq(delta));
+            if (distance<=best) {best=distance;nearest=&source;}
+        }
+        for (auto& source:lootSources_) {
+            const auto* transform=scene.transforms.GetComponent(source.entity);
+            if (!transform) continue;
+            const auto* container=inventory->FindContainer(source.container);
+            bool open=false;
+            if (&source==nearest && interaction.prompt.empty() && !interaction.consumedInteract) {
+                open=gameplayInput_.interactPressed;
+                interaction.prompt=container && container->stacks.empty()?source.name+" is empty":"Press E to search "+source.name;
+                if (open) interaction.consumedInteract=true;
+            }
+            if (source.exhausted) continue;
+            if (!container) {
+                if (source.table.source==bridge::LootSource::Container && !open) continue;
+                if (source.table.source==bridge::LootSource::CharacterDeath) {
+                    const auto* actor=scene.characters.GetComponent(source.entity);
+                    if (!actor || actor->health>0) continue;
+                }
+                std::string error;
+                if (bridge::RollLootContainer(*inventory,source.container,source.table,lootRandom_,error)!=bridge::InventoryResult::Success) {
+                    wi::backlog::post("Loot roll failed for "+source.name+": "+error,wi::backlog::LogLevel::Warning);
+                    source.exhausted=true;continue;
+                }
+                container=inventory->FindContainer(source.container);
+            }
+            if (container->stacks.empty()) {source.exhausted=true;continue;}
+            // Each successful world spawn withdraws its stock in the same frame. Both
+            // the residual container and the dropped instances are in the level save.
+            const auto stack=container->stacks.front();
+            auto point=transform->GetPosition();
+            const auto hash=CombatStableHash(stack.instanceId,0);
+            const float angle=float(hash%360u)*DirectX::XM_PI/180.f;
+            point.x+=.65f*std::cos(angle);point.y+=.28f;point.z+=.65f*std::sin(angle);
+            bridge::InventoryGameplayGateway gateway(*inventory);
+            gateway.Grant(source.container,{true,false,true});
+            std::string error;
+            const auto result=worldPickups_.DropFromContainer(scene,*inventory,gateway,
+                source.container,stack.instanceId,stack.quantity,point,error);
+            if (result!=bridge::InventoryResult::Success) {
+                wi::backlog::post("Loot spawn failed for "+source.name+": "+error,wi::backlog::LogLevel::Warning);
+                source.exhausted=true;
+            }
+        }
+    }
+
     void RuntimeApplication::SyncCreatorScriptsForScene()
     {
         if (scriptSceneRevision_ == scenes_.Revision())
@@ -3742,7 +3880,18 @@ namespace renegade::runtime
             const auto id = activeScene.metadatas.GetEntity(index);
             if (bridge::zones::IsZone(activeScene, id)) zoneContacts_.push_back({id});
         }
+        characterGibs_.Preload(activeScene,startupResult_.project.rootPath,startupResult_.project.projectId,
+            startupResult_.packageRelativeLaunch ? startupResult_.packageRootPath : std::string{});
+        std::vector<wi::ecs::Entity> fittedWeapons;
+        bool hasWeaponPickup = false;
+        for (size_t i=0; i<activeScene.metadatas.GetCount(); ++i) {
+            const auto& values = activeScene.metadatas[i].string_values;
+            if (values.has(bridge::FittedWeaponEquipmentKey))
+                fittedWeapons.push_back(activeScene.metadatas.GetEntity(i));
+            if (values.has(bridge::WeaponPickupEquipmentKey)) hasWeaponPickup = true;
+        }
         worldPickups_.Reset();
+        OpenLootSources();
         runtimeItemCatalogue_={};
         runtimeItemCatalogueLoaded_=false;
         worldPickupFeedback_.clear();
@@ -3772,6 +3921,10 @@ namespace renegade::runtime
             wi::backlog::post(
                 "Renegade Runtime: inventory companion rejected: " + error,
                 wi::backlog::LogLevel::Error);
+            return;
+        }
+        if ((!lootSources_.empty() || hasWeaponPickup || !fittedWeapons.empty() || !departingLevel_.empty() || restoringBackpack_) && !inventorySession_.EnableWeaponLootInventory(error)) {
+            wi::backlog::post(error, wi::backlog::LogLevel::Error);
             return;
         }
         if (inventorySession_.Enabled())
@@ -3821,10 +3974,89 @@ namespace renegade::runtime
             if (catalogueReady) {
                 std::vector<std::string> pickupDiagnostics;
                 worldPickups_.OpenForScene(scenes_.GetScene(),
-                    *inventorySession_.Inventory(),pickupDiagnostics);
+                    *inventorySession_.Inventory(),pickupDiagnostics,startupResult_.project.rootPath);
+                auto& inventory=*inventorySession_.Inventory();
+                for (auto weapon : fittedWeapons) {
+                    const auto id=activeScene.metadatas.GetComponent(weapon)->string_values.get(bridge::FittedWeaponEquipmentKey);
+                    auto owner=weapon;
+                    while (owner && !activeScene.characters.Contains(owner)) {
+                        auto* parent=activeScene.hierarchy.GetComponent(owner);
+                        owner=parent?parent->parentID:wi::ecs::INVALID_ENTITY;
+                    }
+                    if (!owner || bridge::CaptureCharacterSettings(activeScene,owner).weaponEntityId !=
+                            bridge::PersistentEntityId(activeScene,weapon)) continue;
+                    auto found=std::find_if(runtimeItemCatalogue_.items.begin(),runtimeItemCatalogue_.items.end(),
+                        [&](const auto& item){return item.kind==bridge::InventoryItemKind::Equipment && item.equipmentAssetId==id;});
+                    if (found==runtimeItemCatalogue_.items.end()) {
+                        bridge::EquipmentAssetDocument equipment;
+                        if (!bridge::LoadEquipmentAsset(startupResult_.project.rootPath,startupResult_.project.projectId,
+                                id,equipment,error)) {pickupDiagnostics.push_back(error);continue;}
+                        bridge::InventoryAuthoringItem item;
+                        item.id=id;item.name=equipment.equipment.name;item.maximumStack=1;
+                        item.kind=bridge::InventoryItemKind::Equipment;item.equipmentAssetId=id;
+                        if (inventory.RegisterItem(bridge::MakeRuntimeInventoryDefinition(item))!=bridge::InventoryResult::Success) {
+                            pickupDiagnostics.push_back("Cannot register weapon pickup: "+item.name);continue;
+                        }
+                        runtimeItemCatalogue_.items.push_back(std::move(item));found=std::prev(runtimeItemCatalogue_.items.end());
+                    }
+                    const auto* definition=inventory.FindDefinition(found->id);
+                    if (!definition || !worldPickups_.RegisterEquippedWeapon(activeScene,owner,weapon,*definition,error)) {
+                        pickupDiagnostics.push_back(error);continue;
+                    }
+                    const auto ownerId=bridge::PersistentEntityId(activeScene,owner);
+                    const auto* weaponMetadata=activeScene.metadatas.GetComponent(weapon);
+                    if(weaponMetadata->string_values.has("renegade.character.weapon.cues")){
+                        auto cues=nlohmann::json::parse(weaponMetadata->string_values.get("renegade.character.weapon.cues"),nullptr,false);
+                        RuntimeWeaponEffects::ActorCues playback;
+                        playback.weaponId=bridge::PersistentEntityId(activeScene,weapon);
+                        if(cues.is_object())for(const auto& group:cues.items()){
+                            if(!group.value().is_array())continue;
+                            for(const auto& row:group.value()){
+                                if(!row.is_object()||!row.contains("event")||!row["event"].is_string()||
+                                   !row.contains("seconds")||!row["seconds"].is_number())continue;
+                                const float seconds=row["seconds"].get<float>();
+                                const auto target=row.find("target");
+                                if(std::isfinite(seconds)&&seconds>=0 && (target==row.end()||target->is_string()))
+                                    playback.clips[group.key()].push_back({seconds,row["event"].get<std::string>(),
+                                        target==row.end()?std::string{}:target->get<std::string>()});
+                            }
+                        }
+                        if(!playback.clips.empty())weaponEffects_.actorCues.emplace(ownerId,std::move(playback));
+                    }
+                    bridge::EquipmentAssetDocument playerWeapon;
+                    const auto root=std::filesystem::u8path(startupResult_.project.rootPath);
+                    if (bridge::LoadEquipmentAsset(root.u8string(),startupResult_.project.projectId,id,playerWeapon,error)) {
+                        for (const auto& binding:playerWeapon.equipment.projectiles) {
+                            if (binding.action!=bridge::EquipmentAction::PrimaryUse ||
+                                binding.fireMode!=bridge::EquipmentFireMode::Hitscan) continue;
+                            const auto muzzle=bridge::FindLaunchSocketEntity(activeScene,owner,binding.launchSocketName,error);
+                            if (!muzzle) break;
+                            auto& profile=weaponEffects_.npcProfiles[bridge::PersistentEntityId(activeScene,owner)];
+                            profile.muzzle=muzzle;profile.policy=binding.socketPolicy;
+                            if (!binding.secondSocketName.empty())
+                                profile.otherMuzzle=bridge::FindLaunchSocketEntity(activeScene,owner,binding.secondSocketName,error);
+                            for(const auto& slot:bridge::ReadWeaponSlots(root,id)) if(slot.equipment==id) {
+                                weaponEffects_.Prepare(activeScene,owner,root,slot.setup,profile.effects,true);
+                                break;
+                            }
+                            break;
+                        }
+                    }
+                    runtimeItemCatalogueLoaded_=true;
+                }
                 for (const auto& detail:pickupDiagnostics)
                     wi::backlog::post("Renegade Runtime: "+detail,
                         wi::backlog::LogLevel::Warning);
+            }
+            if (!departingLevel_.empty() && flow_.CurrentNode() &&
+                flow_.CurrentNode()->kind==bridge::FlowNodeKind::Level) {
+                if (!RestoreCampaignArrival(flow_.CurrentNode()->sceneAssetId,error)) {
+                    diagnosticService_.Record(bridge::DiagnosticSeverity::Error,"Campaign restore",
+                        "campaign.restore.failed",error);
+                    wi::backlog::post(error,wi::backlog::LogLevel::Error);
+                    SetPaused(true); return;
+                }
+                departingLevel_.clear();
             }
             // Trusted native UI gets only the two authored presentation
             // containers. It cannot grant access to arbitrary world storage.
@@ -3903,7 +4135,7 @@ namespace renegade::runtime
             if(!player_.IsSpawned())return bridge::PlayerWeaponAmmo{};
             return CapturePlayerWeaponAmmo(&playerViewAnimation_,
                 activeWeaponSlot_<slotNames_.size()?slotNames_[activeWeaponSlot_]:std::string{},
-                activeWeaponSlot_<weaponSlots_.size()?unsigned(activeWeaponSlot_+1):0);
+                CurrentNumberedWeapon()<numberedWeapons_.size()?unsigned(CurrentNumberedWeapon()+1):0);
         });
         LoadInventoryAuthoredScreen();
         if (!creatorScripts_.StartSceneFromCompanion(
@@ -4176,17 +4408,15 @@ namespace renegade::runtime
         std::string& sceneId,std::string& error) const
     {
         sceneId.clear();
-        // A direct scene or unconditional Start -> one Level -> Complete
-        // route can reset to the same authored scene. Other Flow shapes need
-        // their own resume journal and remain rejected.
-        const bool flowCanReset=startupResult_.startupFlowPath.empty() ||
-            SupportsSingleLevelQuickSave(flow_.Document(),flow_.CurrentNode());
+        const auto& playable=pausedSaveFlow_ ? *pausedSaveFlow_ : flow_;
+        const auto* node=playable.CurrentNode();
+        const bool canSaveLevel=startupResult_.startupFlowPath.empty() ||
+            (flowStarted_ && node && node->kind==bridge::FlowNodeKind::Level);
         if (gameSaveLocalAppData_.empty() ||
-            !player_.IsSpawned() || !flowCanReset ||
-            !startupResult_.startupScreenPath.empty() ||
+            !player_.IsSpawned() || !canSaveLevel ||
             startupResult_.startupScenePath.empty() ||
             scenes_.CurrentPath().empty()) {
-            error="Quick save requires a direct scene or simple single-level game with a Player Start.";
+            error="Save requires an active playable level.";
             return false;
         }
         std::error_code ec;
@@ -4205,47 +4435,267 @@ namespace renegade::runtime
             if (error.empty())error="The active scene has no valid scene identity.";
             return false;
         }
+        if (node && node->kind==bridge::FlowNodeKind::Level && node->sceneAssetId!=metadata.documentId) {
+            error="Player and saved Story Flow level differ.";
+            return false;
+        }
         sceneId=metadata.documentId;
         error.clear();
         return true;
     }
-    bool RuntimeApplication::SaveQuickGame(std::string& error)
+    void RuntimeApplication::RestoreEquipmentCatalogue(const bridge::InventoryService& inventory)
+    {
+        for (const auto& [id,definition]:inventory.ItemDefinitions()) {
+            if (definition.equipmentAssetId.empty() || bridge::FindInventoryAuthoringItem(runtimeItemCatalogue_,id)) continue;
+            bridge::InventoryAuthoringItem item;
+            item.id=id;item.name=definition.name;item.kind=bridge::InventoryItemKind::Equipment;
+            item.equipmentAssetId=definition.equipmentAssetId;item.maximumStack=definition.maximumStack;
+            item.weightPerUnit=definition.weightPerUnit;
+            runtimeItemCatalogue_.items.push_back(std::move(item));
+            runtimeItemCatalogueLoaded_=true;
+        }
+    }
+
+    void RuntimeApplication::RestoreCampaignCombat(const RuntimeGameSaveState& saved)
+    {
+        // A Load action may run between frames, before the new level has its combat records.
+        SyncCharacterCombatForScene();
+        const auto& scene = scenes_.GetScene();
+        for (auto& actor : combatState_.characters) {
+            const auto* character = scene.characters.GetComponent(actor.entity);
+            if (character && character->health <= 0) {
+                actor.health = 0;
+                actor.dead = true;
+            }
+        }
+        combatState_.hurt.Reset();
+        combatState_.playerMaxHealth = saved.playerMaxHealth;
+        combatState_.playerHealth = saved.playerHealth;
+        combatState_.playerDead = saved.playerDead;
+    }
+
+    bool RuntimeApplication::RestoreCampaignArrival(const std::string& sceneId,std::string& error)
+    {
+        const auto& prior=visitedLevels_.at(departingLevel_);
+        bridge::InventoryService carried;
+        if (carried.RestoreSnapshot(prior.inventoryBytes)!=bridge::InventoryResult::Success) {
+            error="Cannot open the departing player inventory.";return false;
+        }
+        auto* live=inventorySession_.Inventory();
+        auto destination=*live;
+        const auto visit=visitedLevels_.find(sceneId);
+        if (visit!=visitedLevels_.end() && destination.RestoreSnapshot(visit->second.inventoryBytes)!=
+                bridge::InventoryResult::Success) {error="Cannot restore this level's inventory.";return false;}
+        std::map<std::string,std::string> renamed;
+        if (destination.RestoreCampaignPlayer(carried,renamed)!=bridge::InventoryResult::Success) {
+            error="Backpack and destination inventory are incompatible.";return false;
+        }
+        std::map<std::string,int> ammo;
+        auto copyAmmo=[&](const RuntimeGameSaveState& state,const bridge::InventoryContainer* bag,bool player) {
+            if (!bag || state.inventoryEquipmentBytes.empty()) return;
+            const auto equipment=nlohmann::json::parse(state.inventoryEquipmentBytes);
+            const auto& counts=equipment.at("ammo");
+            for (const auto& stack:bag->stacks) {
+                if (!counts.contains(stack.instanceId)) continue;
+                const auto count=counts.at(stack.instanceId).get<int>();
+                if (count<0 || count>100000) throw std::runtime_error("Invalid saved ammunition.");
+                const auto moved=renamed.find(stack.instanceId);
+                ammo[player || moved==renamed.end()?stack.instanceId:moved->second]=count;
+            }
+        };
+        try {
+            copyAmmo(prior,carried.FindContainer("player"),true);
+            if (visit!=visitedLevels_.end()) {
+                bridge::InventoryService archived;
+                if (archived.RestoreSnapshot(visit->second.inventoryBytes)!=bridge::InventoryResult::Success)
+                    return false;
+                for (const auto& [id,local]:archived.AllContainers())
+                    if (id!="player") copyAmmo(visit->second,&local,false);
+            }
+        } catch (const std::exception& e) {error=e.what();return false;}
+        if (visit!=visitedLevels_.end() && !worldPickups_.RestoreRuntimeState(scenes_.GetScene(),
+                startupResult_.project.projectId,sceneId,visit->second.retiredWorldBytes,error,false,&destination))
+            return false;
+        if (!inventorySession_.RestoreRuntimeState(destination.SerializeSnapshot(),error)) return false;
+        characterGibs_.RestoreDeadCharacters(scenes_.GetScene());
+        RestoreEquipmentCatalogue(destination);
+        inventoryWeaponAmmo_=std::move(ammo);
+        if (!RestoreNumberedWeapons(prior,error)) return false;
+        RestoreCampaignCombat(prior);
+        return true;
+    }
+
+    bool RuntimeApplication::RestoreNumberedWeapons(const RuntimeGameSaveState& saved,std::string& error)
+    {
+        checkedInventoryRevision_=0;
+        if (saved.inventoryEquipmentBytes.empty()) {
+            CheckInventoryWeaponOwnership();
+            return true;
+        }
+        try {
+            const auto doc=nlohmann::json::parse(saved.inventoryEquipmentBytes);
+            if (!doc.contains("numbered")) {
+                CheckInventoryWeaponOwnership();
+                const auto active=doc.at("active").get<std::string>();
+                if (active.empty()) return true;
+                const auto* stack=FindPlayerWeaponStack(active);
+                if (stack && EquipInventoryWeapon(*stack)) return true;
+                error="Cannot equip the saved weapon.";return false;
+            }
+            decltype(numberedWeapons_) restored{};
+            const auto& rows=doc.at("numbered");
+            if (!rows.is_array() || rows.size()!=restored.size())
+                throw std::runtime_error("Invalid saved weapon slots.");
+            const auto selected=doc.at("selected").get<unsigned>();
+            std::set<std::string> tokens;
+            for (size_t i=0;i<restored.size();++i) {
+                if (rows[i].is_null()) continue;
+                auto& slot=restored[i];
+                slot.equipment=rows[i].at("equipment").get<std::string>();
+                slot.instance=rows[i].at("instance").get<std::string>();
+                slot.name=rows[i].at("name").get<std::string>();
+                slot.rounds=rows[i].at("rounds").get<int>();
+                if (!bridge::IsValidStableId(slot.equipment) || slot.rounds < -1 || slot.rounds>100000 ||
+                    !tokens.insert(slot.Token()).second) throw std::runtime_error("Invalid saved weapon slot.");
+                if (!slot.instance.empty()) {
+                    const auto* stack=FindPlayerWeaponStack(slot.instance);
+                    const auto* item=stack?bridge::FindInventoryAuthoringItem(runtimeItemCatalogue_,stack->definitionId):nullptr;
+                    if (!item || item->equipmentAssetId!=slot.equipment)
+                        throw std::runtime_error("Weapon slot does not match its backpack item.");
+                }
+            }
+            if (selected>restored.size() || (selected && restored[selected-1].equipment.empty()))
+                throw std::runtime_error("Invalid active weapon slot.");
+            numberedWeapons_=restored;
+            if (selected) {
+                if (!SelectNumberedWeapon(selected-1))
+                    throw std::runtime_error("Cannot equip the saved numbered weapon.");
+                const auto rounds=restored[selected-1].rounds;
+                if (rounds>=0) playerViewAnimation_.loadedShells=std::min(rounds,int(playerViewAnimation_.firearm.capacity));
+            }
+            if (!selected) SelectUnarmed();
+            numberedWeapons_=std::move(restored);
+            return true;
+        } catch (const std::exception& ex) {error=ex.what();return false;}
+    }
+
+    bool RuntimeApplication::SaveQuickGame(std::string& error,unsigned slot)
     {
         std::string sceneId;
         if (!ResolveQuickSaveSceneId(sceneId,error))return false;
+        RuntimeGameSaveState state;
+        if (!CaptureLevelProgress(sceneId,state,error)) return false;
+        const auto& playable=pausedSaveFlow_ ? *pausedSaveFlow_ : flow_;
+        if (flowStarted_ && playable.CurrentNode()) {
+            auto levels=nlohmann::json::object();
+            for (const auto& [id,visit]:visitedLevels_) {
+                if (id!=sceneId) levels[id]={{"inventory",visit.inventoryBytes},{"world",visit.retiredWorldBytes},
+                    {"equipment",visit.inventoryEquipmentBytes}};
+            }
+            state.campaignBytes=nlohmann::json{{"flow",playable.Document().envelope.documentId},
+                {"node",playable.CurrentNode()->id},{"state",playable.State()},{"levels",std::move(levels)},
+                {"level",playable.CurrentNode()->name},{"time",std::time(nullptr)}}.dump();
+        }
+        const auto saveId=startupResult_.saveDataId.empty()
+            ? state.projectId:startupResult_.saveDataId;
+        return RuntimeGameSaveSlot::WriteQuick(gameSaveLocalAppData_,
+            saveId,state,error,slot);
+    }
+    bool RuntimeApplication::CaptureLevelProgress(const std::string& sceneId,RuntimeGameSaveState& state,
+        std::string& error)
+    {
         const auto* transform=scenes_.GetScene().transforms.GetComponent(player_.entity);
         if (!transform) {error="Player transform is unavailable.";return false;}
-        RuntimeGameSaveState state;
         state.projectId=startupResult_.project.projectId;
         state.sceneId=sceneId;
         state.dialogueBytes=bridge::EncodeDialogueMemory(dialogue_.Memory());
         if (!inventorySession_.Enabled())state.inventoryBytes=bridge::InventoryService{}.SerializeSnapshot();
         if ((inventorySession_.Enabled() && !inventorySession_.CaptureRuntimeState(state.inventoryBytes,error)) ||
             !worldPickups_.CaptureRuntimeState(state.projectId,sceneId,
-                                              state.retiredWorldBytes,error))
+                                              state.retiredWorldBytes,error,&scenes_.GetScene()))
             return false;
+        CheckInventoryWeaponOwnership();
+        RememberWeaponRounds();
+        if (authoredWeaponSlots_ || !inventoryWeaponInstance_.empty() || !inventoryWeaponAmmo_.empty() ||
+            std::any_of(numberedWeapons_.begin(),numberedWeapons_.end(),[](const auto& item){return !item.equipment.empty();})) {
+            const auto index=std::max<std::size_t>(1,authoredWeaponSlots_);
+            auto ammo=inventoryWeaponAmmo_;
+            if (index<slotAmmo_.size() && !inventoryWeaponInstance_.empty())
+                ammo[inventoryWeaponInstance_]=activeWeaponSlot_==index?playerViewAnimation_.loadedShells:slotAmmo_[index];
+            nlohmann::json stored=nlohmann::json::object();
+            const auto* inv=inventorySession_.Inventory();
+            if (inv) for (const auto& [id,bag]:inv->AllContainers()) {
+                for (const auto& stack:bag.stacks) {
+                    auto it=ammo.find(stack.instanceId);
+                    if (it!=ammo.end() && it->second>=0) stored[stack.instanceId]=it->second;
+                }
+            }
+            const auto current=CurrentNumberedWeapon();
+            const auto selected=current<numberedWeapons_.size()?current+1:0;
+            auto numbered=nlohmann::json::array();
+            for (const auto& slot:numberedWeapons_) {
+                if (slot.equipment.empty()) numbered.push_back(nullptr);
+                else numbered.push_back({{"equipment",slot.equipment},{"instance",slot.instance},
+                    {"rounds",slot.rounds},{"name",slot.name}});
+            }
+            state.inventoryEquipmentBytes=nlohmann::json{{"ammo",stored},
+                {"active",selected?numberedWeapons_[current].instance:std::string{}},
+                {"numbered",std::move(numbered)},{"selected",selected}}.dump();
+        }
         state.playerHealth=combatState_.playerHealth;
         state.playerMaxHealth=combatState_.playerMaxHealth;
         state.playerDead=combatState_.playerDead;
         const auto position=transform->GetPosition();
         state.playerX=position.x;state.playerY=position.y;state.playerZ=position.z;
         state.playerYaw=player_.yaw;state.playerPitch=player_.pitch;
-        const auto saveId=startupResult_.saveDataId.empty()
-            ? state.projectId:startupResult_.saveDataId;
-        return RuntimeGameSaveSlot::WriteQuick(gameSaveLocalAppData_,
-            saveId,state,error);
+        return true;
     }
-    bool RuntimeApplication::LoadQuickGame(std::string& error)
+    bool RuntimeApplication::LoadQuickGame(std::string& error,unsigned slot)
     {
         std::string sceneId;
-        if (!ResolveQuickSaveSceneId(sceneId,error))return false;
         const auto projectId=startupResult_.project.projectId;
         const auto saveId=startupResult_.saveDataId.empty()
             ? projectId:startupResult_.saveDataId;
         RuntimeGameSaveState state;
-        if (!RuntimeGameSaveSlot::ReadQuick(gameSaveLocalAppData_,saveId,
-                projectId,sceneId,state,error))
+        if (!RuntimeGameSaveSlot::ReadProjectQuick(gameSaveLocalAppData_,saveId,projectId,state,error,slot))
             return false;
+        std::map<std::string,RuntimeGameSaveState> visits;
+        RuntimeFlowController savedFlow;
+        bridge::FlowStepResult savedStep;
+        if (!state.campaignBytes.empty()) {
+            if (!savedFlow.Initialize(initialBootstrapResult_,error)) return false;
+            try {
+                const auto campaign=nlohmann::json::parse(state.campaignBytes);
+                if (campaign.at("flow").get<std::string>()!=savedFlow.Document().envelope.documentId) {
+                    error="This save belongs to a different Story Flow.";
+                    return false;
+                }
+                const auto levels=campaign.value("levels",nlohmann::json::object());
+                if (!levels.is_object()) {error="Invalid saved level history.";return false;}
+                for (const auto& entry:levels.items()) {
+                    auto& visit=visits[entry.key()];
+                    visit.projectId=projectId;visit.sceneId=entry.key();
+                    visit.inventoryBytes=entry.value().at("inventory").get<std::string>();
+                    visit.retiredWorldBytes=entry.value().at("world").get<std::string>();
+                    visit.inventoryEquipmentBytes=entry.value().at("equipment").get<std::string>();
+                    bridge::InventoryService check;
+                    if (!ValidateRuntimeGameSaveState(visit,error) ||
+                        check.RestoreSnapshot(visit.inventoryBytes)!=bridge::InventoryResult::Success) {
+                        error="A saved level has invalid campaign inventory or world data.";
+                        return false;
+                    }
+                }
+                savedStep=savedFlow.RestoreLevel(campaign.at("node").get<std::string>(),state.sceneId,
+                    campaign.at("state").get<std::unordered_map<std::string,std::string>>());
+                if (!savedStep.succeeded) {error=savedStep.message;return false;}
+            } catch (const std::exception& ex) {error=ex.what();return false;}
+            sceneId=state.sceneId;
+        } else if (!ResolveQuickSaveSceneId(sceneId,error) || sceneId!=state.sceneId ||
+                   (!startupResult_.startupFlowPath.empty() &&
+                    !SupportsSingleLevelQuickSave(flow_.Document(),flow_.CurrentNode()))) {
+            error="This legacy save must be opened from its original level.";
+            return false;
+        }
         bridge::DialogueMemory restoredDialogue;
         if(!state.dialogueBytes.empty()&&!bridge::DecodeDialogueMemory(state.dialogueBytes,restoredDialogue,error))return false;
         // Verify all inventory bytes without touching the gameplay inventory
@@ -4256,16 +4706,45 @@ namespace renegade::runtime
             error="Quick save inventory snapshot cannot be restored.";
             return false;
         }
+        std::map<std::string,int> savedAmmo;
+        std::string activeInventoryWeapon;
+        if (!state.inventoryEquipmentBytes.empty()) {
+            try {
+                const auto doc=nlohmann::json::parse(state.inventoryEquipmentBytes);
+                savedAmmo=doc.at("ammo").get<decltype(savedAmmo)>();
+                activeInventoryWeapon=doc.at("active").get<std::string>();
+                std::set<std::string> valid;
+                bool activeOwned=activeInventoryWeapon.empty();
+                for (const auto& [id,bag]:validation.AllContainers()) {
+                    for (const auto& stack:bag.stacks) {
+                        const auto* item=validation.FindDefinition(stack.definitionId);
+                        if (!item || !bridge::IsValidStableId(item->equipmentAssetId)) continue;
+                        valid.insert(stack.instanceId);
+                        if (id=="player" && stack.instanceId==activeInventoryWeapon) activeOwned=true;
+                    }
+                }
+                if (!activeOwned) throw std::runtime_error("Equipped stack is missing from the saved backpack.");
+                for (const auto& [id,count]:savedAmmo)
+                    if (!valid.count(id) || count<0 || count>100000) throw std::runtime_error("Invalid saved weapon ammunition.");
+                if (!activeInventoryWeapon.empty() && !savedAmmo.count(activeInventoryWeapon))
+                    throw std::runtime_error("Saved weapon is missing ammunition state.");
+            } catch (const std::exception& ex) {error=ex.what();return false;}
+        }
         // Reload the authored scene first: an earlier quick save can legitimately
         // include pickups that were collected after the save was written.
-        if (!ResetPlaySession(error))return false;
+        const XMFLOAT3 savedPosition(state.playerX,state.playerY,state.playerZ);
+        restoringBackpack_=validation.FindContainer("player")!=nullptr;
+        const bool reopened=ResetPlaySession(error,&savedPosition,savedStep.succeeded?&savedFlow:nullptr,
+                                            savedStep.succeeded?&savedStep:nullptr);
+        restoringBackpack_=false;
+        if (!reopened) return false;
         if((!inventorySession_.Enabled() && state.inventoryBytes!=bridge::InventoryService{}.SerializeSnapshot()) || !player_.IsSpawned()) {
             error="Quick load could not reopen the saved inventory/Player.";
             return false;
         }
         if(!worldPickups_.RestoreRuntimeState(scenes_.GetScene(),
                 projectId,sceneId,state.retiredWorldBytes,error,true,
-                inventorySession_.Inventory()))
+                &validation))
             return false; // no world changes if saved object IDs conflict
         // World recreation may require GPU allocation; perform that part
         // first after a dry-run, while inventory is still untouched. Only
@@ -4276,31 +4755,24 @@ namespace renegade::runtime
             return false;
         if(inventorySession_.Enabled() && !inventorySession_.RestoreRuntimeState(state.inventoryBytes,error))
             return false;
-        auto* transform=scenes_.GetScene().transforms.GetComponent(player_.entity);
-        if(!transform) {error="Restored Player transform is unavailable.";return false;}
-        const XMFLOAT3 position(state.playerX,state.playerY,state.playerZ);
-        if(!bridge::RequireTerrainPropDestination(scenes_.GetScene(),player_.entity,position,1,error))
-            return false;
-        transform->ClearTransform();
-        transform->Translate(position);
-        transform->UpdateTransform();
-        if(auto* body=scenes_.GetScene().rigidbodies.GetComponent(player_.entity);
-           body && body->physicsobject)
-            wi::physics::SetPosition(*body,position);
+        characterGibs_.RestoreDeadCharacters(scenes_.GetScene());
+        visitedLevels_=std::move(visits);
+        RestoreEquipmentCatalogue(validation);
+        inventoryWeaponAmmo_=std::move(savedAmmo);
+        if (!RestoreNumberedWeapons(state,error)) return false;
         player_.yaw=state.playerYaw;player_.pitch=state.playerPitch;
         dialogue_.Memory()=std::move(restoredDialogue);
-        combatState_.hurt.Reset();
-        combatState_.playerHealth=state.playerHealth;
-        combatState_.playerMaxHealth=state.playerMaxHealth;
-        combatState_.playerDead=state.playerDead;
+        RestoreCampaignCombat(state);
         inventoryOverlayRevision_=0;
         inventoryPagedDirty_=true;
         error.clear();
         return true;
     }
 
-    bool RuntimeApplication::ResetPlaySession(std::string& error)
+    bool RuntimeApplication::ResetPlaySession(std::string& error, const XMFLOAT3* savedPosition,
+        RuntimeFlowController* savedFlow, const bridge::FlowStepResult* savedStep)
     {
+        pausedSaveFlow_.reset();visitedLevels_.clear();departingLevel_.clear();
         dialogue_.Reset(renderer_);
         if(!LoadGameplayAttributes(error))return false;
         uiComposition_.ClearPrimary();
@@ -4373,7 +4845,13 @@ namespace renegade::runtime
             ++evidenceRevision_;
             return false;
         }
-        if (!startupResult_.startupScreenPath.empty())
+        if (savedFlow && savedStep) {
+            flow_=std::move(*savedFlow);
+            startupResult_.flowDocumentId=flow_.Document().envelope.documentId;
+            if (!flow_.ApplyStep(scenes_,startupResult_,*savedStep,error)) return false;
+            flowStarted_=true;
+        }
+        else if (!startupResult_.startupScreenPath.empty())
         {
             if (!LoadStartupScreen(error))
             {
@@ -4432,7 +4910,7 @@ namespace renegade::runtime
         // full governed Character/AI initialization still owns the next frame.
         for(const auto entity:bridge::CollectCharacters(scenes_.GetScene()))
             bridge::SyncNativeCharacterPoseFromTransform(scenes_.GetScene(),entity);
-        SyncPlayerForScene();
+        SyncPlayerForScene(savedPosition);
         SyncAudioForScene();
         if (!screenPresenter_->IsLoaded())
             SyncCreatorScriptsForScene();
@@ -4576,8 +5054,39 @@ namespace renegade::runtime
         return true;
     }
 
-    bool RuntimeApplication::LoadPrimaryScreenDocument(const bridge::ScreenDocument& document,std::string& error)
+    bool RuntimeApplication::LoadPrimaryScreenDocument(const bridge::ScreenDocument& authored,std::string& error)
     {
+        auto document=authored;
+        for (auto& widget:document.widgets) {
+            const int slot=bridge::RuntimeSaveSlotIndex(widget.actionId);
+            if (widget.kind!=bridge::ScreenWidgetKind::Button || slot<0) continue;
+            const bool write=widget.actionId.compare(0,10,"game.save.")==0;
+            const auto& projectId=startupResult_.project.projectId;
+            const auto& saveId=startupResult_.saveDataId.empty()?projectId:startupResult_.saveDataId;
+            RuntimeGameSaveState saved;
+            std::string detail;
+            const bool occupied=RuntimeGameSaveSlot::ReadProjectQuick(gameSaveLocalAppData_,
+                saveId,projectId,saved,detail,static_cast<unsigned>(slot));
+            if (occupied) {
+                const auto campaign=nlohmann::json::parse(saved.campaignBytes,nullptr,false);
+                std::string level=saved.sceneId;
+                if (campaign.is_object() && campaign.contains("level") && campaign["level"].is_string())
+                    level=campaign["level"].get<std::string>();
+                widget.text+="  "+level;
+                if (campaign.is_object() && campaign.contains("time") && campaign["time"].is_number_integer()) {
+                    const auto stamp=campaign["time"].get<std::time_t>();
+                    std::tm local{};
+                    if (localtime_s(&local,&stamp)==0) {
+                        std::ostringstream date;date<<std::put_time(&local,"  %Y-%m-%d %H:%M");
+                        widget.text+=date.str();
+                    }
+                }
+            } else widget.text+=(detail=="No readable quick save exists for this game."?"  (empty)":"  (unavailable)");
+            if ((write && !pausedSaveFlow_ && !startupResult_.startupScreenPath.empty()) || (!write && !occupied)) {
+                widget.enabled=false;
+                // Focus traversal skips disabled controls in their authored order.
+            }
+        }
         if(!document.enabledInGame){error="Story Flow targets a disabled Screen.";return false;}
         bridge::ScreenDocument effective;
         auto controller=std::make_unique<RuntimeScreenController>();
@@ -5060,6 +5569,7 @@ namespace renegade::runtime
         {
             startupResult_=std::move(next);
             flow_=std::move(load.nextFlow);
+            pausedSaveFlow_.reset();
             screenPresenter_->Reset(renderer_);
             uiComposition_.ClearPrimary();
             pendingEnterOverride_.reset();
@@ -5092,6 +5602,16 @@ namespace renegade::runtime
         std::vector<RuntimeActionRequest> pending;pending.swap(pendingActions_);
         for(const auto& request:pending)
         {
+            const auto slot=bridge::RuntimeSaveSlotIndex(request.actionId);
+            if (slot>=0) {
+                const bool write=request.actionId.compare(0,10,"game.save.")==0;
+                std::string message;
+                bool ok=write ? SaveQuickGame(message,slot) : LoadQuickGame(message,slot);
+                if (write && ok) ok=LoadCurrentFlowScreen(message);
+                RecordAction({ok,ok?RuntimeActionCode::Success:RuntimeActionCode::ActionUnavailable,
+                    request,ok?(write?"Game saved":"Game loaded"):message});
+                return;
+            }
             if(bridge::IsRuntimeUiAccessibilityAction(request.actionId))
             {RecordAction(actions_.Dispatch(request));continue;}
             const auto* current=flowStarted_?flow_.CurrentNode():nullptr;
@@ -5125,6 +5645,22 @@ namespace renegade::runtime
                 RuntimeActionResult result;result.request=request;
                 auto step=flow_.EmitOutcome(request.actionId);
                 std::string error;
+                if (step.succeeded && oldFlow.CurrentNode() &&
+                    oldFlow.CurrentNode()->kind==bridge::FlowNodeKind::Level &&
+                    request.actionId!="ui.pause" && player_.IsSpawned()) {
+                    RuntimeGameSaveState visit;
+                    const auto& id=oldFlow.CurrentNode()->sceneAssetId;
+                    if (!CaptureLevelProgress(id,visit,error)) {
+                        flow_=oldFlow;CancelScreenExit();
+                        RecordAction({false,RuntimeActionCode::ActionUnavailable,request,error});return;
+                    }
+                    visitedLevels_[id]=std::move(visit);
+                    departingLevel_=id;
+                }
+                if (step.succeeded && (request.actionId=="new_game" || request.actionId=="main_menu" ||
+                    request.actionId=="retry")) {
+                    departingLevel_.clear();visitedLevels_.clear();
+                }
                 if (step.succeeded && step.currentNodeKind==bridge::FlowNodeKind::Level &&
                     step.destinationEntry!="renegade.ui.resume")
                 {
@@ -5168,6 +5704,11 @@ namespace renegade::runtime
                     screenPresenter_->Reset(renderer_);uiComposition_.ClearPrimary();
                     startupResult_.screenLoaded=false;pendingEnterOverride_.reset();
                 }
+                if (request.actionId=="ui.pause" && oldFlow.CurrentNode() &&
+                    oldFlow.CurrentNode()->kind==bridge::FlowNodeKind::Level && destination &&
+                    destination->kind==bridge::FlowNodeKind::Screen) pausedSaveFlow_=oldFlow;
+                else if (!destination || destination->kind!=bridge::FlowNodeKind::Screen ||
+                         request.actionId=="main_menu") pausedSaveFlow_.reset();
                 if(startupResult_.flowTerminalAction==bridge::FlowTerminalAction::Quit)quitRequested_=true;
                 if (request.actionId == "level.complete" &&
                     startupResult_.flowTerminalAction == bridge::FlowTerminalAction::CompleteGame)

@@ -34,4 +34,4 @@ Save applies settings as one Undo operation. The effect can be switched off to r
 
 Select the whole group/root, then Elements > Reusable > Save selected as UI prefab. Saved UI prefabs can insert it again or import a package manifest. New instances receive fresh widget identities and destination-owned resources. Cross-project bindings require explicit assignment.
 
-This authoring path supports masked fills and independent artwork layers. Condition thresholds, progressive armour damage overlays and the creation wizard remain separate planned work.
+This authoring path supports masked fills and independent artwork layers. The Screen wizard includes an animated bottle walkthrough. Condition thresholds and progressive armour damage overlays remain separate planned work.

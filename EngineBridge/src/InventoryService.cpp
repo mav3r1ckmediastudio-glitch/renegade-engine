@@ -277,6 +277,41 @@ bool InventoryService::Validate(const Definitions& defs, const Containers& conta
     return true;
 }
 
+InventoryResult InventoryService::RestoreCampaignPlayer(const InventoryService& prior,
+        std::map<std::string,std::string>& relocatedLocalStacks) {
+    const auto* player=prior.FindContainer("player");
+    if (!player) {relocatedLocalStacks.clear();return InventoryResult::Success;}
+    auto definitions=definitions_;
+    auto containers=containers_;
+    auto next=std::max(nextInstance_,prior.nextInstance_);
+    std::set<std::string> travelling;
+    for (const auto& stack:player->stacks) {
+        travelling.insert(stack.instanceId);
+        definitions.emplace(stack.definitionId,*prior.FindDefinition(stack.definitionId));
+    }
+    std::map<std::string,std::string> relocated;
+    for (auto& [id,container]:containers) {
+        if (id=="player") continue;
+        for (auto& stack:container.stacks) {
+            if (!travelling.count(stack.instanceId)) continue;
+            if (next>=std::numeric_limits<std::uint64_t>::max()-2)
+                return InventoryResult::CapacityExceeded;
+            const auto replacement="stack-"+std::to_string(next++);
+            relocated.emplace(stack.instanceId,replacement);
+            stack.instanceId=replacement;
+        }
+    }
+    containers["player"]=*player;
+    if (!Validate(definitions,containers)) return InventoryResult::InvalidSnapshot;
+    definitions_.swap(definitions);
+    containers_.swap(containers);
+    relocatedLocalStacks.swap(relocated);
+    nextInstance_=next;
+    ++revision_;
+    RecordChange(InventoryChangeKind::Restored,{},"player",{},0);
+    return InventoryResult::Success;
+}
+
 std::string InventoryService::SerializeSnapshot() const {
     std::ostringstream s;
     s.imbue(std::locale::classic());

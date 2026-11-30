@@ -16,6 +16,8 @@ public:
     // remain within the project root. No automatic Player inventory.
     bool OpenForScene(const std::string& projectRoot, const std::string& scenePath,
                       std::string& error);
+    // Explicitly opted in by a placed lootable NPC when the level has no inventory companion.
+    bool EnableWeaponLootInventory(std::string& error);
     void Reset() noexcept;
     bool Enabled() const noexcept { return static_cast<bool>(inventory_); }
     bridge::InventoryService* Inventory() noexcept { return inventory_.get(); }

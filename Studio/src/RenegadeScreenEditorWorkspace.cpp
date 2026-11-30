@@ -155,6 +155,7 @@ namespace renegade::studio
         bridge::ScreenAuthoringSession* session,
         screen::ScreenRenderer* renderer)
     {
+        workspaceTour_.Stop();
         session_ = session;
         renderer_ = renderer;
         selectedWidgetId_.clear();
@@ -188,6 +189,7 @@ namespace renegade::studio
         if(hurtEditor_)hurtEditor_->Close();hurtEditorOpen_=false;
         if(minimapEditor_)minimapEditor_->Close();minimapEditorOpen_=false;
         carouselEditorOpen_=false;
+        workspaceTour_.Stop();
         screenSettingsPicker_.Close();
         session_ = nullptr;
         renderer_ = nullptr;
@@ -370,7 +372,7 @@ namespace renegade::studio
     {
         if (!session_ || !session_->IsLoaded()) return;
         const auto current = session_->Document().envelope.documentId;
-        screenSettingsPicker_.Open("SCREEN SETUP", {
+        screenSettingsPicker_.OpenGuided("Choose a starting point","Work on this screen, open another, or start from a template.","Click the option that matches what you want to build.","SCREEN SETUP", {
             {"Customise this screen", "current"}, {"Use a project screen", "existing"},
             {"Create from a template", "new"}}, {}, [this,current](const std::string& choice) {
             if (!session_ || !session_->IsLoaded() || session_->Document().envelope.documentId != current) return;
@@ -380,13 +382,13 @@ namespace renegade::studio
                 const auto& names = bridge::ProjectUiScaffoldTemplateNames();
                 rows.push_back({"Back","back"});
                 for (const auto& name : names) rows.push_back({name,name});
-                screenSettingsPicker_.Open("CREATE FROM TEMPLATE",std::move(rows),{},[this](const std::string& name) {
+                screenSettingsPicker_.OpenGuided("Pick a starter layout","Scroll through the templates and select a screen type.","You can change its layers and button destinations later.","CREATE FROM TEMPLATE",std::move(rows),{},[this](const std::string& name) {
                     if (name=="back") { OpenScreenWizard(); return; }
                     const auto& catalog = bridge::ProjectUiScaffoldTemplateNames();
                     auto it = std::find(catalog.begin(),catalog.end(),name);
                     if (it == catalog.end() || !createWizardScreen_) return;
                     const size_t index=static_cast<size_t>(it-catalog.begin());
-                    screenSettingsPicker_.Open("CREATE "+name+" SCREEN",{{"Create editable screen","create"},{"Back","back"}},{},
+                    screenSettingsPicker_.OpenGuided("Create the screen","Create an editable copy of this starter in your project.","The wizard continues in the new screen.","CREATE "+name+" SCREEN",{{"Create editable screen","create"},{"Back","back"}},{},
                         [this,index](const std::string& answer) {
                             if (answer=="back") { OpenScreenWizard(); return; }
                             if (SavePendingBeforeNavigation()) createWizardScreen_(index);
@@ -398,7 +400,7 @@ namespace renegade::studio
                 if (entry.available && !entry.documentId.empty())
                     rows.push_back({entry.name,entry.nodeId.empty()?entry.documentId:entry.nodeId});
             rows.push_back({"Back","back"});
-            screenSettingsPicker_.Open("CHOOSE PROJECT SCREEN",std::move(rows),{},[this](const std::string& id) {
+            screenSettingsPicker_.OpenGuided("Open a project screen","Choose the screen you want to work on.","Studio saves pending changes before switching.","CHOOSE PROJECT SCREEN",std::move(rows),{},[this](const std::string& id) {
                 if (id=="back") { OpenScreenWizard(); return; }
                 for (const auto& entry : projectScreens_) {
                     if (!entry.available || (entry.nodeId.empty()?entry.documentId:entry.nodeId) != id) continue;
@@ -419,25 +421,76 @@ namespace renegade::studio
         std::vector<RenegadeScreenChoicePicker::Choice> choices;
         const auto& widgets = session_->Document().widgets;
         if (!widgets.empty()) choices.push_back({"Customise an element","edit"});
-        if (std::any_of(widgets.begin(),widgets.end(),[](const auto& widget) {
+        const bool hasFlow = std::any_of(projectScreens_.begin(),projectScreens_.end(),[this](const auto& entry){
+            return entry.available && !entry.nodeId.empty() && entry.documentId==session_->Document().envelope.documentId;
+        });
+        if (hasFlow && openScreenRoute_ && !ScreenDestinationChoices(projectScreens_).empty() &&
+            std::any_of(widgets.begin(),widgets.end(),[](const auto& widget) {
             return widget.kind == bridge::ScreenWidgetKind::Button;
         })) choices.push_back({"Set a button destination","route"});
+        choices.push_back({"Set up a minimap","minimap-guide"});
+        choices.push_back({"Set up an animated bottle","bottle-guide"});
         choices.push_back({"Add a HUD indicator","indicator"});
         choices.push_back({"Try interactive Preview","preview"});
         choices.push_back({"Back","back"});
-        screenSettingsPicker_.Open("SET UP THIS SCREEN",std::move(choices),{},[this](const std::string& value) {
-            if (value == "preview") { if (previewRequested_) previewRequested_(); }
+        screenSettingsPicker_.OpenGuided("Choose what to learn","Pick a task for this screen. Scroll to see all choices.","The next highlight follows the task you select.","SET UP THIS SCREEN",std::move(choices),{},[this](const std::string& value) {
+            if (value == "preview") StartWizardPreview();
             else if (value=="back") OpenScreenWizard();
+            else if (value=="minimap-guide" || value=="bottle-guide") ChooseHudGuideLayer(value=="minimap-guide");
             else if (value=="indicator") {
-                screenSettingsPicker_.Open("ADD HUD INDICATOR",{{"Player health bar","health"},{"Player ammo count","ammo"},
+                screenSettingsPicker_.OpenGuided("Choose a HUD indicator","Health and ammo use the current player's values.","Choose a bottle to set up a masked, animated fill.","ADD HUD INDICATOR",{{"Player health bar","health"},{"Player ammo count","ammo"},
                     {"Animated liquid vial","vial"},{"Back","back"}},{},[this](const std::string& item) {
                     if (item=="back") { OpenWizardTasks(); return; }
-                    if (item=="vial") InsertUiPrefab((std::filesystem::u8path(wi::helper::GetExecutablePath()).parent_path()/
-                        "Content/UI/Prefabs/AnimatedVial").generic_u8string());
-                    else CreatePalettePreset(item=="health"?6:8);
+                    if (item=="vial") { ChooseHudGuideLayer(false); return; }
+                    const auto before=session_->Document().widgets.size();
+                    CreatePalettePreset(item=="health"?6:8);
+                    if (session_->Document().widgets.size()>before) StartWizardElement();
+
                 });
             } else ChooseWizardWidget(value == "route");
         });
+    }
+
+    bool RenegadeScreenEditorWorkspace::CreateMinimap()
+    {
+        auto widget = bridge::MakeWorldMinimapWidget();
+        widget.rect.x = std::max(12.f, session_->Document().designWidth - 304.f);
+        bridge::StableId created;
+        std::string error;
+        if (!session_->CreateWidget(std::move(widget), false, created, error)) {
+            SetStatus(error);
+            return false;
+        }
+        SelectWidget(created);
+        RefreshAfterMutation("Minimap created. Open Navigation settings to edit it.");
+        return true;
+    }
+
+    void RenegadeScreenEditorWorkspace::ChooseHudGuideLayer(bool minimap)
+    {
+        if (!session_ || !session_->IsLoaded()) return;
+        std::vector<RenegadeScreenChoicePicker::Choice> rows;
+        for (const auto& widget : session_->Document().widgets) {
+            if (minimap ? (widget.navigation && widget.navigation->minimap) : widget.liquid.has_value())
+                rows.push_back({"Edit " + widget.name, widget.id});
+        }
+        rows.push_back({minimap ? "Add a new minimap" : "Add a new animated bottle", "@add"});
+        rows.push_back({"Back","@back"});
+        screenSettingsPicker_.OpenGuided("Choose the HUD layer","Edit an existing layer or add a new one to this screen.","The guide opens the settings for that layer.",minimap ? "CHOOSE MINIMAP" : "CHOOSE LIQUID LAYER", std::move(rows), {},
+            [this,minimap](const std::string& id) {
+                if (id=="@back") { OpenWizardTasks(); return; }
+                if (id=="@add") {
+                    if (minimap) { if (!CreateMinimap()) return; }
+                    else {
+                        auto count = session_->Document().widgets.size();
+                        InsertUiPrefab((std::filesystem::u8path(wi::helper::GetExecutablePath()).parent_path()/
+                            "Content/UI/Prefabs/AnimatedVial").generic_u8string());
+                        if (session_->Document().widgets.size()==count) return;
+                    }
+                } else SelectWidget(id);
+                if (minimap) { OpenNavigationEditor(); if (minimapEditor_->IsVisible()) minimapEditor_->StartGuide(); }
+                else { OpenLiquidEditor(); if (liquidEditor_->IsVisible()) liquidEditor_->StartGuide(); }
+            });
     }
 
     void RenegadeScreenEditorWorkspace::ChooseWizardWidget(bool route)
@@ -447,17 +500,49 @@ namespace renegade::studio
             if (!route || widget.kind == bridge::ScreenWidgetKind::Button)
                 choices.push_back({widget.name.empty()?widget.text:widget.name,widget.id});
         choices.push_back({"Back","back"});
-        screenSettingsPicker_.Open(route?"CHOOSE A BUTTON":"CHOOSE AN ELEMENT",std::move(choices),{},
+        screenSettingsPicker_.OpenGuided("Select the layer","Choose the element by its Layers name.","The next step shows its controls in the editor.",route?"CHOOSE A BUTTON":"CHOOSE AN ELEMENT",std::move(choices),{},
             [this,route](const std::string& id) {
                 if (id=="back") { OpenWizardTasks(); return; }
                 if (!session_ || !session_->FindWidget(id)) return;
                 SelectWidget(id);
-                if (route) { OpenDestinationPicker(true); return; }
-                focusCanvas_ = false; rightCollapsed_ = false;
-                LayoutControls();
-                if (panelLayoutChanged_) panelLayoutChanged_();
-                SetStatus("Edit the selected element in the Inspector. Choose Preview to try it.");
+                StartWizardElement(route);
             });
+    }
+
+    void RenegadeScreenEditorWorkspace::StartWizardElement(bool route)
+    {
+        const auto* widget=session_->FindWidget(selectedWidgetId_);
+        if (!widget) return;
+        if (showBasicInspector_) showBasicInspector_();
+        focusCanvas_=false;
+        rightCollapsed_=false;
+        LayoutControls();
+        if (InventoryAvailable()) inventoryElementMode_=true;
+        if(panelLayoutChanged_) panelLayoutChanged_();
+        if (route) {
+            const auto& widgets=session_->Document().widgets;
+            if(std::any_of(widgets.begin(),widgets.end(),[](const auto& w){return !w.dialogueRole.empty();})) {
+                OpenDestinationPicker(true);
+                return;
+            }
+            workspaceTour_.Start({{&destinationButton_,&destinationButton_,"Connect this button",
+                "Click the destination field in the Inspector.","It shows where this button currently sends the player."}});
+            return;
+        }
+        std::vector<ScreenControlTour::Step> steps{
+            {&nameInput_,&nameInput_,"Name the layer","Give this element a name you will recognise in Layers.","Press Enter to accept a field edit."}};
+        if (widget->kind==bridge::ScreenWidgetKind::Text || bridge::IsScreenInteractive(widget->kind))
+            steps.push_back({&textInput_,&textInput_,"Edit the displayed text","Type the words the player should see here.","Gameplay bindings can supply live values in Test Game."});
+        if (widget->kind==bridge::ScreenWidgetKind::Progress)
+            steps.push_back({&fillInput_,&fillInput_,"Set the starting fill","Enter a value from 0 (empty) to 1 (full).","A bound HUD gauge follows the player during gameplay."});
+        steps.push_back({&positionXInput_,&sizeHeightInput_,"Place and size the layer","Set X and Y, then width and height in design pixels.","Use the canvas to check placement."});
+        steps.push_back({&applyButton_,&applyButton_,"Apply the element","Click Apply element to commit these properties.","You can undo the edit or continue with another task."});
+        workspaceTour_.Start(std::move(steps));
+    }
+
+    void RenegadeScreenEditorWorkspace::StartWizardPreview()
+    {
+        workspaceTour_.Start({{&previewButton_,&previewButton_,"Try your screen","Click Preview to use this screen as a player would.","Try a button, then return with Close preview or Esc."}});
     }
 
     void RenegadeScreenEditorWorkspace::OpenProjectHudPicker()
@@ -666,7 +751,11 @@ namespace renegade::studio
         wizardButton_.OnClick([this](const wi::gui::EventArgs&){ OpenScreenWizard(); });
         previewButton_.Create("Preview screen");
         previewButton_.SetText("PREVIEW");
-        previewButton_.OnClick([this](const wi::gui::EventArgs&){if(previewRequested_)previewRequested_();});
+        previewButton_.OnClick([this](const wi::gui::EventArgs&){
+            const bool guided=workspaceTour_.Active();
+            workspaceTour_.Stop();
+            if(previewRequested_)previewRequested_(guided);
+        });
         cameraBackgroundButton_.Create("Background source");
         cameraBackgroundButton_.SetTooltip("Choose an image or a saved level camera.");
         cameraBackgroundButton_.OnClick([this](const wi::gui::EventArgs&){ChooseBackgroundCamera();});
@@ -931,7 +1020,9 @@ namespace renegade::studio
         destinationButton_.SetTooltip("Choose an existing StoryFlow Screen destination for this Button.");
         destinationButton_.OnClick([this](const wi::gui::EventArgs&)
         {
-            OpenDestinationPicker();
+            const bool guided=workspaceTour_.Active();
+            workspaceTour_.Stop();
+            OpenDestinationPicker(guided);
         });
 
         basicActionButton_.Create("Basic Screen Button Action");
@@ -1750,6 +1841,7 @@ namespace renegade::studio
             return;
         }
         RefreshAfterMutation("ELEMENT UPDATED // UNSAVED SCREEN CHANGE");
+        if (workspaceTour_.Last()) {workspaceTour_.Stop();OpenWizardTasks();}
     }
 
     bool RenegadeScreenEditorWorkspace::HasPendingSave() const
@@ -2629,9 +2721,14 @@ namespace renegade::studio
         if (HasOpenPopup()) designerHelp_.Clear();
         // Modal pickers own input before underlying Inspector widgets update.
         // Updating widgets first can replace the picker and callback under its click.
-        if (screenSettingsPicker_.IsOpen()) { screenSettingsPicker_.Update(); return; }
+        if (screenSettingsPicker_.IsOpen()) { screenSettingsPicker_.UpdateGuided(canvas); return; }
         if (basicActionPicker_.IsOpen()) { basicActionPicker_.Update(); return; }
-        if (destinationPicker_.IsOpen()) { destinationPicker_.Update(); return; }
+        if (destinationPicker_.IsOpen()) { destinationPicker_.UpdateGuided(canvas); return; }
+        if (workspaceTour_.Active()) {
+            if (wi::input::Press(wi::input::KEYBOARD_BUTTON_ESCAPE)) {workspaceTour_.Stop();return;}
+            if (!workspaceTour_.Consume(canvas,{})) UpdateControls(canvas,dt);
+            return;
+        }
         if (wi::input::Press(wi::input::KEYBOARD_BUTTON_F1)) { OpenScreenWizard(); return; }
         UpdateControls(canvas,dt);
         if(hurtEditor_&&hurtEditor_->IsVisible()){hurtEditor_->Update(canvas,dt);return;}
@@ -2645,7 +2742,7 @@ namespace renegade::studio
         toolboxFilter_ = toolboxSearchInput_.GetValue();
         if (screenSettingsPicker_.IsOpen())
         {
-            screenSettingsPicker_.Update();
+            screenSettingsPicker_.UpdateGuided(canvas);
             return;
         }
         if (basicActionPicker_.IsOpen())
@@ -2655,7 +2752,7 @@ namespace renegade::studio
         }
         if (destinationPicker_.IsOpen())
         {
-            destinationPicker_.Update();
+            destinationPicker_.UpdateGuided(canvas);
             return;
         }
         const XMFLOAT4 pointer = wi::input::GetPointer();
@@ -3043,9 +3140,10 @@ namespace renegade::studio
         // Inspector and collapse handle, while child pickers remain topmost.
         if (!HasOpenPopup() && !overlayInputBlocked_) designerHelp_.Render(canvas, cmd);
         ApplyScissor(canvas, scissorRect, cmd);
-        screenSettingsPicker_.Render(cmd);
+        workspaceTour_.Render(canvas,{},cmd);
+        screenSettingsPicker_.RenderGuided(canvas,cmd);
         basicActionPicker_.Render(cmd);
-        destinationPicker_.Render(cmd);
+        destinationPicker_.RenderGuided(canvas,cmd);
         if(carouselEditor_&&carouselEditor_->IsVisible())carouselEditor_->Render(canvas,cmd);
         if(liquidEditor_&&liquidEditor_->IsVisible())liquidEditor_->Render(canvas,cmd);
         if(navigationEditor_&&navigationEditor_->IsVisible())navigationEditor_->Render(canvas,cmd);
@@ -3247,10 +3345,8 @@ namespace renegade::studio
                 InsertUiPrefab((std::filesystem::u8path(wi::helper::GetExecutablePath()).parent_path()/"Content/UI/Prefabs/LiquidFill").generic_u8string());break;
             case ScreenToolboxAction::Minimap:
             {
-                auto widget=bridge::MakeWorldMinimapWidget();bridge::StableId created;std::string error;
-                widget.rect.x=std::max(12.f,session_->Document().designWidth-304.f);
-                if(!session_->CreateWidget(std::move(widget),false,created,error)){SetStatus(error);break;}
-                SelectWidget(created);RefreshAfterMutation("MINIMAP CREATED // STYLE / FONT OPENS MAP SETTINGS");break;
+                CreateMinimap();
+                break;
             }
             case ScreenToolboxAction::PlayerHurt:
             {
@@ -3701,6 +3797,7 @@ namespace renegade::studio
                         selectedWidgetId_!=selectedButton || !chooseRouteContext_ || !chooseRouteContext_(id)) return;
                     routeContext_=id; OpenDestinationPicker(wizard);
                 });
+            if(wizard) destinationPicker_.Annotate("Choose the flow context","Select the Story Flow node that owns this button route.","The next choice sets where its click goes.");
             return;
         }
         std::vector<RenegadeScreenChoicePicker::Choice> choices;
@@ -3760,6 +3857,7 @@ namespace renegade::studio
                 else SetStatus("STORYFLOW DESTINATION ALREADY LINKED");
                 if (wizard) OpenWizardTasks();
             });
+        if(wizard) destinationPicker_.Annotate("Wire the button","Choose the screen this button should open.","Test the connection in interactive Preview.");
     }
 }
 

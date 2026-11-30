@@ -26,6 +26,14 @@ int main() {
     const auto potionId=inventory.FindContainer("player")->stacks[0].instanceId;
     const auto keyId=inventory.FindContainer("player")->stacks[1].instanceId;
     const auto woodId=inventory.FindContainer("chest")->stacks[0].instanceId;
+    InventoryAuthoringItem rifle;
+    rifle.id="rifle";rifle.name="Rifle";rifle.kind=InventoryItemKind::Equipment;
+    rifle.equipmentAssetId="14ca160b-209b-4b9d-9285-051a5f0756f4";
+    catalogue.items.push_back(rifle);
+    CHECK(inventory.RegisterItem(MakeRuntimeInventoryDefinition(rifle))==InventoryResult::Success);
+    CHECK(inventory.Add("player","rifle",1)==InventoryResult::Success);
+    auto equip=DescribeInventoryItemActions(inventory,catalogue,"player",inventory.FindContainer("player")->stacks.back().instanceId,true);
+    CHECK(equip.options.front().title=="Equip" && equip.options.front().enabled);
     const auto player=DescribeInventoryItemActions(inventory,catalogue,"player",potionId,false);
     CHECK(player.options.size()==3 && player.options[0].enabled);
     CHECK(!player.options[1].enabled && !player.options[2].enabled);

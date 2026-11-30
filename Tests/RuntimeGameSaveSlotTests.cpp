@@ -44,6 +44,16 @@ int main() {
     }
     CHECK(RuntimeGameSaveSlot::ReadQuick(local,saveDataId,
         productId,sceneId,retrieved,error));
+    RuntimeGameSaveState menuSave;
+    CHECK(!RuntimeGameSaveSlot::ReadProjectQuick(local,saveDataId,GenerateStableId(),menuSave,error));
+    CHECK(menuSave.sceneId.empty());
+    CHECK(RuntimeGameSaveSlot::ReadProjectQuick(local,saveDataId,productId,menuSave,error));
+    CHECK(menuSave.sceneId==sceneId);
+    CHECK(retrieved.inventoryEquipmentBytes.empty());
+    written.inventoryEquipmentBytes=R"({"ammo":{"stack-1":17},"active":"stack-1"})";
+    CHECK(RuntimeGameSaveSlot::WriteQuick(local,saveDataId,written,error));
+    CHECK(RuntimeGameSaveSlot::ReadQuick(local,saveDataId,productId,sceneId,retrieved,error));
+    CHECK(retrieved.inventoryEquipmentBytes==written.inventoryEquipmentBytes);
     CHECK(retrieved.inventoryBytes==written.inventoryBytes);
     CHECK(retrieved.dialogueBytes==written.dialogueBytes);
     CHECK(retrieved.retiredWorldBytes==written.retiredWorldBytes);
@@ -55,6 +65,16 @@ int main() {
         GenerateStableId(),sceneId,retrieved,error));
     CHECK(!RuntimeGameSaveSlot::ReadQuick(local,saveDataId,
         productId,GenerateStableId(),retrieved,error));
+    auto levelTwo=written;
+    levelTwo.sceneId=GenerateStableId();
+    levelTwo.campaignBytes=R"({"node":"level-two","state":{"quest.done":"yes"}})";
+    CHECK(RuntimeGameSaveSlot::WriteQuick(local,saveDataId,levelTwo,error,2));
+    CHECK(RuntimeGameSaveSlot::ReadProjectQuick(local,saveDataId,productId,retrieved,error,2));
+    CHECK(retrieved.sceneId==levelTwo.sceneId && retrieved.campaignBytes==levelTwo.campaignBytes);
+    CHECK(!RuntimeGameSaveSlot::ReadProjectQuick(local,saveDataId,productId,retrieved,error,1));
+    CHECK(!RuntimeGameSaveSlot::WriteQuick(local,saveDataId,levelTwo,error,4));
+    CHECK(RuntimeGameSaveSlot::ReadQuick(local,saveDataId,productId,sceneId,retrieved,error));
+    CHECK(retrieved.campaignBytes.empty());
     auto bad=written;
     bad.playerHealth=200.0f;
     CHECK(!RuntimeGameSaveSlot::WriteQuick(local,saveDataId,bad,error));

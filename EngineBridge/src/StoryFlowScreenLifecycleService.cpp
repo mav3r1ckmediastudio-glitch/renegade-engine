@@ -298,9 +298,16 @@ namespace
             AddButton(document, "main_menu", "MAIN MENU", 380.0f);
             break;
         case StoryFlowScreenTemplate::SaveLoad:
-            AddButton(document, "save", "SAVE", 260.0f);
-            AddButton(document, "load", "LOAD", 340.0f);
-            AddButton(document, "back", "BACK", 420.0f);
+            AddButton(document, "game.load.quick", "Quick save", 185.0f);
+            for (int slot=1;slot<=3;++slot) {
+                const auto number=std::to_string(slot);
+                const auto y=190.f+slot*76.f;
+                AddButton(document,"game.save."+number,"Save "+number,y);
+                document.widgets.back().rect.x=200.f;
+                AddButton(document,"game.load."+number,"Load "+number,y);
+                document.widgets.back().rect.x=680.f;
+            }
+            AddButton(document, "back", "BACK", 510.0f);
             break;
         case StoryFlowScreenTemplate::Credits:
             AddText(document, "Credits", "CREDITS", 340.0f, 240.0f, 600.0f, 72.0f);

@@ -4,6 +4,7 @@
 
 #include <wiLua.h>
 
+#include "renegade/bridge/CharacterService.h"
 #include "renegade/bridge/FlightVehicleService.h"
 #include "renegade/bridge/PhysicsLuaService.h"
 #include "renegade/bridge/PhysicsService.h"
@@ -129,6 +130,12 @@ int main()
         return Fail("Lua physics contract returned unsafe or incorrect runtime state");
     }
 
+    const auto character = scene.Entity_CreateTransform("Lua gib fixture");
+    renegade::bridge::MakeCharacterCommand makeCharacter(scene, character, {});
+    if (!makeCharacter.Execute()) return Fail("could not create Lua gib fixture");
+    lua_pushinteger(L, static_cast<lua_Integer>(character));
+    lua_setglobal(L, "gib_fixture");
+
     lua_pushinteger(L, static_cast<lua_Integer>(setupEntity));
     lua_setglobal(L, "authoring_fixture");
     lua_pushinteger(L, static_cast<lua_Integer>(mesh));
@@ -136,6 +143,16 @@ int main()
     if (!RunScript(L, R"lua(
         local p = renegade.physics
         local e = authoring_fixture
+        local model = "12345678-1234-4234-8234-123456789abc"
+        assert(p.get_character_gibs(gib_fixture).enabled == false)
+        assert(p.set_character_gibs(gib_fixture, {enabled=true, models={model}, lifetime=3}))
+        assert(p.set_character_gibs(gib_fixture, {scatter=0}))
+        local settings = p.get_character_gibs(gib_fixture)
+        assert(settings.enabled and settings.models[1] == model and settings.scatter == 0 and settings.lifetime == 3)
+        assert(not p.set_character_gibs(gib_fixture, {scatter=11}))
+        assert(not p.set_character_gibs(gib_fixture, {models={model, model}}))
+        assert(p.get_character_gibs(gib_fixture).models[1] == model)
+        assert(p.get_character_gibs(mesh_fixture) == nil)
         assert(p.get_rigid_body_settings(e) == nil)
         assert(p.add_rigid_body(e, { mass = 8, box_half_extents = { x = 2, y = 3, z = 4 } }))
         assert(p.set_rigid_body_settings(e, { mass = 12, box_half_extents = { y = 5 } }))

@@ -1,4 +1,16 @@
 #include "AICombatInspector.h"
+#include "renegade/bridge/CharacterGibSettings.h"
+#include "renegade/bridge/ModelImportCommitService.h"
+#include "renegade/bridge/ModelImportCandidateService.h"
+#include "renegade/bridge/ParticleEffectService.h"
+#include <windows.h>
+#include <commdlg.h>
+#include <fstream>
+#include <sstream>
+#include "renegade/bridge/AssetRegistryService.h"
+#include "CharacterPrefabStudioIntegration.h"
+#include "WeaponEditor/WeaponWorkspace.h"
+#include "renegade/bridge/CharacterPrefabService.h"
 
 #include "InspectorSectionFramework.h"
 #include "RenegadeStudioChrome.h"
@@ -23,6 +35,24 @@ namespace renegade::studio
         constexpr std::uint64_t IntrinsicMeleeWeaponSelection =
             std::numeric_limits<std::uint64_t>::max() - 1u;
 
+        class GibSettingsCommand final : public bridge::ICommand {
+        public:
+            GibSettingsCommand(wi::scene::Scene& scene,wi::ecs::Entity target,bridge::CharacterGibSettings next)
+                :scene_(scene),target_(target),next_(std::move(next)) {
+                if(auto* m=scene_.metadatas.GetComponent(target_);m && m->string_values.has(bridge::CharacterGibsKey))
+                    previous_=m->string_values.get(bridge::CharacterGibsKey);
+            }
+            bool Execute() override {std::string error;return bridge::SetCharacterGibs(scene_,target_,next_,error);}
+            void Undo() override {
+                if(auto* m=scene_.metadatas.GetComponent(target_)){
+                    if(previous_.empty())m->string_values.erase(bridge::CharacterGibsKey);
+                    else m->string_values.set(bridge::CharacterGibsKey,previous_);
+                }
+            }
+        private:
+            wi::scene::Scene& scene_;wi::ecs::Entity target_;
+            bridge::CharacterGibSettings next_;std::string previous_;
+        };
         class CombatInspector;
 
         class CombatSectionProvider final : public IInspectorSectionProvider
@@ -119,6 +149,65 @@ namespace renegade::studio
                 });
                 panel_->AddWidget(&weapon_);
 
+                setup_.Create("Open Weapon Setup");
+                setup_.SetText("Open Weapon Setup");
+                setup_.SetTooltip("Fit a weapon to this character and preview its animations.");
+                setup_.OnClick([this](const wi::gui::EventArgs&)
+                {
+                    ResolveSelection();
+                    auto* session = bridge::StudioSession::Current();
+                    if (!session || selectedCharacter_ == wi::ecs::INVALID_ENTITY)
+                        return;
+                    const auto& project = session->Projects().CurrentProject();
+                    std::string path, error;
+                    if (!bridge::ResolveCharacterModelAssetPath(session->Scenes().GetScene(),
+                            selectedCharacter_, project.rootPath, project.projectId, path, error))
+                    {
+                        SetStatus(error);
+                        return;
+                    }
+                    auto root = std::filesystem::u8path(project.rootPath);
+                    const auto character = selectedCharacter_;
+                    const auto id = bridge::PersistentEntityId(session->Scenes().GetScene(), character);
+                    weapons::ChooseCharacter(root, root / std::filesystem::u8path(path),
+                        [character, id, projectId = project.projectId](const auto& file,
+                            const auto& equipment, bool melee, std::string& status) {
+                            auto* current = bridge::StudioSession::Current();
+                            if (!current || !current->Projects().HasProject() ||
+                                current->Projects().CurrentProject().projectId != projectId ||
+                                bridge::PersistentEntityId(current->Scenes().GetScene(), character) != id)
+                            {
+                                status = "Reopen Weapon Setup from the character you want to publish.";
+                                return false;
+                            }
+                            return SaveSelectedCharacterPrefab(character, status, file.u8string(), equipment, melee);
+                        });
+                });
+                panel_->AddWidget(&setup_);
+
+                useGibs_.Create("Use gibs");
+                useGibs_.SetText("Use gibs");
+                useGibs_.SetTooltip("Replace this character with physical fragments on death.");
+                useGibs_.OnClick([this](const wi::gui::EventArgs& args) {
+                    auto s=gibs_;s.enabled=args.bValue;CommitGibs(s);
+                });
+                panel_->AddWidget(&useGibs_);
+                scatter_.Create(0,10,5,20,"Gib scatter","Scatter force");
+                scatter_.SetTooltip("Zero lets fragments fall under gravity. Higher values add outward impulse.");
+                scatter_.OnValueCommitted([this](float value){auto s=gibs_;s.scatter=value;CommitGibs(s);});
+                panel_->AddWidget(&scatter_);
+                lifetime_.Create(1,120,20,119,"Gib lifetime","Lifetime (seconds)");
+                lifetime_.SetTooltip("Seconds before the fragments are removed. The dropped weapon stays in the level.");
+                lifetime_.OnValueCommitted([this](float value){auto s=gibs_;s.lifetime=value;CommitGibs(s);});
+                panel_->AddWidget(&lifetime_);
+                gibCollection_.Create("Gib collection");
+                gibCollection_.SetTooltip("Choose stock fragments, add or import meshes, or load and save a named collection.");
+                gibCollection_.OnClick([this](const wi::gui::EventArgs&){ChooseGibCollection();});
+                panel_->AddWidget(&gibCollection_);
+                gibEffect_.Create("Gib particle effect");
+                gibEffect_.SetTooltip("Optional particle preset played when this character breaks apart.");
+                gibEffect_.OnClick([this](const wi::gui::EventArgs&){ChooseGibEffect();});
+                panel_->AddWidget(&gibEffect_);
                 canFlee_.Create("AI Combat Can Flee");
                 canFlee_.SetText("CAN FLEE");
                 canFlee_.OnClick([this](const wi::gui::EventArgs& args)
@@ -164,7 +253,7 @@ namespace renegade::studio
 
             [[nodiscard]] float Measure() const noexcept
             {
-                return 230.0f;
+                return 298.0f + (gibs_.enabled ? 136.0f : 0.0f);
             }
 
             void Refresh()
@@ -177,6 +266,14 @@ namespace renegade::studio
                 const auto settings = bridge::CaptureCharacterSettings(
                     scene, selectedCharacter_);
 
+                std::string gibError;
+                if(!bridge::ReadCharacterGibs(scene,selectedCharacter_,gibs_,gibError)){SetStatus(gibError);gibs_={};}
+                useGibs_.SetCheck(gibs_.enabled);
+                if(!scatter_.IsDragging())scatter_.SetValue(gibs_.scatter);
+                if(!lifetime_.IsDragging())lifetime_.SetValue(gibs_.lifetime);
+                gibCollection_.SetText(gibs_.models.empty() ? "Collection: Stock (11 meshes)" :
+                    "Collection: "+(gibs_.collectionName.empty()?std::string("Custom"):gibs_.collectionName)+" ("+std::to_string(gibs_.models.size())+")");
+                gibEffect_.SetText(gibs_.particle.empty()?"Death particle: None":"Death particle: "+EffectName());
                 style_.SetSelectedByUserdataWithoutCallback(
                     static_cast<std::uint64_t>(settings.combatStyle));
                 canFlee_.SetCheck(settings.canFlee);
@@ -310,6 +407,7 @@ namespace renegade::studio
                 place(style_);
                 place(weaponLabel_, 20.0f);
                 place(weapon_);
+                place(setup_);
                 const float half = (width - 8.0f) * 0.5f;
                 canFlee_.SetVisible(true);
                 canFlee_.SetPos(XMFLOAT2(x, y));
@@ -319,14 +417,16 @@ namespace renegade::studio
                 canSurrender_.SetSize(XMFLOAT2(half, 28.0f));
                 y += 34.0f;
                 place(descriptor_, 42.0f);
+                place(useGibs_);
+                if(gibs_.enabled){place(gibCollection_);place(scatter_);place(lifetime_);place(gibEffect_);}
             }
 
         private:
             [[nodiscard]] std::vector<wi::gui::Widget*> Widgets()
             {
                 return {
-                    &header_, &status_, &style_, &weaponLabel_, &weapon_,
-                    &canFlee_, &canSurrender_, &descriptor_};
+                    &header_, &status_, &style_, &weaponLabel_, &weapon_, &setup_,
+                    &canFlee_, &canSurrender_, &descriptor_, &useGibs_, &scatter_, &lifetime_, &gibEffect_, &gibCollection_};
             }
 
             void ResolveSelection()
@@ -339,6 +439,8 @@ namespace renegade::studio
                 if (bridge::IsRenegadeCharacter(session->Scenes().GetScene(), selected))
                     selectedCharacter_ = selected;
             }
+
+            #include "CharacterGibInspector.inc"
 
             void AssignCombatStyle(const bridge::CombatStyle value)
             {
@@ -452,7 +554,13 @@ namespace renegade::studio
             std::function<void()> requestRefresh_;
             std::function<void(std::string)> setStatus_;
             wi::ecs::Entity selectedCharacter_ = wi::ecs::INVALID_ENTITY;
+            bridge::CharacterGibSettings gibs_;
+            SceneInspectorCheckBox useGibs_;
+            SceneInspectorSlider scatter_,lifetime_;
+            SceneInspectorButton gibCollection_,gibEffect_;
+            std::string effectId_,effectName_;
             SceneInspectorButton header_;
+            SceneInspectorButton setup_;
             wi::gui::Label status_;
             SceneInspectorComboBox style_;
             wi::gui::Label weaponLabel_;

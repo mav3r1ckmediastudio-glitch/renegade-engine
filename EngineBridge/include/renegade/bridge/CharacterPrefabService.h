@@ -40,6 +40,9 @@ namespace renegade::bridge
         std::vector<CharacterPrefabScriptProperty> properties;
     };
 
+    inline constexpr const char* FittedWeaponEquipmentKey = "renegade.character.weapon.equipment";
+    inline constexpr const char* FittedWeaponSceneKey = "renegade.character.weapon.scene";
+
     struct CharacterPrefabDocument
     {
         std::string formatIdentifier = CharacterPrefabFormat;
@@ -47,6 +50,9 @@ namespace renegade::bridge
         StableId projectId;
         StableId assetId;
         StableId baseCharacterAssetId;
+        std::string gibSettings;
+        StableId fittedSceneAssetId;
+        StableId playerEquipmentId;
         CharacterAuthoringSettings settings;
         std::string advancedOverrides;
         std::vector<CharacterPrefabScriptTemplate> scripts;
@@ -61,6 +67,10 @@ namespace renegade::bridge
         std::string prefabName;
         const ScriptDocument* scriptDocument = nullptr;
         ProjectDocumentTransactionHook transactionHook;
+        // Optional native preview snapshot. Stored atomically with the portable prefab.
+        std::string fittedSceneFile;
+        StableId playerEquipmentId;
+        CombatStyle fittedStyle = CombatStyle::None;
     };
 
     struct CharacterPrefabSaveResult
@@ -105,6 +115,10 @@ namespace renegade::bridge
         }
     };
 
+    [[nodiscard]] bool ResolvePrefabWeaponSettings(
+        wi::scene::Scene& scene, wi::ecs::Entity character, const CharacterPrefabDocument& prefab,
+        CharacterAuthoringSettings& settings, std::string& error);
+
     [[nodiscard]] bool SerializeCharacterPrefab(
         const CharacterPrefabDocument& document,
         std::string& json,
@@ -117,6 +131,11 @@ namespace renegade::bridge
 
     [[nodiscard]] bool IsCharacterPrefabProjectPath(
         const std::string& projectRelativePath) noexcept;
+
+    [[nodiscard]] bool ResolveCharacterModelAssetPath(
+        const wi::scene::Scene& scene, wi::ecs::Entity character,
+        const std::string& projectRoot, const StableId& projectId,
+        std::string& relativePath, std::string& error);
 
     [[nodiscard]] CharacterPrefabSaveResult SaveCharacterPrefab(
         const CharacterPrefabSaveRequest& request);

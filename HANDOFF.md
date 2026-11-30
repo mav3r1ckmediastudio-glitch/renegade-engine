@@ -1,3 +1,86 @@
+# PR 208 assistant verification | 30 November 2026
+
+At cc0b1aa6 both hosted Windows baseline builds passed. Studio Debug passed 340 of 342 tests and Studio Release passed 356 of 358. The packaged assistant and workflow suite failed in both. DESIGN reproduced both failures. The affected guide text and source anchors were reviewed against the current implementation. Refreshed 18 whole-file evidence hashes across four files for the OBJ/character importer, player prefab, equipment and surface instructions. The packaged knowledge, workflow, river knowledge, assistant source, recovery package and client routing CTests then passed in both local configurations (6/6 each). The packaged tampering rejection remains covered. Monitor all four checks on the replacement head of PR 208.
+
+# Numbered weapons, map pickups and creator loot | 30 November 2026
+
+Implementation commits `0d24034a` and `b80f1c3b` follow the packaged campaign fix `3efa834b`. Use `git diff --name-only 3efa834b..b80f1c3b` for the changed files. The pickup and loot authoring workflow is documented in `docs/NPC_WEAPON_LOOT_AND_GIBS.md`.
+
+On DESIGN, Release Studio and Runtime compiled. Inventory pickup authoring (including table Undo, Redo and scene reopen), world pickup controller, Story Flow, project UI scaffold and save slots passed CTest. Standalone InventoryCore passed the rollback and already-rolled-empty tests. The private Release graphics test published a real SG553, placed two instances with separate stable IDs, reopened the scene and collected each by its configured interaction. In the nine-item case, standing on a declined weapon produced one offer across 90 frames. Leaving and returning allowed another offer. A failed equip restored the original backpack and model count. Exchanging, saving, restoring the dropped model and exchanging back recovered both ammo values without duplicate drops.
+
+The 94-file package loaded a legacy SG553 save from the title, travelled to Depot, saved to manual slot 1, cold-launched to that slot and travelled back. The saved flow flag, health 62, one round, three crystals, distinct chest contents and retired NPC/weapon identities survived. The 102-file variant showed the actual SG553/M416 slot 4 exchange prompt, filled slot 2 first, and exchanged the rifles back after cold launch with one and seven rounds respectively. At b80f1c3b the complete 102-file packaged route passed in Release. It filled the slot 2 gap, cancelled and accepted the M416 in slot 4, reopened from the title, exchanged back, crossed to Depot, searched the crate, collected two keys and returned to the first level. The nine numbered slots and local drops matched the saved identities and quantities. The NPC quest drop and the M416 spawn each rolled once. The key travelled in the backpack. The prompt screenshot was inspected in the running DX12 game. All six focused Release CTests passed, as did the real-model native placement/exchange suite. See BUILD/loot-final-full-play.log, loot-final-native.log and loot-final-tests.log. Final Windows validation used b8f58fd2 with the published-equipment package regression compiled separately in ca4142b9. Studio and Runtime built in Debug and Release, both Studio startup checks exited 0, and all eight focused CTests passed in each configuration. The eight cover pickup/loot authoring, world pickup saves, inventory projection, inventory dependencies, Story Flow, equipment, the UI scaffold and save slots. The 59 Release source checks and the standalone inventory core test passed. Both Debug and Release packages reopened manual slot 1 from the title and restored the rifle and level state on return. The first successful quick-save after returning to the heavier level was observed after 32.4 seconds in Debug and 10.2 seconds in Release. See BUILD/loot-accept-debug-return.log and BUILD/loot-accept-release-play.log. Repeated the full 102-file package on b8f58fd2 after integrating main. All checks passed in BUILD/loot-accept-full-play.log, including the cold title load, both models and ammo in slot 4, crate search and collection, and comparison of the original level?s drops after returning.
+
+For the local fixtures use `python BUILD/verification/build-pickup-proof.py`, then `python BUILD/verification/build-weapon-campaign.py` and `python BUILD/verification/weapon-campaign-play.py`. Set `RENEGADE_LOOT_PROOF=1` only for the alternate package and use `python BUILD/verification/loot-campaign-play.py` on that package. All private models, saves, test drivers and new screenshots live under ignored BUILD. Check active processes and the newest BUILD/loot-*.log before resuming. The dirty WickedEngine submodule is unrelated.
+
+# Packaged campaign combat and equipment | 30 November 2026
+
+A 93-file Windows Release game now passes the two-level cold-launch test with a published SG553. The private initial save has the NPC dead, its rifle collected and equipped with one round, three crystals and 62 health. Loaded it from the title screen, travelled to Depot, wrote manual slot 1, closed the executable, relaunched, selected slot 1 from the title Load screen and returned to the starting level. Fresh gameplay saves on both sides of the restart recorded the same rifle stack, one round, 62 health and three crystals. Each chest retained its own quantity (five or nine). The source NPC and pickup retained their original dead and collected identities.
+
+Build Game records the equipment setup and effects as direct registry dependencies. Runtime now checks those edges against the published loadout. Scene combat discovery runs before applying saved health. The world-drop preflight uses the saved inventory definitions, including items carried into the level. Changed files are listed by git show --stat on the corresponding commit.
+
+Reproduce locally on DESIGN with the ignored BUILD/verification/build-weapon-campaign.py and weapon-campaign-play.py fixtures after building RenegadeRuntime Release. The fixture uses the local EquipmentProject. Gameplay evidence is in BUILD/weapon-campaign-retry.log. The focused EquipmentAsset CTest also passes, including its missing-resource-edge rejection. Remaining work includes creator loot and numbered weapon pickup exchanges, then full Debug/Release and PR acceptance.
+
+# Campaign persistence and compiled game Load screen | 30 November 2026
+
+Implementation d2871319 adds campaign inventory transfer, per-scene saved inventory and world state, persistent dead NPC identities, project-owned save slots, saved Story Flow node/condition state, and editable save/load actions. The following fix keeps disabled empty-slot buttons in the Screen focus order so a partly filled Load screen opens.
+
+Verified on Windows Release with the normal Runtime, four focused CTests (RenegadeRuntimeGameSaveSlotTests, RenegadeRuntimeFlowTests, RenegadeWorldPickupControllerTests, RenegadeProjectUiScaffoldTests) and the standalone RenegadeInventoryCoreTests. Configure the latter with cmake -S Tests/InventoryCoreStandalone -B BUILD/campaign-core. Build with cmake --build BUILD/renegade --config Release --target RenegadeRuntime RenegadeRuntimeGameSaveSlotTests RenegadeRuntimeFlowTests RenegadeWorldPickupControllerTests RenegadeProjectUiScaffoldTests. Run ctest --test-dir BUILD/renegade -C Release -R 'RuntimeGameSaveSlotTests|RuntimeFlowTests|WorldPickupControllerTests|ProjectUiScaffoldTests' --output-on-failure.
+
+The private CampaignPackage fixture staged a 72-file Windows game with the production package planner and Runtime executable. The campaign-play fixture exercised keyboard input on the game window. Title -> New Game -> Starter Level -> Depot retained three backpack crystals and switched chest contents from five to nine. F5 wrote the quick-save. Pause -> Save Game wrote slot 1. Closed the executable; relaunched from the package; Title -> Main Menu -> Load -> slot 1 reopened Depot. Returned to Starter Level, saved again, and verified three backpack crystals and five in its chest. Two-level equipped weapon/ammo, pickup retirement, combat health and dead NPCs still need combined packaged acceptance. Stock gib textures cleared by owner; private source fixtures must stay local.
+
+Next implement creator-authored loot tables for NPCs, containers, spawned loot and quest items with persistent rolls. Include hand-placed library weapon world models as collectable scene objects. Per placement choose Press E or On Touch. Allocate the lowest free key 1-9 including gaps. If all nine are occupied, offer to drop the currently equipped weapon. Accept exchanges models and preserves per-instance ammunition; cancel leaves both items alone, and walking over a declined pickup must not immediately reopen its prompt. Verify two independent placements, saved slots, level revisits and cold loading. Current numbered keys still select only authored starting slots; the inventory equip path has a single transient weapon presentation slot.
+
+Local verification only for this checkpoint. Studio and Runtime Debug/Release, complete gameplay and hosted PR checks are pending.
+
+# NPC weapon fitting, equipped-weapon loot and death fragments | 30 November 2026
+
+Feature branch `feature/npc-equipment-loot`. Implementation `10c8e490`, stock collection `d7ba13d6` and quick-load controller correction `23f342da`. Run `git show --stat 10c8e490` and `git show --stat d7ba13d6` for the file lists. Creator and Lua instructions are in docs/NPC_WEAPON_LOOT_AND_GIBS.md. Screenshots from the Release applications are in docs/evidence/npc-equipment-loot/.
+
+Studio publishes fitted character prefabs from the character weapon workspace. Characters own their individual grip, PSP, animated attachment and action cues. The world rifle, inventory stack and player arms share one library equipment ID. A Test Level snapshot includes those inputs even when the player starts unarmed. Per-character stock or custom fragments and optional death particles are independent of the dropped weapon.
+
+## Reproduce
+
+Build Windows x64 Release with CMake. The application targets are `RenegadeStudio` and `RenegadeRuntime`. Build the named test executables and the RenegadeGate4SceneFixture target before running CTest. Both Release applications built. All 14 local CTest cases passed.
+
+```powershell
+ctest --test-dir BUILD/renegade -C Release -R 'PhysicsLuaTests|WorldPickup|GameSaveSlot|ItemContextActions|CW05CharacterPrefab|RenegadeTestLevelSnapshot|StudioUiPolicy|RenegadeCharacterAiFoundationTests' --output-on-failure
+ctest --test-dir BUILD/renegade -C Release -R 'RenegadeWindowsGameBuildProjectTests|RenegadeInventoryDependencyProviderTests|RenegadeDependencyTests' --output-on-failure
+```
+
+On DESIGN the private native acceptance fixture used an actual two-clip Shooter Pack soldier on terrain. Studio saved and reopened the rig and attached rifle, published the equipped prefab, placed two independent copies and prepared a Test Level. Runtime loaded that snapshot, registered shots from the fitted PSP, rejected collecting the live NPC's weapon, detached the rifle on death, walked into pickup range, collected and equipped it, accepted a first-person shot and restored one rifle with one round after quick load. Private SG553 and soldier source assets are required to repeat that exact visual fixture.
+
+The stock GLB has SHA-256 `0ed7cd16404f25cde44ae611ac82870cd6fec57654956da78a64d6ffad5441c0`. Stock scatter 0, 5 and 10 produced 11 native Jolt bodies. Expiry preserved the rifle pickup. The custom imported GLB and an authored project death particle survived Studio snapshot generation. Runtime spawned both, kept the dead controller inactive across quick load, and restored zero transient fragments. Two simultaneous stock deaths produced 22 bodies that all expired. Native Lua getter, partial update and rejection of invalid settings passed.
+
+## Follow-up
+
+Independently inspect the exact revision in Studio and Test Game. The supplied soldier has Idle and Fire. Walk/reload fitting, bow-string and crossbow latch interactions, thrown weapons, high-density fragment performance and a standalone exported Shooter Range playthrough need separate acceptance fixtures. Random loot tables, containers and quest-item drops remain post-alpha work.
+
+# Character weapon fitting | 29 November 2026
+
+Implementation checkpoint `b14a40a8` on `feature/npc-rifle-setup`. See `git show --stat b14a40a8` for the file list. Character Inspector > Combat > Open Weapon Setup resolves the prepared character's source asset into the isolated weapon workspace. Action cues are authored in seconds relative to the selected clip and saved in the .weapon document. Cues currently have no gameplay consumer. A character setup cannot be published through the FPS equipment publisher.
+
+Local Windows Release verification used `python npcfitbuild.py` and the private Shooter Range fixture via `python npc-proof-build.py`. Before the final finger mapping edit, Studio linked and the native fixture loaded the two-clip soldier, mounted the separate SG553 on mixamorig:RightHand, saved, reopened and checked the mount and two cue times. With the GPU drained and jobs shut down the fixture exited cleanly. The final WeaponWorkspace translation unit compiled. The final relink lost its existing Release object cache (LNK1181, DialogueEditorWindow.obj). A fresh final build, visual inspection through the Inspector and standalone gameplay verification remain outstanding.
+
+Next work: verify the mapped fingers on the visible rig, add selectable primary hand and equipment-part/socket targets to cues, connect runtime hold/release/strike state, and apply and publish the equipped character through the character prefab path. Verify save/place/reopen with independent prefabs and exercise a latched crossbow across two clips. No alpha acceptance or hosted CI result for this checkpoint.
+
+# UI Designer wizard interaction standard | 29 November 2026
+
+Changes in `8568b9f7` and `886e60e4` use the shared control tour throughout the Screen wizard. The file list is available through git show. The authoring standard is recorded in AGENTS.md and docs/UI_DESIGNER_GUIDANCE_RELEASE_REQUIREMENTS.md. The previous minimap and bottle handoff below describes the earlier release.
+
+Release Studio on DESIGN: opened a disposable Screen, created a Main Menu from a template, selected a button and changed its destination to Options. Added a bound health bar and followed the Inspector through Apply. In interactive Preview, clicked the re-routed button, reached Options and returned via the highlighted Close preview control to the wizard tasks. See docs/evidence/ui-designer-wizard-standard for entry, routing and Preview screenshots. WizardScaffoldTests.exe passed. CMake source contracts SceneUiGate2SourceContract, SceneUiGate6SourceContract (including importer review), StoryFlowGate10ProjectHomeCommandContract and StoryFlowJourneyRecovery9ASourceContract passed with `cmake -DRENEGADE_SOURCE_DIR=<checkout> -P Tests/<name>.cmake`. Separate hosted CI and independent alpha acceptance remain pending for this branch.
+
+# HUD editor spotlight tours
+
+Implementation `1d0c87d7` replaces the HUD guide pages with live overlays inside the minimap and liquid settings. Each tour has seven control groups. WORKSPACE: use Wizard > current screen, choose a HUD guide, then select the layer. Only an explicit Add creates an instance. Exit guide returns to ordinary editing with the current draft.
+
+Verified in native Windows Release Studio on a disposable screen. The minimap tour blocked an early click on dimmed Save, accepted a shape change inside the highlight, and followed the marker controls when the window resized. The bottle tour accepted Mana, exposed animation and preview fill, then saved the mana.current binding to disk. RenegadeMinimapTests.exe returned zero failures. Full-window evidence is in docs/evidence/ui-designer-hud-guides. Other wizard tasks retain their existing picker UI. Hosted CI and independent acceptance remain pending for this follow-up branch.
+
+# HUD wizard walkthroughs
+
+Implementation `b25aa09a` adds minimap and animated bottle guides to the Screen wizard. See the feature matrix and docs/UI_DESIGNER_GUIDANCE_RELEASE_REQUIREMENTS.md. The three Studio files and two authoring documents are listed in the implementation commit.
+
+On DESIGN the Release Studio executable linked, RenegadeMinimapTests.exe reported zero failures, and both guides were exercised in a disposable Screen. Added a minimap, opened its native settings and saved. Added an animated bottle, chose Health, previewed at 46%, saved and inspected the Screen on disk for the minimap and player binding. Native screenshots are in docs/evidence/ui-designer-hud-guides. Gameplay playback was not repeated for this editor-only change. Follow-up branch preserves the CI run for PR 207; integrate with the next alpha work.
+
 # UI Designer alpha wizard and contextual help | 28 November 2026
 
 Implementation `4be652a9` adds guided Screen creation, destination routing, HUD indicators and contextual tooltips on the shared behaviour and footstep branch. The owner approved the replacement water sounds for alpha. See docs/UI_DESIGNER_GUIDANCE_RELEASE_REQUIREMENTS.md for the authoring workflow and remaining release coverage.

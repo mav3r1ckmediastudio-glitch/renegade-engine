@@ -436,6 +436,19 @@ namespace renegade::runtime
             case CharacterIntent::Attack:
             {
                 StopNativeCharacter(*nativeCharacter);
+                if (combat->weapon.style == bridge::WeaponAiStyle::Ranged)
+                {
+                    const auto* target = FindCharacterMemory(*cognition, RuntimePlayerKnowledgeId);
+                    if (target && combat->hasDirectHostileTarget)
+                    {
+                        const auto position = nativeCharacter->GetPositionInterpolated();
+                        const float dx = target->lastKnownPosition.x - position.x;
+                        const float dz = target->lastKnownPosition.z - position.z;
+                        const float length = std::hypot(dx, dz);
+                        if (length > .0001f)
+                            nativeCharacter->SetFacing({dx / length, 0, dz / length});
+                    }
+                }
                 if (combat->weapon.style == bridge::WeaponAiStyle::Melee &&
                     meleePresentationReady && !meleePresentationReady(character.stableEntityId)) break;
                 CombatFireResult result;

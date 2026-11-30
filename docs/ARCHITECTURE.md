@@ -1,5 +1,11 @@
 # Architecture
 
+## Campaign state and authored loot (30 November 2026)
+
+A project save identifies its Story Flow document, current level node and flow state. Runtime transfers the player backpack, equipped numbered slot, per-instance ammunition and health across level entries. Each scene retains its own container stock, dead characters, collected placements and remaining world drops. Title and in-game Load actions read the same project-scoped save slots.
+
+A loot source has a persistent scene identity and a catalogue-backed table. The first roll creates a scene-local inventory container. Its existence records the roll, including an empty result. A successful world spawn withdraws that stack from the container. World pickups and remaining stock are saved together. A placed weapon uses its published equipment ID for both its inventory definition and its separate world model. Numbered slot ownership uses stack identity for collected weapons. Replacing a full slot stages the inventory exchange and prepares both presentations before committing it.
+
 ## Per-element manual Screen geometry (27 November 2026)
 
 ScreenLayoutMode::Manual gives a child explicit parent-relative geometry while preserving its identity, parent and reserved automatic-layout slot. EngineBridge's shared resolver applies it to rendering and pointer geometry; sibling allocations retain the same count/order. Creator-directed UpdateWidgetManually atomically changes the mode and rectangle only on a geometry edit. Ordinary managed-content edits remain automatic. The basic Studio Inspector and resize gestures opt into this service, and coalesced history restores both geometry and layout authority on Undo. New Title templates use a normal free Continue button. See SCREEN_MANUAL_GEOMETRY.md for verification and limits. Interactive Preview return is an explicit presentation lifecycle change: invalidate the editor viewport cache on reattachment, restore clip/layout, finish input gestures and wait for Preview input release before resuming authoring.
@@ -2668,3 +2674,7 @@ Hurt viewport correction: shared render-item layout maps hurt rectangles to actu
 ## UI button audio export closure (28 November 2026)
 
 MakeProjectDependencyReader treats an existing ButtonSounds.rui-audio sidecar as required project Data and its configured default/per-button clips as required Audio. The sidecar is resolved inside the project before reading. Missing clips and malformed settings remain explicit dependency failures; an absent optional sidecar preserves prior projects. Studio, Test Game and Build Game therefore consume the same authored sound settings rather than relying on editor-only file discovery. ProjectUiScaffoldTests exercises the production collector.
+
+## NPC equipment identity and loot
+
+A fitted character prefab owns its skeletal attachment and clip cues. The fitted weapon references the same published equipment asset used by first-person arms. Each placement gets an independent world entity. On death the world pickup transfers that equipment identity to the inventory stack. The runtime binds the player presentation and saves ammo against the stack instance. Death fragments and their optional particle effect have a separate lifetime. See docs/NPC_WEAPON_LOOT_AND_GIBS.md.

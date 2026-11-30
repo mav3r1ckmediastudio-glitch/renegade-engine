@@ -22,13 +22,30 @@ struct FingerFit {
     bool enabled=true;
     static const char* name(int index){static const char* names[]={"Thumb","Index","Middle","Ring","Little"};return names[index];}
     static const char* key(int index){static const char* names[]={"Foregrip","Magazine","Charging handle"};return names[index];}
-    void init(Scene& s){
+    void init(Scene& s,const bridge::HumanoidMappingState* mapping=nullptr){
+        using Bone=bridge::HumanoidBone;
         scene=&s;
         const char* names[]={"thumb","index","middle","ring","pinky"};
+        static constexpr Bone joints[2][5][3]={
+            {
+                {Bone::LeftThumbMetacarpal, Bone::LeftThumbProximal, Bone::LeftThumbDistal},
+                {Bone::LeftIndexProximal, Bone::LeftIndexIntermediate, Bone::LeftIndexDistal},
+                {Bone::LeftMiddleProximal, Bone::LeftMiddleIntermediate, Bone::LeftMiddleDistal},
+                {Bone::LeftRingProximal, Bone::LeftRingIntermediate, Bone::LeftRingDistal},
+                {Bone::LeftLittleProximal, Bone::LeftLittleIntermediate, Bone::LeftLittleDistal}
+            },
+            {
+                {Bone::RightThumbMetacarpal, Bone::RightThumbProximal, Bone::RightThumbDistal},
+                {Bone::RightIndexProximal, Bone::RightIndexIntermediate, Bone::RightIndexDistal},
+                {Bone::RightMiddleProximal, Bone::RightMiddleIntermediate, Bone::RightMiddleDistal},
+                {Bone::RightRingProximal, Bone::RightRingIntermediate, Bone::RightRingDistal},
+                {Bone::RightLittleProximal, Bone::RightLittleIntermediate, Bone::RightLittleDistal}
+            }
+        };
         for(int side=0;side<2;side++)for(int n=0;n<5;n++){
-            auto& f=fingers[side][n];f.hand=s.Entity_FindByName(side?"hand_r":"hand_l");f.valid=f.hand!=0;
+            auto& f=fingers[side][n];f.hand=mapping?mapping->bones[size_t(side?Bone::RightHand:Bone::LeftHand)]:s.Entity_FindByName(side?"hand_r":"hand_l");f.valid=f.hand!=0;
             for(int j=0;j<3;j++){
-                f.joints[j]=s.Entity_FindByName(std::string(names[n])+"_0"+std::to_string(j+1)+(side?"_r":"_l"));
+                f.joints[j]=mapping?mapping->bones[size_t(joints[side][n][j])]:s.Entity_FindByName(std::string(names[n])+"_0"+std::to_string(j+1)+(side?"_r":"_l"));
                 f.valid=f.valid&&s.transforms.Contains(f.joints[j]);
                 auto h=s.hierarchy.GetComponent(f.joints[j]);f.valid=f.valid&&h&&h->parentID==(j?f.joints[j-1]:f.hand);
             }
@@ -36,7 +53,12 @@ struct FingerFit {
                 auto d=s.transforms.GetComponent(f.joints[2])->translation_local;
                 // Export has no terminal tip bones: infer the pad from the last phalanx length.
                 float length=ArmFit::length(XMLoadFloat3(&d))*.7f;
-                f.endLocal={d.x<0?-length:length,0,0};
+                if(mapping){
+                    // Express the parent-to-last-joint direction in the distal joint's own space.
+                    const auto* distal=s.transforms.GetComponent(f.joints[2]);
+                    auto direction=XMVector3Rotate(XMLoadFloat3(&d),XMQuaternionConjugate(XMLoadFloat4(&distal->rotation_local)));
+                    f.endLocal=ArmFit::f3(direction*.7f);
+                }else f.endLocal={d.x<0?-length:length,0,0};
             }
             for(int j=0;j<3;j++){f.jointTarget[j]=wi::ecs::CreateEntity();s.transforms.Create(f.jointTarget[j]);}
             f.target=wi::ecs::CreateEntity();s.transforms.Create(f.target);s.names.Create(f.target).name=std::string(side?"Right ":"Left ")+name(n)+" fingertip target";

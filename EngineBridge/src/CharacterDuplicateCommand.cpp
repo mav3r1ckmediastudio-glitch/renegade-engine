@@ -179,6 +179,15 @@ namespace renegade::bridge
                 if (scene_->characters.Contains(duplicate_))
                     scene_->characters.Remove(duplicate_);
 
+                if (!characterSettings.weaponEntityId.empty()) {
+                    for (const auto& [original, copy] : duplicateSerializer.remap) {
+                        if (scene_->Entity_IsDescendant(copy, duplicate_) &&
+                            PersistentEntityId(*scene_, original) == characterSettings.weaponEntityId) {
+                            characterSettings.weaponEntityId = PersistentEntityId(*scene_, copy);
+                            break;
+                        }
+                    }
+                }
                 MakeCharacterCommand make(
                     *scene_, duplicate_, characterSettings);
                 std::string advancedError;

@@ -23,6 +23,26 @@ struct RuntimeWeaponEffects {
     using Scene=wi::scene::Scene;
     struct Burst {RuntimeShotProfile::Cue cue;Entity object=0;float age=0;XMFLOAT3 origin{},direction{};};
     std::vector<Burst> bursts;
+    struct NpcProfile {
+        RuntimeShotProfile effects;
+        Entity muzzle = 0, otherMuzzle = 0;
+        unsigned policy = 0, shot = 0;
+    };
+    std::map<std::string,NpcProfile> npcProfiles;
+    struct ActionCue {float seconds; std::string event,target;};
+    struct ActorCues {
+        std::string weaponId;
+        std::map<std::string,std::vector<ActionCue>> clips;
+        Entity previousClip=0;
+        uint64_t previousRequest=0;
+        float previousTime=0;
+    };
+    std::map<std::string,ActorCues> actorCues;
+    struct Tracer { Entity object; XMFLOAT3 origin, direction; float distance, travelled; };
+    std::vector<Tracer> tracers;
+    Entity tracerMesh = 0;
+    void NpcShot(Scene&, const std::string& shooter, XMFLOAT3 target, bool hit);
+    void UpdateTracers(Scene&,float dt);
     bridge::WeaponParticlePlayback particles;
     std::map<std::string,Entity> meshes;
     std::map<std::string,wi::audio::Sound> sounds;
@@ -32,7 +52,7 @@ struct RuntimeWeaponEffects {
         return pressed || (held && profile.automatic && ammo>0);
     }
     Entity Mesh(Scene& scene,const std::filesystem::path& path,bool casing);
-    void Prepare(Scene& scene,Entity root,const std::filesystem::path& project,const std::string& setup,RuntimeShotProfile& profile){
+    void Prepare(Scene& scene,Entity root,const std::filesystem::path& project,const std::string& setup,RuntimeShotProfile& profile,bool useFittedMarkers=false){
         if(setup.empty())return;
         std::ifstream in(project/setup);
         auto doc=nlohmann::json::parse(in,nullptr,false);
@@ -74,7 +94,7 @@ struct RuntimeWeaponEffects {
             }
         }
         // Refresh existing published markers with the creator's latest local edits.
-        if(doc.contains("launchSockets")){
+        if(!useFittedMarkers && doc.contains("launchSockets")){
             auto encoded=doc["launchSockets"];
             if(encoded.is_object() && encoded.contains("sockets") && encoded["sockets"].is_array()){
                 if(doc.contains("casingEjectionMarker"))encoded["sockets"].push_back(doc["casingEjectionMarker"]);
@@ -183,6 +203,7 @@ struct RuntimeWeaponEffects {
     }
     void Update(Scene& scene,float dt){
         if(dt<=0)return;
+        UpdateTracers(scene,dt);
         particles.Update(scene,dt);
         for(auto it=bursts.begin();it!=bursts.end();){
             auto& b=*it;float t=b.age-b.cue.time;b.age+=dt;

@@ -44,6 +44,7 @@
 #include "renegade/bridge/SceneComponentService.h"
 #include "renegade/bridge/InventoryItemCatalogueService.h"
 #include "renegade/bridge/InventoryPickupAuthoringService.h"
+#include "renegade/bridge/InventoryLootAuthoringService.h"
 #include "renegade/bridge/RenderSettingsService.h"
 #include "renegade/bridge/RenderLutService.h"
 #include "renegade/bridge/LightmapBakeService.h"
@@ -93,7 +94,7 @@ namespace renegade::studio
                 handGripPanel_.IsVisible() || equipmentPanel_.IsVisible() ||
                 weaponProjectilePanel_.IsVisible() || projectileCreatePanel_.IsVisible() ||
                 projectileTimingPanel_.IsVisible() || launchSocketPanel_.IsVisible() ||
-                pickupPanel_.IsVisible() || scenePrefabSavePanel_.IsVisible();
+                pickupPanel_.IsVisible() || lootPanel_.IsVisible() || scenePrefabSavePanel_.IsVisible();
             return ui::SceneOverlayState{levelWorkspaceActive_,projectHubVisible_,
                 projectLoadingOverlay_.IsVisible(),testLevelRuntime_.IsActive() || testLevelFrameSuspended_,
                 studioChrome_.IsPhysicsLabActive(),tool};
@@ -714,6 +715,9 @@ namespace renegade::studio
         void ChooseSelectedDecalTexture();
         void CreateMaterialInspector();
         void CreatePickupEditor();
+        void CreateLootEditor();
+        void OpenLootEditor();
+        void RefreshLootEntries();
         void OpenPickupEditor();
         void RefreshPickupEditor();
         void SavePickupItem();
@@ -1026,7 +1030,12 @@ namespace renegade::studio
         wi::gui::Label sceneMetadataLabel_;
         SceneInspectorComboBox sceneMetadataPreset_;
         SceneInspectorButton scenePickupButton_;
-        wi::gui::Window pickupPanel_;
+        wi::gui::Window pickupPanel_, lootPanel_;
+        wi::gui::Label lootStatus_;
+        SceneInspectorComboBox lootSource_,lootEntries_,lootItem_;
+        SceneInspectorTextInputField lootChance_,lootMinimum_,lootMaximum_;
+        SceneInspectorButton openLoot_,lootAdd_,lootRemove_,lootApply_,lootClose_;
+        bridge::InventoryLootTable lootDraft_;
         wi::gui::Label pickupTitle_, pickupWorldLabel_, pickupStatus_, pickupIconStatus_;
         SceneInspectorCheckBox pickupEnabled_, pickupRemove_;
         SceneInspectorComboBox pickupItemSelect_, pickupMethod_, pickupKind_, pickupEffect_;

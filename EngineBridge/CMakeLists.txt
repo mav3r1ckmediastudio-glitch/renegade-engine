@@ -55,6 +55,7 @@ add_library(RenegadeEngineBridge STATIC
     src/InventoryItemCatalogueService.cpp
     include/renegade/bridge/InventoryItemCatalogueService.h
     src/InventoryPickupAuthoringService.cpp
+    src/InventoryLootAuthoringService.cpp
     include/renegade/bridge/InventoryPickupAuthoringService.h
     src/WorldPickupController.cpp
     include/renegade/bridge/WorldPickupController.h
@@ -190,6 +191,7 @@ add_library(RenegadeEngineBridge STATIC
     src/WeatherEffectsTransitionService.cpp
     include/renegade/bridge/WeatherEffectsTransitionService.h
     include/renegade/bridge/SheetLightningService.h
+    src/CharacterGibSettings.cpp
     src/CharacterDuplicateCommand.cpp
     src/HumanoidRetargetService.cpp
     src/DiagnosticService.cpp

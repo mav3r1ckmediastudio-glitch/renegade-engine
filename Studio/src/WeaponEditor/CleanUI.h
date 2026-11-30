@@ -89,6 +89,7 @@
             if(fullIKEnabled())positionWeapon(true);
             else previewHandFit(true);
         });
+        if(character)cleanButton(characterEvents,"Action cues...","Add a cue to the current clip, jump to its frame, move it or remove it.",[this]{editCharacterCues();});
         cleanButton(publishWeapon,"Save Weapon to Library...","Publish an equippable weapon and a portable copy for other projects.",[this]{publishWeaponDialog();});
         cleanButton(cleanFrame,"Frame selection  [F]", "Frame the selected weapon, arm or hand. This changes only the camera.",[this]{frameCleanSelection();});
         const char* events[]={"Grab magazine","Seat magazine","Grab handle","Let go"};
@@ -104,7 +105,7 @@
         for(auto& w:armSelect)cleanSetVisible(w,false);for(auto& w:fingerLabels)cleanSetVisible(w,false);for(auto& w:fingerAngles)cleanSetVisible(w,false);for(auto& w:poseNumbers)cleanSetVisible(w,false);for(auto& w:cleanJoint)cleanSetVisible(w,false);
         cleanPlace(cleanBackground[0],0,0,width,viewportTop);cleanPlace(cleanBackground[1],0,68,left,height-68);cleanPlace(cleanBackground[2],edge,68,right,height-68);cleanPlace(cleanBackground[3],left,viewportBottom(),edge-left,height-viewportBottom());cleanPlace(cleanBackground[4],0,height-30,width,30);
         cleanSetVisible(title,false);cleanPlace(backToStudio,18,17,185,32);title.SetText("RENEGADE / WEAPONS");title.font.params.size=16;
-        cleanPlace(load,220,18,104,32);load.SetText("Open setup");cleanPlace(save,332,18,104,32);save.SetText("Save setup");
+        cleanPlace(load,220,18,104,32);load.SetText("Open setup");cleanPlace(save,332,18,104,32);save.SetText(character && publishCharacterFit ? "Save..." : "Save setup");
         for(int i=0;i<3;i++)cleanPlace(tools[i],460.f+i*109,18,103,32);
         cleanPlace(undoButton,802,18,72,32);cleanPlace(redoButton,882,18,72,32);
         cleanPlace(fullIKButton,width-130,18,112,32);
@@ -112,7 +113,7 @@
         for(int i=0;i<5;i++){cleanPlace(cleanItems[i],12,124.f+i*44,left-24,36);bool selected=i==0?selectedWeapon:i==1?fitSelection==5:i==2?cleanHandleSelected:i==3?fitSelection==1||fitSelection==3||(fitSelection>=6&&fingerSide==0):fitSelection==2||fitSelection==4||(fitSelection>=6&&fingerSide==1);cleanItems[i].SetEnabled(i<3||fullIKEnabled());styleControl(cleanItems[i],selected);}
         cleanPlace(view,12,370,left-24,34);view.SetText(first?"First-person / Orbit":"Orbit / First-person");
         cleanPlace(cleanFrame,12,414,left-24,34);
-        cleanSetVisible(cleanNote,false);cleanPlace(publishWeapon,12,470,left-24,36);publishWeapon.SetEnabled((assembled || (instance && hand)) && !editing);
+        cleanSetVisible(cleanNote,false);cleanPlace(publishWeapon,12,470,left-24,36);publishWeapon.SetEnabled(!character && (assembled || (instance && hand)) && !editing);
         const bool wideHeader=width>=1450.f;
         cleanPlace(cleanCameraHint,wideHeader?1096.f:left+18,wideHeader?19.f:70.f,wideHeader?width-1238.f:edge-left-36,30);
         cleanCameraHint.font.params.size=theme::CaptionSize;
@@ -225,6 +226,16 @@
         styleControl(fullIKButton,fullIKEnabled());
         if(height<880){cleanSetVisible(cleanNote,false);}
         layoutSurfaces(x,span,width);layoutFiring(x,span,tx,tw,y);layoutMelee(x,span,tx,tw,y);styleControl(surfaceButton,surfaceOpen);
+        if(character){
+            backToStudio.SetText("Back to Studio");
+            open.SetText("Add Weapon from Library");
+            if(model.empty())cleanDescription.SetText("Choose a saved player weapon and fit it to this character.");
+            cleanObjects.SetText("CHARACTER WEAPON SETUP");
+            if(model.empty())cleanInspector.SetText(preset.value("name",std::string{"Character"}));
+            cleanSetVisible(publishWeapon,false);
+            cleanPlace(characterEvents,12,470,left-24,36);
+            characterEvents.SetEnabled(!editing && arms.animations.GetCount()>0);
+        }
         if(assembled){
             for(auto& item:cleanItems)cleanSetVisible(item,false);
             for(auto& tool:tools)cleanSetVisible(tool,false);

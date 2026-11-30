@@ -1,4 +1,5 @@
 #include "CharacterPrefabStudioIntegration.h"
+#include "renegade/bridge/CharacterGibSettings.h"
 
 #include "renegade/bridge/CharacterPrefabService.h"
 #include "renegade/bridge/CommandService.h"
@@ -130,11 +131,19 @@ namespace renegade::studio
                 return false;
             }
 
+            if (!prefab.playerEquipmentId.empty()) scene.metadatas.GetComponent(instanceRoot)->bool_values.set(bridge::SceneAssemblyPreserveContentsKey,true);
+            if (!prefab.gibSettings.empty()) {
+                bridge::CharacterGibSettings gibs;
+                if(!bridge::DecodeCharacterGibs(prefab.gibSettings,gibs,error) ||
+                   !bridge::SetCharacterGibs(scene,instanceRoot,gibs,error))return false;
+            }
             const auto current = bridge::CaptureCharacterSettings(scene, instanceRoot);
-            if (current != prefab.settings)
+            bridge::CharacterAuthoringSettings resolved;
+            if (!bridge::ResolvePrefabWeaponSettings(scene, instanceRoot, prefab, resolved, error)) return false;
+            if (current != resolved)
             {
                 bridge::SetCharacterSettingsCommand settings(
-                    scene, instanceRoot, prefab.settings);
+                    scene, instanceRoot, resolved);
                 if (!settings.Execute())
                 {
                     error = "Character Prefab gameplay settings could not be applied.";
@@ -312,7 +321,8 @@ namespace renegade::studio
 
     bool SaveSelectedCharacterPrefab(
         const wi::ecs::Entity character,
-        std::string& status)
+        std::string& status, const std::string& fittedScene,
+        const std::string& equipmentId, bool melee)
     {
         auto* session = bridge::StudioSession::Current();
         if (session == nullptr || !session->Projects().HasProject())
@@ -354,6 +364,9 @@ namespace renegade::studio
         request.character = character;
         request.prefabName = std::move(prefabName);
         request.scriptDocument = scriptDocument;
+        request.fittedSceneFile = fittedScene;
+        request.playerEquipmentId = equipmentId;
+        request.fittedStyle = melee ? bridge::CombatStyle::Melee : bridge::CombatStyle::Ranged;
 
         const bridge::CharacterPrefabSaveResult result =
             bridge::SaveCharacterPrefab(request);
@@ -368,7 +381,7 @@ namespace renegade::studio
         // retain the successful governed save and let the normal browser refresh
         // reveal the prefab instead of using the obsolete three-argument API.
 
-        status = "CW-05 // CHARACTER PREFAB SAVED";
+        status = "Saved " + result.projectRelativePath;
         if (!result.warnings.empty())
             status += " // " + result.warnings.front();
         return true;

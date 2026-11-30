@@ -118,6 +118,7 @@ jobs:
           ./Tools/Build-Studio-Windows.ps1
           -Configuration ${{ matrix.configuration }}
           -Clean
+          -DiscardBuildObjectsAfterTests
           -ArtifactRoot "artifacts/studio/ci-${{ matrix.configuration }}"
 
       - name: Verify Renegade Studio process startup

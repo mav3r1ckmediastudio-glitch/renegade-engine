@@ -16,6 +16,7 @@
 #include "renegade/bridge/TerrainPropCollisionWorld.h"
 
 #include <wiLua.h>
+#include "renegade/bridge/CharacterGibLua.h"
 
 namespace
 {
@@ -1033,6 +1034,10 @@ namespace
         return 1;
     }
 
+    template<bool Write> int NativeCharacterGibs(lua_State* L) {
+        if(!Scene()){lua_pushnil(L);lua_pushstring(L,"No active scene.");return 2;}
+        return renegade::bridge::CharacterGibsLua(L,*Scene(),EntityArg(L,1),Write);
+    }
     void SetFunction(lua_State* L, const char* name, lua_CFunction function)
     {
         lua_pushcfunction(L, function);
@@ -1065,6 +1070,8 @@ namespace
         lua_setfield(L, -2, "contract_version");
 
         InstallPhysicsAuthoring(L);
+        SetFunction(L,"get_character_gibs",NativeCharacterGibs<false>);
+        SetFunction(L,"set_character_gibs",NativeCharacterGibs<true>);
         SetFunction(L, "get_world", LuaGetWorld);
         SetFunction(L, "set_enabled", LuaSetEnabled);
         SetFunction(L, "set_simulation_enabled", LuaSetSimulationEnabled);

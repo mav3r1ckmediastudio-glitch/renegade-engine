@@ -475,7 +475,9 @@ namespace renegade::bridge
                 }
             }
             SyncNativeCharacterPoseFromTransform(scene, record.entity);
-            character->SetActive(true);
+            // Quick-load can restore a dead NPC before the first AI sync.
+            // Preserve its death presentation when initializing the controller.
+            character->SetActive(character->health > 0);
         }
 
         state = std::move(candidate);

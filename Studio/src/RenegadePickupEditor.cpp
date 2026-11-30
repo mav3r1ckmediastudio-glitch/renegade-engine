@@ -151,14 +151,121 @@ void StudioRenderPath::CreatePickupEditor() {
     pickupRemove_.SetSize(XMFLOAT2(520, 28));
     pickupPanel_.AddWidget(&pickupRemove_);
     textInput(pickupDistance_, "Interaction Distance", "PRESS E DISTANCE (metres)", 633);
-    button(pickupApply_, "Apply World Pickup", "APPLY PICKUP", 20, 684);
-    button(pickupClose_, "Close Pickup Inspector", "CLOSE", 288, 684);
+    button(pickupApply_, "Apply World Pickup", "APPLY PICKUP", 20, 684, 162);
+    button(openLoot_, "Loot Table", "LOOT TABLE", 198, 684, 162);
+    openLoot_.OnClick([this](const wi::gui::EventArgs&){ OpenLootEditor(); });
+    button(pickupClose_, "Close Pickup Inspector", "CLOSE", 376, 684, 162);
     pickupApply_.OnClick([this](const wi::gui::EventArgs&) { ApplyPickupToScene(); });
     pickupClose_.OnClick([this](const wi::gui::EventArgs&) {
         pickupPanel_.SetVisible(false);
     });
     pickupPanel_.SetVisible(false);
     GetGUI().AddWidget(&pickupPanel_);
+    CreateLootEditor();
+}
+
+void StudioRenderPath::CreateLootEditor() {
+    lootPanel_.Create("Loot table",wi::gui::Window::WindowControls::DISABLE_TITLE_BAR);
+    lootPanel_.SetColor(PickupPanelColor,wi::gui::WIDGET_ID_WINDOW_BASE);
+    lootPanel_.SetSize({560,500});
+    const auto add=[this](auto& control,const char* name,float x,float y,float width) {
+        control.Create(name); control.SetPos({x,y}); control.SetSize({width,29});
+        lootPanel_.AddWidget(&control);
+    };
+    add(lootStatus_,"Loot status",20,14,520);
+    add(lootSource_,"Loot source",20,55,520);
+    lootSource_.AddItem("CONTAINER  /  SEARCH WITH E",0);
+    lootSource_.AddItem("NPC  /  DROP ON DEATH",1);
+    lootSource_.AddItem("SPAWN  /  ON LEVEL ENTRY",2);
+    add(lootEntries_,"Loot entries",20,102,520);
+    add(lootItem_,"Catalogue item",20,158,520);
+    add(lootChance_,"Chance",110,214,72);lootChance_.SetDescription("Chance % ");
+    add(lootMinimum_,"Minimum",282,214,72);lootMinimum_.SetDescription("Minimum ");
+    add(lootMaximum_,"Maximum",468,214,72);lootMaximum_.SetDescription("Maximum ");
+    add(lootAdd_,"Add or update entry",20,279,250);
+    add(lootRemove_,"Remove entry",288,279,252);
+    add(lootApply_,"Apply loot table",20,435,250);
+    add(lootClose_,"Close",288,435,252);
+    lootEntries_.OnSelect([this](const wi::gui::EventArgs& e){
+        const size_t choice=static_cast<size_t>(e.userdata);
+        if (!choice || choice>lootDraft_.entries.size()) return;
+        const auto& row=lootDraft_.entries[choice-1];
+        for (size_t i=0;i<pickupCatalogue_.items.size();++i) if (pickupCatalogue_.items[i].id==row.itemId)
+            lootItem_.SetSelectedByUserdataWithoutCallback(i);
+        lootChance_.SetValue(std::to_string(row.chancePercent));
+        lootMinimum_.SetValue(std::to_string(row.minimumQuantity));
+        lootMaximum_.SetValue(std::to_string(row.maximumQuantity));
+    });
+    lootAdd_.OnClick([this](const wi::gui::EventArgs&){
+        const auto item=lootItem_.GetSelected();
+        if (item<0 || size_t(item)>=pickupCatalogue_.items.size()) {
+            PickupStatus(lootStatus_,"Save a catalogue item first.");return;
+        }
+        bridge::LootEntry row;row.itemId=pickupCatalogue_.items[item].id;
+        auto chance=lootChance_.GetValue();
+        if (chance=="0") row.chancePercent=0;
+        else if (!PositiveField(chance,row.chancePercent)) {PickupStatus(lootStatus_,"Enter a chance from 0 to 100.");return;}
+        if (!PositiveField(lootMinimum_.GetValue(),row.minimumQuantity) ||
+            !PositiveField(lootMaximum_.GetValue(),row.maximumQuantity)) {PickupStatus(lootStatus_,"Enter a positive quantity range.");return;}
+        auto draft=lootDraft_;
+        const int selected=lootEntries_.GetSelected();
+        if (selected>0 && size_t(selected)<=draft.entries.size()) draft.entries[selected-1]=row;
+        else draft.entries.push_back(row);
+        std::string error;
+        if (!bridge::ValidateLootEntries(draft,error)) {PickupStatus(lootStatus_,error);return;}
+        lootDraft_=std::move(draft);RefreshLootEntries();
+        PickupStatus(lootStatus_,"Entry saved to draft. Apply to keep this table.");
+    });
+    lootRemove_.OnClick([this](const wi::gui::EventArgs&){
+        const int i=lootEntries_.GetSelected();
+        if (i<=0 || size_t(i)>lootDraft_.entries.size()) return;
+        lootDraft_.entries.erase(lootDraft_.entries.begin()+i-1);RefreshLootEntries();
+    });
+    lootApply_.OnClick([this](const wi::gui::EventArgs&){
+        if (!session_ || !session_->Projects().HasProject() ||
+            session_->Projects().CurrentProject().projectId!=pickupProjectId_ ||
+            !session_->Selection().HasSelection() || bridge::ResolveSceneComponentAuthoringRoot(
+                session_->Scenes().GetScene(),session_->Selection().SelectedEntity())!=pickupTarget_) {
+            PickupStatus(lootStatus_,"Reopen the loot table for the selected object.");return;
+        }
+        lootDraft_.source=static_cast<bridge::LootSource>(lootSource_.GetSelected());
+        if (!lootDraft_.entries.empty() && lootDraft_.source==bridge::LootSource::CharacterDeath &&
+            !session_->Scenes().GetScene().characters.Contains(pickupTarget_)) {
+            PickupStatus(lootStatus_,"Select an NPC to use Drop on Death.");return;
+        }
+        const bool ok=session_->Commands().Execute(std::make_unique<bridge::SetInventoryLootTableCommand>(
+            session_->Scenes().GetScene(),pickupTarget_,lootDraft_));
+        PickupStatus(lootStatus_,ok?"Loot table applied.":"Loot table unchanged.");
+        RefreshStatus();
+    });
+    lootClose_.OnClick([this](const wi::gui::EventArgs&){lootPanel_.SetVisible(false);});
+    lootPanel_.SetVisible(false);GetGUI().AddWidget(&lootPanel_);
+}
+
+void StudioRenderPath::RefreshLootEntries() {
+    lootEntries_.ClearItems();lootEntries_.AddItem("NEW ENTRY",0);
+    for (size_t i=0;i<lootDraft_.entries.size();++i) {
+        const auto& row=lootDraft_.entries[i];
+        const auto* item=bridge::FindInventoryAuthoringItem(pickupCatalogue_,row.itemId);
+        lootEntries_.AddItem((item?item->name:row.itemId)+"   "+std::to_string(row.chancePercent)+
+            "%   "+std::to_string(row.minimumQuantity)+" - "+std::to_string(row.maximumQuantity),i+1);
+    }
+    lootEntries_.SetSelectedWithoutCallback(0);
+}
+
+void StudioRenderPath::OpenLootEditor() {
+    std::string error;
+    if (!session_ || !bridge::ReadInventoryLootTable(session_->Scenes().GetScene(),pickupTarget_,lootDraft_,error)) {
+        PickupStatus(pickupStatus_,error);return;
+    }
+    lootSource_.SetSelectedWithoutCallback(static_cast<int>(lootDraft_.source));
+    lootItem_.ClearItems();
+    for (size_t i=0;i<pickupCatalogue_.items.size();++i) lootItem_.AddItem(pickupCatalogue_.items[i].name,i);
+    if (!pickupCatalogue_.items.empty()) lootItem_.SetSelectedWithoutCallback(0);
+    lootMinimum_.SetValue("1");lootMaximum_.SetValue("1");lootChance_.SetValue("100");
+    RefreshLootEntries();
+    PickupStatus(lootStatus_,"Each entry rolls once for this source.");
+    pickupPanel_.SetVisible(false);lootPanel_.SetVisible(true);
 }
 
 void StudioRenderPath::RefreshPickupEditor() {
@@ -252,6 +359,10 @@ void StudioRenderPath::SavePickupItem() {
         PickupStatus(pickupStatus_, "ERROR // Maximum stack must be 1 to 1,000,000.");
         return;
     }
+    if (!candidate.equipmentAssetId.empty() &&
+        (candidate.kind!=bridge::InventoryItemKind::Equipment || stack!=1)) {
+        PickupStatus(pickupStatus_,"A published weapon occupies one inventory slot.");return;
+    }
     candidate.maximumStack = stack;
     double weight = 0;
     if (!FloatField(pickupWeight_.GetValue(), weight)) {
@@ -305,6 +416,11 @@ void StudioRenderPath::ApplyPickupToScene() {
         return;
     }
     config.quantity = count;
+    const auto* metadata=session_->Scenes().GetScene().metadatas.GetComponent(pickupTarget_);
+    if (config.canCollect && metadata && metadata->string_values.has(bridge::WeaponPickupEquipmentKey) &&
+        (config.itemId!=metadata->string_values.get(bridge::WeaponPickupEquipmentKey) || count!=1 || !config.removeWhenCollected)) {
+        PickupStatus(pickupStatus_,"Use the matching weapon item, quantity one and remove after collection.");return;
+    }
     double metres = 0;
     if (!FloatField(pickupDistance_.GetValue(), metres) ||
         metres < 0.5 || metres > 20.0) {

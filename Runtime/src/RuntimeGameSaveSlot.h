@@ -10,6 +10,8 @@ struct RuntimeGameSaveState {
     std::string inventoryBytes;
     std::string retiredWorldBytes;
     std::string dialogueBytes;
+    std::string inventoryEquipmentBytes;
+    std::string campaignBytes;
     float playerHealth=100.0f;
     float playerMaxHealth=100.0f;
     bool playerDead=false;
@@ -26,7 +28,11 @@ public:
     // is the packaged identity, or the authoring project ID in Test Game.
     static bool WriteQuick(const std::string& localAppData,
         const std::string& saveDataId,const RuntimeGameSaveState& state,
-        std::string& error);
+        std::string& error,unsigned slot = 0);
+    // Used before entering a level, when the save supplies the scene identity.
+    static bool ReadProjectQuick(const std::string& localAppData,
+        const std::string& saveDataId,const std::string& expectedProjectId,
+        RuntimeGameSaveState& state,std::string& error,unsigned slot = 0);
     static bool ReadQuick(const std::string& localAppData,
         const std::string& saveDataId,
         const std::string& expectedProjectId,const std::string& expectedSceneId,

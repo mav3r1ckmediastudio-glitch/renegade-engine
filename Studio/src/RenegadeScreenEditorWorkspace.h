@@ -100,7 +100,9 @@ namespace renegade::studio
         const bridge::StableId& PreviewRouteContext() const {return routeContext_;}
         void OnCreateWizardScreen(std::function<void(size_t)> create) { createWizardScreen_ = std::move(create); }
         void ContinueWizardOn(const bridge::StableId& id) { wizardDocument_ = id; }
-        void OnPreviewRequested(std::function<void()> callback){previewRequested_=std::move(callback);}
+        void OnPreviewRequested(std::function<void(bool)> callback){previewRequested_=std::move(callback);}
+        void ResumeWizardTasks(){ OpenWizardTasks(); }
+        void OnWizardBasicInspector(std::function<void()> fn){showBasicInspector_=std::move(fn);}
         void OnUiBudgetsRequested(std::function<void()> callback){uiBudgetsRequested_=std::move(callback);}
         void OnPortableLibraryRequested(std::function<void(bool)> callback){portableLibraryRequested_=std::move(callback);}
         void ReportLibraryStatus(std::string message){SetStatus(std::move(message));}
@@ -161,7 +163,7 @@ namespace renegade::studio
         void SetOverlayInputBlocked(bool blocked) noexcept { overlayInputBlocked_ = blocked; }
         [[nodiscard]] bool HasOpenPopup() const noexcept
         {
-            return hurtEditorOpen_ || minimapEditorOpen_ || navigationEditorOpen_ || liquidEditorOpen_ || carouselEditorOpen_ || screenSettingsPicker_.IsOpen() || basicActionPicker_.IsOpen() ||
+            return workspaceTour_.Active() || hurtEditorOpen_ || minimapEditorOpen_ || navigationEditorOpen_ || liquidEditorOpen_ || carouselEditorOpen_ || screenSettingsPicker_.IsOpen() || basicActionPicker_.IsOpen() ||
                 destinationPicker_.IsOpen();
         }
         [[nodiscard]] bool IsFocusCanvas() const noexcept
@@ -218,7 +220,11 @@ namespace renegade::studio
         void LayoutControls();
         void UpdateControls(const wi::Canvas& canvas, float dt);
         void OpenScreenWizard();
+        void StartWizardElement(bool route=false);
+        void StartWizardPreview();
         void OpenWizardTasks();
+        void ChooseHudGuideLayer(bool minimap);
+        bool CreateMinimap();
         void ChooseWizardWidget(bool route);
         icons::Tooltip designerHelp_;
         RenegadeButton wizardButton_;
@@ -286,7 +292,9 @@ namespace renegade::studio
         bool minimapSuppressDrag_ = false;
         bool cameraPanning_ = false;
         XMFLOAT2 cameraLastPointer_ = {};
-        std::function<void()> previewRequested_;
+        std::function<void(bool)> previewRequested_;
+        std::function<void()> showBasicInspector_;
+        ScreenControlTour workspaceTour_;
         RenegadeButton previewButton_;
         RenegadeButton copyBackgroundButton_,cameraBackgroundButton_,panBackgroundButton_,videoLoop_,videoMute_;
         void ChooseBackgroundCamera();

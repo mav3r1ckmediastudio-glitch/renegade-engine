@@ -1,4 +1,5 @@
 #include "renegade/bridge/InventoryService.h"
+#include "renegade/bridge/InventoryLootTable.h"
 #include <cstdlib>
 #define CHECK(condition) do { if (!(condition)) { \
     std::cerr << "CHECK failed: " << #condition << " at line " << __LINE__ << "\n"; \
@@ -166,6 +167,47 @@ int main() {
     Expect(restored.RestoreSnapshot(goodSnapshot+"CORRUPTION"),
            InventoryResult::InvalidSnapshot,"trailing corruption");
     CHECK(restored.SerializeSnapshot() == goodSnapshot);
+
+    InventoryService levelB;
+    Expect(levelB.RegisterItem({"ore","Ore",20,0.0}),InventoryResult::Success,"level definition");
+    Expect(levelB.CreateContainer("chest"),InventoryResult::Success,"level chest");
+    Expect(levelB.Add("chest","ore",7),InventoryResult::Success,"local chest");
+    const auto oldLocal=Instance(levelB.FindContainer("chest"),"ore");
+    CHECK(oldLocal==potionId); // both levels independently allocated stack-1
+    std::map<std::string,std::string> relocated;
+    Expect(levelB.RestoreCampaignPlayer(restored,relocated),InventoryResult::Success,"campaign transfer");
+    CHECK(Instance(levelB.FindContainer("player"),"potion")==potionId);
+    CHECK(Quantity(levelB.FindContainer("player"),"potion")==3);
+    CHECK(Quantity(levelB.FindContainer("chest"),"ore")==7);
+    CHECK(relocated.at(oldLocal)==Instance(levelB.FindContainer("chest"),"ore"));
+    CHECK(relocated.at(oldLocal)!=potionId);
+    Expect(levelB.Remove("player",potionId,1),InventoryResult::Success,"consume in level B");
+    InventoryService revisited=restored;
+    Expect(revisited.RestoreCampaignPlayer(levelB,relocated),InventoryResult::Success,"return to level A");
+    CHECK(Quantity(revisited.FindContainer("player"),"potion")==2);
+    CHECK(Quantity(revisited.FindContainer("chest"),"apple")==8);
+
+    InventoryLootTable table;
+    table.entries = {{"potion",100,1,3},{"apple",0,1,1}};
+    std::mt19937 random(1234);
+    std::string lootError;
+    Expect(RollLootContainer(revisited,"loot-source-A",table,random,lootError),
+        InventoryResult::Success,"roll local loot");
+    auto rolled = Quantity(revisited.FindContainer("loot-source-A"),"potion");
+    CHECK(rolled >= 1 && rolled <= 3);
+    CHECK(Quantity(revisited.FindContainer("loot-source-A"),"apple")==0);
+    const auto stack = Instance(revisited.FindContainer("loot-source-A"),"potion");
+    Expect(revisited.Remove("loot-source-A",stack,rolled),InventoryResult::Success,"take rolled loot");
+    InventoryService resumed;
+    Expect(resumed.RestoreSnapshot(revisited.SerializeSnapshot()),InventoryResult::Success,"resume empty loot source");
+    auto beforeRoll = random;
+    Expect(RollLootContainer(resumed,"loot-source-A",table,random,lootError),
+        InventoryResult::Success,"reopen looted source");
+    CHECK(resumed.FindContainer("loot-source-A")->stacks.empty() && random==beforeRoll);
+    table.entries.push_back({"missing",100,1,1});
+    Expect(RollLootContainer(resumed,"loot-source-B",table,random,lootError),
+        InventoryResult::NotFound,"reject unknown item without rolling partial table");
+    CHECK(!resumed.FindContainer("loot-source-B") && random==beforeRoll);
 
     // Real disk round-trip and safe replacement backup.
     const auto path = std::filesystem::temp_directory_path() /

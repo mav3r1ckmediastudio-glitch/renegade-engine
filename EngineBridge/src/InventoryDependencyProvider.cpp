@@ -93,16 +93,14 @@ bool InventoryDependencyProvider::Discover(
     bool hasSnapshot=false, hasAccess=false;
     if (!Exists(snapshot, hasSnapshot, error) || !Exists(access, hasAccess, error))
         return false;
-    if (!hasSnapshot && !hasAccess)
-        return true; // This game has no inventory at all.
-    if (!hasSnapshot) {
+    if (!hasSnapshot && hasAccess) {
         error = "Inventory permissions exist without a Scene inventory snapshot.";
         return false;
     }
-    if (!ValidateRegularFile(snapshot, MaximumSnapshotBytes, error))
+    if (hasSnapshot && !ValidateRegularFile(snapshot, MaximumSnapshotBytes, error))
         return false;
     InventoryService data;
-    if (data.LoadSnapshot(snapshot.generic_u8string()) != InventoryResult::Success) {
+    if (hasSnapshot && data.LoadSnapshot(snapshot.generic_u8string()) != InventoryResult::Success) {
         error = "Invalid versioned Scene inventory snapshot; Build Game stopped.";
         return false;
     }
@@ -126,6 +124,7 @@ bool InventoryDependencyProvider::Discover(
         return false;
     bool hasCatalogue=false;
     if (!Exists(cataloguePath,hasCatalogue,error)) return false;
+    if (!hasCatalogue && !hasSnapshot) return true;
     if (hasCatalogue) {
         if (!ValidateRegularFile(cataloguePath,MaximumCatalogueBytes,error))
             return false;
@@ -214,7 +213,7 @@ bool InventoryDependencyProvider::Discover(
     item.requirement = DependencyRequirement::Required;
     item.declaredPath = sceneHint + ".rinventory";
     item.provenance = "inventory.scene.initial_state";
-    emit(item);
+    if (hasSnapshot) emit(item);
     if (hasAccess) {
         item.declaredPath = sceneHint + ".rinventory-access";
         item.provenance = "inventory.scene.script_permissions";

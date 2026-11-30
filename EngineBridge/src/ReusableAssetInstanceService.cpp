@@ -1,5 +1,6 @@
 #include "renegade/bridge/ReusableAssetInstanceService.h"
 #include "renegade/bridge/SceneAssemblyService.h"
+#include "renegade/bridge/InventoryPickupAuthoringService.h"
 #include "renegade/bridge/SceneAssemblyScriptService.h"
 
 #include "renegade/bridge/CharacterService.h"
@@ -45,6 +46,15 @@ namespace renegade::bridge
             auto* wrapper=scene.metadatas.GetComponent(instance);
             if(!wrapper)wrapper=&scene.metadatas.Create(instance);
             wrapper->string_values.set(SceneAssemblyKey,"1");
+            auto& values = scene.metadatas.GetComponent(authored)->string_values;
+            if (values.has(WeaponPickupEquipmentKey)) {
+                const auto equipment = values.get(WeaponPickupEquipmentKey);
+                wrapper->string_values.set(WeaponPickupEquipmentKey,equipment);
+                wrapper->string_values.set(PickupItemIdKey,equipment);
+                wrapper->bool_values.set(PickupEnabledKey,true);
+                wrapper->preset = wi::scene::MetadataComponent::Preset::Pickup;
+                values.erase(WeaponPickupEquipmentKey);
+            }
             // The placement wrapper is the only editable group boundary.
             auto* container=scene.metadatas.GetComponent(payload);
             if(!container)container=&scene.metadatas.Create(payload);

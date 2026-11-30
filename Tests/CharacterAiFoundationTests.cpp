@@ -167,6 +167,14 @@ int main()
         return Fail("Runtime Character reset was not deterministic");
     }
 
+    restoredScene.characters.GetComponent(restoredActor)->health = 0;
+    if (!InitializeRuntimeCharacters(restoredScene, runtime, runtimeError) ||
+        restoredScene.characters.GetComponent(restoredActor)->IsActive())
+    {
+        return Fail("Runtime reactivated the controller for a restored dead Character");
+    }
+    ResetRuntimeCharacters(restoredScene, runtime);
+
     // Undo both the settings edit and MAKE CHARACTER. The generated identity
     // and Renegade-owned controller must disappear, while unrelated metadata
     // on the imported hierarchy is preserved.

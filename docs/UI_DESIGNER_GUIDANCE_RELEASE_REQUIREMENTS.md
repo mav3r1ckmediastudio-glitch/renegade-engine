@@ -4,6 +4,20 @@ The alpha wizard is available from **Wizard** beside Search, the usage menu, or 
 
 From the task menu, select a layer to edit its ordinary Inspector properties, choose a button and its destination, add a bound health bar, ammo count or editable liquid vial, or open interactive Preview. Use Test Game for gameplay actions such as Resume. Back changes the wizard step and Escape dismisses its picker. Completed edits use the usual editor operations.
 
+### Wizard interaction standard
+
+Every UI Designer wizard path teaches in place. Dim the surrounding editor, outline the live choice or controls, and attach an instruction explaining what the creator can do there. Highlight bounds follow the current layout. Let the creator try the control and move between steps, leave guidance or replay it. Use the ordinary editor transaction for each change.
+
+Use a guided choice when the creator must pick a project screen, template, layer, indicator or destination. After a choice, continue at the real Inspector, specialised editor or Preview controls. Use the shared spotlight for new paths. When reviewing a wizard change, follow it from entry through completion in Studio, check that clicks on the dimmed area cannot edit the screen, and verify the ordinary editor path still works.
+
+### Try a minimap or animated bottle
+
+Open the Screen used as the gameplay HUD. Choose **Wizard > Current screen** and then **Set up a minimap** or **Set up an animated bottle**. Choose an existing layer or add one. Studio opens the settings with the current controls outlined in orange and the rest of the screen dimmed. Follow the numbered annotation and try the highlighted controls. Use Next and Back to move between controls, Exit guide to edit freely, or the highlighted Save at the final step to apply the draft. Adding a new component uses normal editor history.
+
+For the minimap, start with Live view and a range that fits your level. Add a Location Zone tagged `vendor` or `questgiver`, choose its category icon, then walk into range in Test Game. For an illustrated map, supply the artwork and its world-coordinate bounds. See [Minimap authoring](UI_MINIMAP_AUTHORING.md).
+
+For a bottle, expand the group in Layers. The frame artwork is separate from the Liquid layer. In Fill settings, pick a colour and inspect the mask at several Preview fill levels. Choose Health, save, then take damage in Test Game with a possessed player. See [Liquid fill authoring](SCREEN_LIQUID_FILL_AUTHORING.md).
+
 Hover over the toolbar, library, layer list, Basic editing fields or Advanced page tabs for guidance. The release work below also covers specialist inspector fields, extended composition tutorials and scripting examples. Those remain open beyond this alpha pass.
 
 ## Owner requirements and context

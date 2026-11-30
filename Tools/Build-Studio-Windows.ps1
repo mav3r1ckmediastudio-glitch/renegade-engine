@@ -7,6 +7,8 @@ param(
 
     [switch]$Clean,
 
+    [switch]$DiscardBuildObjectsAfterTests,
+
     [string]$ArtifactRoot
 )
 
@@ -110,6 +112,19 @@ try {
             ) `
             -WorkingDirectory $repositoryRoot `
             -LogPath (Join-Path $ArtifactRoot "logs\$currentConfiguration\03-tests.log")
+
+        if ($DiscardBuildObjectsAfterTests) {
+            # Hosted jobs have finished linking and testing this configuration.
+            # Make room for staging and both ZIPs while retaining binaries and symbols.
+            $objects = @(Get-ChildItem -LiteralPath $buildRoot -Recurse -File -Filter '*.obj' |
+                Where-Object { $_.FullName -like "*.dir\$currentConfiguration\*" })
+            [long]$reclaimedBytes = 0
+            foreach ($object in $objects) {
+                $reclaimedBytes += $object.Length
+                Remove-Item -LiteralPath $object.FullName -ErrorAction Stop
+            }
+            Write-Host "Removed $($objects.Count) compiler objects and reclaimed $reclaimedBytes bytes before packaging $currentConfiguration."
+        }
 
         $studioDirectory = Join-Path $buildRoot "Studio\$currentConfiguration"
         $studioExecutable = Join-Path $studioDirectory "RenegadeStudio.exe"

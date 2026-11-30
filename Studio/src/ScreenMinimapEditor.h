@@ -1,5 +1,6 @@
 #pragma once
 #include "StudioModalWindow.h"
+#include "ScreenControlTour.h"
 #include "RenegadeStudioChrome.h"
 #include "RenegadeScreenColorPicker.h"
 #include "renegade/bridge/WorldNavigationService.h"
@@ -17,6 +18,7 @@ class ScreenMinimapEditor final:public StudioModalWindow,public std::enable_shar
     std::function<bool(bridge::ScreenWidget,std::string&)> accept_;
     std::function<void()> closed_;
     wi::RenderPath2D previewPath_;screen::ScreenRenderer renderer_;bool previewLoaded_=false;
+    ScreenControlTour tour_;
     std::vector<wi::gui::Widget*> controls_;
     RenegadeScreenColorPicker colourPicker_;
     RenegadeButton font_,textColour_,backingColour_;
@@ -80,6 +82,15 @@ class ScreenMinimapEditor final:public StudioModalWindow,public std::enable_shar
     {wi::font::Params p(x,y,size);p.color=colour;p.bolden=.12f;wi::font::Draw(text,p,cmd);}
 public:
     ~ScreenMinimapEditor(){renderer_.Reset(previewPath_);RemoveWidgets();}
+    void StartGuide() { tour_.Start({
+            {&mode_,&image_,"Choose the map view","Leave Live overhead view on to follow the player.","For a painted map, import Minimap artwork here."},
+            {&range_,&height_,"Set the visible area","Range is the distance from the centre to the top edge.","Camera height controls the live overhead view."},
+            {&enemies_,&names_,"Choose nearby markers","Tick the roles you want on the map. Hostile NPCs supply","enemies. Tag Location Zones as questgiver or vendor.",135},
+            {&playerIcon_,&vendorIcon_,"Choose marker artwork","Click a category to replace its icon with your artwork.","Use a transparent image to keep the map visible."},
+            {&worldArt_,&north_,"Align map artwork","For an illustrated full map, import its image here.","Enter the world X and Z coordinates of its edges."},
+            {&mapKey_,&mapKey_,"Let players open the full map","Tick M opens full map, then try M in Test Game.","The Map action uses the player's current binding.",135},
+            {&save_,&save_,"Save the minimap","Click the highlighted Save to apply these settings.","Check the map on your gameplay HUD in Test Game.",0,true}
+        }); }
     void Create(){StudioModalWindow::Create("Minimap",wi::gui::Window::WindowControls::CLOSE|wi::gui::Window::WindowControls::MOVE);SetSize({1000,850});SetControlSize(32);SetShadowRadius(0);
         Button(mode_,"Live overhead view",24,40,220,"Choose a live native overhead camera or imported artwork.");mode_.OnClick([this](const auto&){widget_.navigation->minimap->live=!widget_.navigation->minimap->live;Preview();});
         Button(shape_,"Round",260,40,220,"Choose a round minimap or a rectangular map surface.");shape_.OnClick([this](const auto&){widget_.navigation->minimap->round=!widget_.navigation->minimap->round;Preview();});
@@ -116,10 +127,11 @@ public:
         mapKey_.SetCheck(m.mapKeyEnabled);enemies_.SetCheck(m.showEnemies);quests_.SetCheck(m.showQuestGivers);vendors_.SetCheck(m.showVendors);names_.SetCheck(c.showNames);distances_.SetCheck(c.showDistance);edges_.SetCheck(m.clampEdges);
         status_="Location Zones supply locations. Use type questgiver or vendor for those markers. All icons can be swapped.";Labels();SetVisible(true);Preview();
     }
-    void Close(){++generation_;for(auto* f:Fields())f->Deactivate();renderer_.Reset(previewPath_);previewLoaded_=false;colourPicker_.Close();SetVisible(false);accept_={};if(closed_){auto cb=std::move(closed_);cb();}}
+    void Close(){tour_.Stop();++generation_;for(auto* f:Fields())f->Deactivate();renderer_.Reset(previewPath_);previewLoaded_=false;colourPicker_.Close();SetVisible(false);accept_={};if(closed_){auto cb=std::move(closed_);cb();}}
     void Update(const wi::Canvas& canvas,float dt)override{
         if(!IsVisible())return;
         if(colourPicker_.IsOpen()){const auto p=GetPos(),s=GetSize();colourPicker_.SetLayout(p.x+(s.x-400)*.5f,p.y+50,400,std::min(500.f,s.y-90));colourPicker_.Update(canvas,dt);return;}
+        if (tour_.Consume(canvas,*this)) return;
         StudioModalWindow::Update(canvas,dt);
         if(previewLoaded_){const auto o=ContentOrigin();renderer_.SetViewport({o.x+534,o.y+38,396,396});
             auto clip=scissorRect;clip.top=std::max(clip.top,int(GetPos().y+38));clip.bottom=std::min(clip.bottom,int(GetPos().y+GetSize().y-76));
@@ -139,6 +151,7 @@ public:
         if(previewLoaded_)previewPath_.GetGUI().Render(canvas,cmd);
         ApplyScissor(canvas,scissorRect,cmd);Label(status_.substr(0,130),p.x+18,p.y+s.y-24,12,theme::Muted,cmd);
         const auto cp=closeButton.GetPos(),cs=closeButton.GetSize();theme::DrawButton(cp.x,cp.y,cs.x,cs.y,"X",{true,closeButton.GetState()==wi::gui::FOCUS,false},14,cmd);
+        if (tour_.Active() && !colourPicker_.IsOpen()) { tour_.Render(canvas,*this,cmd); return; }
         for(auto* c:controls_)c->RenderTooltip(canvas,cmd);colourPicker_.Render(canvas,cmd);
     }
 };

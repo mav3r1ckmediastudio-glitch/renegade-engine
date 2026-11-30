@@ -6,10 +6,12 @@ static fs::path lastProject;
 struct WorkspaceSelection {
     fs::path project, model, preset, setup, arms;
     bool assembled=false;
+    bool character=false;
+    PublishCharacterFit publish;
 };
 static WorkspaceSelection pending;
 
-void Choose(const fs::path& project, const fs::path& model,bool useAsArms,bool assembled)
+static void ChooseWorkspace(const fs::path& project, const fs::path& model,bool useAsArms,bool assembled,bool character)
 {
     wchar_t exe[32768]{};
     GetModuleFileNameW(nullptr,exe,32768);
@@ -22,6 +24,7 @@ void Choose(const fs::path& project, const fs::path& model,bool useAsArms,bool a
     AppendMenuW(menu,MF_STRING,4,L"Use my arms model...");
     AppendMenuW(menu,MF_STRING,2,L"Open saved setup...");
     AppendMenuW(menu,MF_STRING,5,L"Import weapon prefab into this project...");
+    AppendMenuW(menu,MF_STRING,7,L"Create map pickup from a published weapon...");
     if(active && lastProject==project)AppendMenuW(menu,MF_STRING,3,L"Resume last edit");
     std::vector<fs::path> presets;
     std::error_code error;
@@ -39,6 +42,11 @@ void Choose(const fs::path& project, const fs::path& model,bool useAsArms,bool a
     DestroyMenu(menu);
     if(!choice)return;
     fs::path selectedPreset,setup,selectedArms;
+    if(choice==7){
+        try { chooseExistingWeaponPickup(project); }
+        catch(const std::exception& e){MessageBoxA(editorWindow,e.what(),"Weapon pickup",MB_OK);}
+        return;
+    }
     if(choice==5){
         auto file=choose(false,L"Weapon prefab\0*.weaponprefab\0\0",L"weaponprefab",project);if(file.empty())return;
         try{installWeaponPrefab(project,file);MessageBoxW(editorWindow,L"Weapon added to the Asset Library. Choose it under Player Start > Starting Equipment.",L"Weapon prefab",MB_OK);}
@@ -73,8 +81,19 @@ void Choose(const fs::path& project, const fs::path& model,bool useAsArms,bool a
         }
     }
     resume=choice==3;
-    if(!resume)pending={project,useAsArms?fs::path{}:model,selectedPreset,setup,selectedArms,choice==6};
+    if(!resume)pending={project,useAsArms?fs::path{}:model,selectedPreset,setup,selectedArms,choice==6,character};
     enterRequested=true;
+}
+
+void ChooseCharacter(const fs::path& project,const fs::path& model, PublishCharacterFit publish)
+{
+    ChooseWorkspace(project, model, true, false, true);
+    if (enterRequested && pending.character) pending.publish = std::move(publish);
+}
+
+void Choose(const fs::path& project,const fs::path& model,bool useAsArms,bool assembled)
+{
+    ChooseWorkspace(project, model, useAsArms, assembled, false);
 }
 
 void Choose(const fs::path& project,const fs::path& model,bool useAsArms){Choose(project,model,useAsArms,false);}
@@ -93,6 +112,8 @@ bool Run(wi::Application& app)
                 requestedArms=pending.arms;
                 auto next=std::make_unique<Preview>();
                 next->assembled=pending.assembled;
+                next->character=pending.character;
+                next->publishCharacterFit=std::move(pending.publish);
                 next->init(app.canvas);
                 next->Load();
                 active=std::move(next);

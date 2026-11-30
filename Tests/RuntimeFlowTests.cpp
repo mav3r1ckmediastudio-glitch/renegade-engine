@@ -250,6 +250,18 @@ int main()
             "Runtime did not execute Game Start -> Level One -> Level Two -> Complete Game");
     }
 
+    runtime::RuntimeFlowController resumed;
+    if (!resumed.Initialize(executed,error)) return Fail(temporary.path,"fresh flow initialization failed");
+    const auto& levelTwoNode=document.nodes[2];
+    const auto restored=resumed.RestoreLevel(levelTwoNode.id,levelTwoSceneId,{{"quest.done","yes"}});
+    auto resumeBootstrap=executed;
+    if (!restored.succeeded || !resumed.ApplyStep(scenes,resumeBootstrap,restored,error) ||
+        resumeBootstrap.flowNodeName!="Level Two" || resumed.State().at("quest.done")!="yes" ||
+        resumed.RestoreLevel(levelTwoNode.id,bridge::GenerateStableId(),{}).succeeded ||
+        resumed.RestoreLevel(levelTwoNode.id,levelTwoSceneId,{{"bad key","no"}}).succeeded ||
+        resumed.State().at("quest.done")!="yes" || !resumed.EmitOutcome("level.complete").succeeded)
+        return Fail(temporary.path,"fresh Story Flow level restore or continued routing failed");
+
     const fs::path logPath = temporary.path / "Logs/RuntimeFlow.log";
     if (!runtime::WriteRuntimeBootstrapLog(
             executed,

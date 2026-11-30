@@ -89,12 +89,18 @@ public:
 
     const InventoryItemDefinition* FindDefinition(const std::string& id) const;
     const InventoryContainer* FindContainer(const std::string& id) const;
+    const auto& ItemDefinitions() const noexcept { return definitions_; }
+    const auto& AllContainers() const noexcept { return containers_; }
     std::uint64_t Revision() const noexcept { return revision_; }
 
     // Versioned deterministic snapshots. Deserialization validates before commit
     // and preserves the current state unchanged on malformed input.
     std::string SerializeSnapshot() const;
     InventoryResult RestoreSnapshot(const std::string& bytes);
+    // Move the campaign backpack into this level's existing containers. Authored
+    // levels allocate stack IDs independently. Report any local IDs relocated.
+    InventoryResult RestoreCampaignPlayer(const InventoryService& prior,
+        std::map<std::string,std::string>& relocatedLocalStacks);
     InventoryResult SaveSnapshot(const std::string& path) const;
     InventoryResult LoadSnapshot(const std::string& path);
 

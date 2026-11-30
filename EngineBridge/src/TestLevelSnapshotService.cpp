@@ -1,8 +1,10 @@
 #include "json.hpp"
+#include "renegade/bridge/InventoryPickupAuthoringService.h"
 #include "renegade/bridge/ParticleEffectRuntimeDependencies.h"
 #include "renegade/bridge/TestLevelLaunchTiming.h"
 #include "renegade/bridge/PlaceableWaterfallRenderer.h"
 #include "renegade/bridge/TestLevelSnapshotService.h"
+#include "renegade/bridge/InventoryLootAuthoringService.h"
 #include "renegade/bridge/DialogueAssetService.h"
 #include "renegade/bridge/DialogueDisplayService.h"
 #include "renegade/bridge/ImpactAudioService.h"
@@ -19,6 +21,9 @@
 #include "renegade/bridge/GameplayInputService.h"
 #include "renegade/bridge/EquipmentAssetService.h"
 #include "renegade/bridge/WeaponLoadout.h"
+#include "renegade/bridge/WeaponSetupResources.h"
+#include "renegade/bridge/CharacterPrefabService.h"
+#include "renegade/bridge/CharacterGibSettings.h"
 #include "renegade/bridge/ProjectileAssetService.h"
 #include "renegade/bridge/ReusableAssetService.h"
 #include "renegade/bridge/ResourceAssetDependencyService.h"
@@ -552,7 +557,11 @@ namespace
         if (!fs::exists(fs::u8path(sourceScenePath + ".rinventory"), ec))
         {
             if (ec) { error = "Could not inspect inventory source: " + ec.message(); return false; }
-            return true;
+            const auto catalogue = fs::u8path(project.rootPath) / "Content/Gameplay/Inventory.renegade-items";
+            if (!fs::exists(catalogue, ec)) {
+                if (ec) { error = "Could not inspect inventory catalogue: " + ec.message(); return false; }
+                return true;
+            }
         }
         const auto root = fs::u8path(project.rootPath);
         const auto sceneRelative = fs::relative(fs::u8path(sourceScenePath), root, ec);
@@ -734,6 +743,9 @@ namespace
         const renegade::bridge::TestLevelSnapshot&,
         const wi::scene::Scene&, std::string&);
 
+    bool SnapshotModelInputs(const renegade::bridge::ProjectMetadata&,const renegade::bridge::TestLevelSnapshot&,
+        const renegade::bridge::StableId&,std::string&);
+
     bool SnapshotEquipmentInputs(
         const renegade::bridge::ProjectMetadata& project,
         const renegade::bridge::TestLevelSnapshot& snapshot,
@@ -779,19 +791,7 @@ namespace
             if(slot.setup.empty())continue;
             auto path=fs::u8path(slot.setup);
             if(!copyLoadoutFile(path))return false;
-            std::ifstream input(fs::u8path(project.rootPath)/path);
-            auto doc=nlohmann::json::parse(input,nullptr,false);if(!doc.is_object())continue;
-            if(doc.contains("barrelEffects"))for(auto& effect:doc["barrelEffects"])if(effect.contains("file")&&effect["file"].is_string())shotResources.insert(fs::u8path(effect["file"].get<std::string>()));
-            auto sound=doc.value("shotSound",std::string{});if(!sound.empty())shotResources.insert(fs::u8path(sound));
-            if(doc.contains("animationSounds"))for(auto& clip:doc["animationSounds"])
-                for(auto& cue:clip)if(cue.is_array()&&cue.size()==2&&cue[1].is_string())shotResources.insert(fs::u8path(cue[1].get<std::string>()));
-            if(doc.contains("casingPreview")){auto m=doc["casingPreview"].value("model",std::string{});if(!m.empty())shotResources.insert((path.parent_path()/fs::u8path(m)).lexically_normal());}
-            if(doc.contains("muzzleFlashPreview")){
-                const char* flash[]={"Compact.png","Star.png","Long.png"};auto texture=fs::path("Content/Player/WeaponFX")/flash[std::clamp(doc["muzzleFlashPreview"].value("style",0),0,2)];
-                auto custom=doc["muzzleFlashPreview"].value("texture",std::string{});
-                if(!custom.empty())shotResources.insert(fs::u8path(custom));
-                else if(fs::exists(fs::u8path(project.rootPath)/texture))shotResources.insert(texture);
-            }
+            if(!CollectWeaponSetupResources(fs::u8path(project.rootPath),path,shotResources,error,true))return false;
         }
         for(const auto& resource:shotResources)if(!IsSafeSnapshotContentPath(resource)||!copyLoadoutFile(resource))return false;
         for (const auto& id : ids)
@@ -831,7 +831,7 @@ namespace
             }
             for (const auto& binding : document.equipment.projectiles)
             {
-                if (!copied.insert(binding.projectileAssetId).second) continue;
+                if (binding.projectileAssetId.empty() || !copied.insert(binding.projectileAssetId).second) continue;
                 ProjectileAssetDocument projectile;
                 if (!LoadProjectileAsset(project.rootPath, project.projectId,
                         binding.projectileAssetId, projectile, error)) return false;
@@ -939,6 +939,14 @@ namespace
 
         const StableId armsAssetId =
             playerStart.start.settings.firstPersonArmsAssetId;
+
+        return SnapshotModelInputs(project,snapshot,armsAssetId,error);
+    }
+
+    bool SnapshotModelInputs(const renegade::bridge::ProjectMetadata& project,
+        const renegade::bridge::TestLevelSnapshot& snapshot,const renegade::bridge::StableId& armsAssetId,std::string& error)
+    {
+        using namespace renegade::bridge;
 
         AssetRegistry registry;
         if (!ReadAssetRegistry(
@@ -1552,6 +1560,24 @@ namespace renegade::bridge
                 !SnapshotEquipmentInputs(project, created, equipmentStart.start.settings, error))
                 return failAndCleanup("Could not snapshot starting equipment: " + error);
 
+            std::set<StableId> fittedItems, gibModels;
+            const auto& level=scenes_.GetScene();
+            for(size_t i=0;i<level.metadatas.GetCount();++i){
+                const auto& values=level.metadatas[i].string_values;
+                if(values.has(FittedWeaponEquipmentKey))fittedItems.insert(values.get(FittedWeaponEquipmentKey));
+                if(values.has(WeaponPickupEquipmentKey))fittedItems.insert(values.get(WeaponPickupEquipmentKey));
+                if(values.has(CharacterGibsKey)){
+                    CharacterGibSettings settings;
+                    if(!DecodeCharacterGibs(values.get(CharacterGibsKey),settings,error))return failAndCleanup(error);
+                    gibModels.insert(settings.models.begin(),settings.models.end());
+                }
+            }
+            if (!CollectInventoryLootEquipment(level, project.rootPath, project.projectId, fittedItems, error)) return failAndCleanup(error);
+            for(const auto& id:fittedItems){
+                PlayerControllerSettings pickup;pickup.primaryEquipmentAssetId=id;
+                if(!SnapshotEquipmentInputs(project,created,pickup,error))return failAndCleanup(error);
+            }
+            for(const auto& id:gibModels)if(!SnapshotModelInputs(project,created,id,error))return failAndCleanup(error);
             if (!SnapshotPlayerPrefab(project, created, scenes_.GetScene(), error))
                 return failAndCleanup("Could not snapshot player prefab: " + error);
 

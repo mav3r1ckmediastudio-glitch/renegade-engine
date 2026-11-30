@@ -1259,7 +1259,7 @@ add_test(NAME EquipmentActionState COMMAND RenegadeEquipmentActionStateTests)
 set_target_properties(RenegadeEquipmentActionStateTests PROPERTIES FOLDER "Renegade/Tests")
 add_dependencies(RenegadeBridgeTests RenegadeEquipmentActionStateTests)
 
-add_executable(RenegadeEquipmentAssetTests EquipmentAssetTests.cpp)
+add_executable(RenegadeEquipmentAssetTests EquipmentAssetTests.cpp PublishedWeaponEdgeTests.cpp)
 target_link_libraries(RenegadeEquipmentAssetTests PRIVATE Renegade::EngineBridge)
 set_target_properties(RenegadeEquipmentAssetTests PROPERTIES FOLDER "Renegade/Tests")
 add_test(NAME EquipmentAsset COMMAND RenegadeEquipmentAssetTests)
@@ -2315,6 +2315,11 @@ add_test(NAME RenegadeAlphaActionLibraryTests COMMAND RenegadeAlphaActionLibrary
 
 add_executable(RenegadeMeteorReviewFixture EXCLUDE_FROM_ALL MeteorReviewFixture.cpp)
 target_link_libraries(RenegadeMeteorReviewFixture PRIVATE Renegade::EngineBridge)
+
+if(WIN32)
+    add_executable(RenegadeShooterReviewFixture EXCLUDE_FROM_ALL ShooterReviewFixture.cpp)
+    target_link_libraries(RenegadeShooterReviewFixture PRIVATE Renegade::EngineBridge)
+endif()
 
 add_executable(RenegadeFootstepLibraryTests FootstepLibraryTests.cpp)
 target_link_libraries(RenegadeFootstepLibraryTests PRIVATE Renegade::EngineBridge)

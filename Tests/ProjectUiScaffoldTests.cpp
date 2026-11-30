@@ -155,10 +155,10 @@ int main(int argc,char** argv)
             check(!screen.focusOrder.empty(),"Every enabled menu has an eligible control");
     }
     check(optionalCount==8,"Eight optional modules retained as disabled editable assets");
-    check(identities.size()==26,"Full editable Screen catalogue written");
+    check(identities.size()==27,"Full editable Screen catalogue written");
     // The same catalogue recreates every standard Screen, including disabled
     // optional capabilities, without copying project identities or widget IDs.
-    check(bridge::ProjectUiScaffoldTemplateNames().size()==26,"Complete reusable starter catalogue");
+    check(bridge::ProjectUiScaffoldTemplateNames().size()==27,"Complete reusable starter catalogue");
     for(const auto& name:bridge::ProjectUiScaffoldTemplateNames())
     {
         bridge::ScreenDocument restored,second;
@@ -198,7 +198,7 @@ int main(int argc,char** argv)
     const auto count=scenes.EntityCount();
     const auto sentinel=scenes.GetScene().Entity_CreateTransform("Retained UI resume sentinel");
     check(scenes.GetScene().transforms.Contains(sentinel),"Live marker created");
-    step("ui.pause","Pause");step("options","Paused Options");step("audio","Paused Audio");
+    step("ui.pause","Pause");step("save_game","SaveGame");step("ui.back","Pause");step("options","Paused Options");step("audio","Paused Audio");
     step("ui.back","Paused Options");step("accessibility","Paused Accessibility");
     step("ui.back","Paused Options");step("ui.back","Pause");step("ui.back","Starter Level");
     check(scenes.GetScene().transforms.Contains(sentinel)&&scenes.EntityCount()==count+1,

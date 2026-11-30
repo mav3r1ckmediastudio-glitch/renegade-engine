@@ -1156,6 +1156,26 @@ namespace renegade::bridge
         state_.clear();
     }
 
+    FlowStepResult FlowInterpreter::RestoreLevel(const StableId& levelId, const StableId& sceneId,
+        const std::unordered_map<std::string,std::string>& state)
+    {
+        FlowStepResult result;
+        const auto* level = initialized_ ? FindNode(levelId) : nullptr;
+        if (!level || level->kind != FlowNodeKind::Level || level->sceneAssetId != sceneId) {
+            result.message = "The saved Story Flow level no longer matches this scene.";
+            return result;
+        }
+        for (const auto& entry : state) {
+            if (!IsValidSymbol(entry.first)) {
+                result.message = "The saved Story Flow contains an invalid state key.";
+                return result;
+            }
+        }
+        state_ = state;
+        started_ = true;
+        return EnterNode(*level, nullptr, {}, {});
+    }
+
     FlowStepResult FlowInterpreter::Start()
     {
         if (!initialized_)

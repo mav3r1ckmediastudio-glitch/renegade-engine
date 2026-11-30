@@ -194,7 +194,7 @@ namespace renegade::runtime
             // plus CombatStyle::Melee, which resolves to the built-in fists /
             // claws / teeth descriptor above. Governed weapon entities resolve
             // through their normal Weapon AI descriptor.
-            if (character.authoring.factionId == "Enemy" && !HasUsableWeapon(combat))
+            if (!combat.dead && character.authoring.factionId == "Enemy" && !HasUsableWeapon(combat))
             {
                 state = {};
                 error = "Enemy Character '" + character.stableEntityId +

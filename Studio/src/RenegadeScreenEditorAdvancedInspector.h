@@ -463,6 +463,14 @@ namespace renegade::studio
             HideAll();
         }
 
+        void ShowBasicForWizard()
+        {
+            if (!expanded_) return;
+            expanded_=false;
+            toggleButton_.SetText("ADVANCED");
+            choicePicker_.Close(); colorPicker_.Close();
+            RefreshFromSelection(true);
+        }
         [[nodiscard]] bool IsExpanded() const noexcept { return expanded_; }
         [[nodiscard]] bool HasOpenPopup() const noexcept
         {

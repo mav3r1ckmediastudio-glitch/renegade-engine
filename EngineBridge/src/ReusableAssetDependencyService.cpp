@@ -1,4 +1,10 @@
 #include "renegade/bridge/ReusableAssetDependencyService.h"
+#include "renegade/bridge/InventoryLootAuthoringService.h"
+#include "renegade/bridge/InventoryPickupAuthoringService.h"
+#include "renegade/bridge/CharacterGibSettings.h"
+#include "renegade/bridge/CharacterPrefabService.h"
+#include "renegade/bridge/WeaponSetupResources.h"
+#include "renegade/bridge/WeaponLoadout.h"
 
 #include "renegade/bridge/AssetRegistryService.h"
 #include "renegade/bridge/ReusableAssetInstanceService.h"
@@ -219,7 +225,19 @@ namespace renegade::bridge
                 candidate.provenance = "terrain_props.revision";
                 emit(candidate);
             }
-            if (instances.empty() && terrainModels.empty() && firstPersonArmsAssetId.empty() && prefabId.empty() &&
+            std::set<StableId> fittedItems, gibModels;
+            for(size_t i=0;i<inspectedScene.metadatas.GetCount();++i){
+                const auto& values=inspectedScene.metadatas[i].string_values;
+                if(values.has(FittedWeaponEquipmentKey))fittedItems.insert(values.get(FittedWeaponEquipmentKey));
+                if(values.has(WeaponPickupEquipmentKey))fittedItems.insert(values.get(WeaponPickupEquipmentKey));
+                if(values.has(CharacterGibsKey)){
+                    CharacterGibSettings settings;
+                    if(!DecodeCharacterGibs(values.get(CharacterGibsKey),settings,error))return false;
+                    gibModels.insert(settings.models.begin(),settings.models.end());
+                }
+            }
+            if (!CollectInventoryLootEquipment(inspectedScene, context.projectRoot, projectId_, fittedItems, error)) return false;
+            if (fittedItems.empty() && gibModels.empty() && instances.empty() && terrainModels.empty() && firstPersonArmsAssetId.empty() && prefabId.empty() &&
                 playerStart.start.settings.primaryEquipmentAssetId.empty() &&
                 playerStart.start.settings.offHandEquipmentAssetId.empty())
             {
@@ -270,6 +288,8 @@ namespace renegade::bridge
                     return true;
                 };
 
+            for(const auto& id:gibModels)
+                if(!emitGovernedProduct(id,"character.gib_model:","Character gib model"))return false;
             for (const auto& id : terrainModels)
                 if (!emitGovernedProduct(id, "terrain_props.model:", "Terrain prop profile")) return false;
 
@@ -296,10 +316,13 @@ namespace renegade::bridge
             const auto& loadout=playerStart.start.settings;
             if(!ValidateStartingEquipment(context.projectRoot,projectId_,
                 loadout.primaryEquipmentAssetId,loadout.offHandEquipmentAssetId,error))return false;
-            for(const auto& id:{loadout.primaryEquipmentAssetId,loadout.offHandEquipmentAssetId})
+            fittedItems.insert(loadout.primaryEquipmentAssetId);
+            fittedItems.insert(loadout.offHandEquipmentAssetId);
+            for(const auto& id:fittedItems)
             {
                 if(id.empty()||!emittedAssetIds.insert(id).second)continue;
                 const auto* record=FindAssetById(registry,id);
+                if(!record){error="Missing character equipment asset: "+id;return false;}
                 DependencyCandidate candidate;
                 candidate.declaredPath=record->projectRelativePath;
                 candidate.dependencyClass=DependencyClass::Data;
@@ -324,6 +347,23 @@ namespace renegade::bridge
         }
         if (context.source->dependencyClass == DependencyClass::Data)
         {
+            const auto setupPath=fs::u8path(context.source->projectRelativePath);
+            if (setupPath.extension()==".weapon" && setupPath.generic_u8string().rfind("Content/Player/Weapons/",0)==0) {
+                const auto admitted=ResolveDependencyPath(context.projectRoot,context.source->projectRelativePath);
+                if (!admitted.accepted || !admitted.exists) {error="Published weapon setup is unavailable.";return false;}
+                std::ifstream input(fs::u8path(admitted.absolutePath));
+                const auto setup=nlohmann::json::parse(input,nullptr,false);
+                if (!setup.is_object()) {error="Invalid published weapon setup.";return false;}
+                if (HasPublishedWorldModel(setup)) {
+                    DependencyCandidate model;
+                    model.declaredPath=(setupPath.parent_path()/"weapon.wiscene").generic_u8string();
+                    model.dependencyClass=DependencyClass::Data;
+                    model.requirement=DependencyRequirement::Required;
+                    model.provenance="equipment.weapon_world_model";
+                    emit(model);
+                }
+                return true;
+            }
             if (LowerExtension(context.source->projectRelativePath) == ProjectileAssetExtension)
             {
                 const auto path=ResolveDependencyPath(context.projectRoot,context.source->projectRelativePath);
@@ -366,7 +406,18 @@ namespace renegade::bridge
                     candidate.requirement=DependencyRequirement::Required;
                     candidate.provenance="p2.equipment.presentation:"+presentation->assetId;emit(candidate);
                 }
+                const auto root=fs::u8path(context.projectRoot);
+                std::set<fs::path> files;
+                if (!CollectPublishedWeaponFiles(root,d.equipment.assetId,files,error)) return false;
+                for(const auto& file:files){
+                    auto path=file.lexically_normal().generic_u8string();
+                    if(file.has_root_path() || path.rfind("Content/",0)!=0){error="Weapon dependency escapes Content.";return false;}
+                    DependencyCandidate candidate;candidate.declaredPath=path;
+                    candidate.dependencyClass=DependencyClass::Data;candidate.requirement=DependencyRequirement::Required;
+                    candidate.provenance="equipment.weapon_setup:"+d.equipment.assetId;emit(candidate);
+                }
                 for(const auto& binding:d.equipment.projectiles) {
+                    if(binding.projectileAssetId.empty())continue;
                     const auto* projectile=FindAssetById(registry,binding.projectileAssetId);
                     DependencyCandidate candidate;
                     candidate.declaredPath=projectile->projectRelativePath;

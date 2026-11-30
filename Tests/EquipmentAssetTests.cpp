@@ -20,6 +20,8 @@ void Check(bool ok,const std::string& message) {
 #include "SpellChargeDamageTests.h"
 #include "BurningStatusTests.h"
 #include "ChannelSpellTests.h"
+void CheckPublishedWeaponEdges(const fs::path& root,const StableId& project,const StableId& weaponId);
+
 int main() {
     const auto root=fs::temp_directory_path()/("renegade-equipment-"+GenerateStableId());
     fs::create_directories(root);const auto project=GenerateStableId();
@@ -330,6 +332,7 @@ int main() {
         !runtime.error.empty()&&!runtime.Route(input,true).firePressed&&
         runtime.Presentation("legacy").empty(),"failed load retained stale or legacy equipment");
 
+    CheckPublishedWeaponEdges(root,project,savedHitscan.document.equipment.assetId);
     TestEquipmentMeleeChains(sword,shield);
     fs::remove_all(root);
     std::cout<<"EQUIPMENT ASSET PASS // schema, identity, journal rollback, hand admission, prefab migration, undo/reopen, dependency edges\n";

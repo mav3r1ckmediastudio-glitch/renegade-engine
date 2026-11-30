@@ -5,6 +5,7 @@
 #include "renegade/bridge/ScreenBackgroundPanel.h"
 #include "renegade/bridge/SceneDocumentService.h"
 #include "renegade/bridge/ParticleEffectRuntimeService.h"
+#include "renegade/bridge/CharacterGibLua.h"
 #include <type_traits>
 #include "RuntimeScriptRuntime.h"
 #include "renegade/bridge/ScreenClickSound.h"
@@ -764,6 +765,15 @@ namespace renegade::runtime
 
 #include "RuntimeDialogueLua.inl"
 
+        template<bool Write> static int CharacterGibs(lua_State* state) {
+            auto* host=FromUpvalue(state);
+            if(!host||!host->scene)return PushNilError(state,"No active Level.");
+            RuntimeScriptEntityReference ref;wi::ecs::Entity entity;std::string error;
+            RuntimeScriptEntityApi api(*host->scene,host->entitiesById,host->generation);
+            if(!host->ReadEntityReferenceForApi(state,1,ref,error)||!api.Resolve(ref,entity,error))
+                return PushNilError(state,error);
+            return bridge::CharacterGibsLua(state,*host->scene,entity,Write);
+        }
         static int EntityGetNameLua(lua_State* state)
         {
             Impl* owner = FromUpvalue(state);
@@ -1988,6 +1998,10 @@ namespace renegade::runtime
             lua_pushlightuserdata(lua, this);
             lua_pushcclosure(lua, SetVelocityLua<false>, 1);
             lua_setfield(lua, -2, "set_velocity");
+            lua_pushlightuserdata(lua,this);lua_pushcclosure(lua,CharacterGibs<false>,1);
+            lua_setfield(lua,-2,"get_character_gibs");
+            lua_pushlightuserdata(lua,this);lua_pushcclosure(lua,CharacterGibs<true>,1);
+            lua_setfield(lua,-2,"set_character_gibs");
             lua_setfield(lua, -2, "physics");
 
             lua_newtable(lua);

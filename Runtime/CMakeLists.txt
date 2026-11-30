@@ -235,6 +235,12 @@ add_custom_command(TARGET RenegadeRuntime POST_BUILD
     COMMENT "Install owner-created thunder audio in Runtime")
 
 
+add_custom_command(TARGET RenegadeRuntime POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:RenegadeRuntime>/Content/Models/Gibs"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_SOURCE_DIR}/Library/Models/Gibs/Stock.glb"
+        "$<TARGET_FILE_DIR:RenegadeRuntime>/Content/Models/Gibs/Stock.glb"
+    COMMENT "Install default character gib collection")
 # Native rocky riverbed material must hydrate without a source checkout.
 add_custom_command(TARGET RenegadeRuntime POST_BUILD
     COMMAND "${CMAKE_COMMAND}"
