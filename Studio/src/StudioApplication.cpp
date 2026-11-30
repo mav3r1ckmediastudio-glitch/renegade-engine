@@ -3977,6 +3977,13 @@ namespace renegade::studio
             ? fs::path(*savedIdentity).u8string() : std::string("DEVELOPER"));
         projectHubChrome_.SetStatusProvider([this]() { return hubMessageLabel_.GetText(); });
         projectHubChrome_.OnRecentProjectSelected([this](std::size_t index) { SelectRecentProject(index); });
+        projectHubChrome_.OnExampleSelected([this](const std::string& descriptor)
+        {
+            wi::eventhandler::Subscribe_Once(wi::eventhandler::EVENT_THREAD_SAFE_POINT,
+                [this, descriptor](uint64_t) {
+                    RequestSceneReplacement([this, descriptor]() { OpenProjectDescriptor(descriptor); });
+                });
+        });
         projectHubChrome_.OnAction([this](RenegadeProjectHub::Action action)
         {
             switch (action)
@@ -13721,6 +13728,53 @@ bool StudioRenderPath::HandleCameraSceneIcons(
     void StudioRenderPath::OpenProjectDescriptor(
         const std::string& descriptorPath)
     {
+        const auto source = fs::u8path(descriptorPath);
+        const auto stock = fs::u8path(wi::helper::GetExecutablePath()).parent_path() / "Examples" / "Arcade";
+        std::error_code ec;
+        if (fs::equivalent(source.parent_path().parent_path(), stock, ec))
+        {
+            const auto parent = wi::helper::FolderDialog("Choose where to create your editable example project.");
+            if (parent.empty()) return;
+            const auto folder = fs::canonical(fs::u8path(parent), ec);
+            if (ec)
+            {
+                wi::helper::messageBox(ec.message(), "Example destination unavailable");
+                return;
+            }
+            for (auto p = folder; ; p = p.parent_path())
+            {
+                if (fs::equivalent(p, stock, ec) || ec)
+                {
+                    wi::helper::messageBox("Choose a writable folder outside the installed examples.", "Editable example");
+                    return;
+                }
+                if (p == p.root_path()) break;
+            }
+            const auto destination = folder / source.parent_path().filename();
+            if (fs::exists(destination, ec) || ec)
+            {
+                wi::helper::messageBox("Choose another folder or use Open Project to reopen your existing copy.", "Example already exists");
+                return;
+            }
+            const auto staging = folder / (".renegade-example-" + bridge::GenerateStableId());
+            if (!fs::create_directory(staging, ec))
+            {
+                wi::helper::messageBox("Could not create the working copy in this folder.", "Editable example");
+                return;
+            }
+            fs::copy(source.parent_path(), staging, fs::copy_options::recursive, ec);
+            if (!ec) fs::rename(staging, destination, ec);
+            if (ec)
+            {
+                const auto detail = ec.message();
+                std::error_code cleanup;
+                fs::remove_all(staging, cleanup);
+                wi::helper::messageBox(detail, "Could not copy editable example");
+                return;
+            }
+            BeginProjectLoad((destination / source.filename()).u8string());
+            return;
+        }
         BeginProjectLoad(descriptorPath);
     }
 

@@ -8,8 +8,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <iomanip>
-#include <sstream>
+#include <iterator>
 #include <utility>
 
 namespace
@@ -76,13 +75,9 @@ namespace
         return true;
     }
 
-    std::string BuiltInDisplayName(const std::size_t oneBasedIndex)
-    {
-        std::ostringstream stream;
-        stream << "BUILT-IN // " << std::setw(2) << std::setfill('0')
-               << oneBasedIndex;
-        return stream.str();
-    }
+    constexpr const char* StockLutNames[] = {
+#include "StockLutNames.inl"
+    };
 
     bool CopyValidatedLut(
         const fs::path& source,
@@ -158,6 +153,22 @@ namespace renegade::bridge
         return true;
     }
 
+    std::size_t BuiltInColorGradingLutCount() noexcept
+    {
+        return std::size(StockLutNames);
+    }
+
+    ColorGradingLutEntry BuiltInColorGradingLutEntry(const std::size_t oneBasedIndex)
+    {
+        if (oneBasedIndex == 0 || oneBasedIndex > BuiltInColorGradingLutCount())
+            return {};
+        const std::string filename = StockLutNames[oneBasedIndex - 1];
+        auto label = fs::path(filename).stem().string();
+        std::replace(label.begin(), label.end(), '_', ' ');
+        return {"BUILT-IN // " + label, "Content/LUTs/BuiltIn/" + filename,
+            true, oneBasedIndex};
+    }
+
     bool InstallBuiltInColorGradingLut(
         const std::string& projectRoot,
         const std::string& builtInLibraryRoot,
@@ -166,7 +177,7 @@ namespace renegade::bridge
         std::string& error)
     {
         projectRelativePath.clear();
-        if (oneBasedIndex == 0 || oneBasedIndex > BuiltInColorGradingLutCount)
+        if (oneBasedIndex == 0 || oneBasedIndex > BuiltInColorGradingLutCount())
         {
             error = "The selected built-in LUT index is outside the Renegade library.";
             return false;
@@ -175,10 +186,8 @@ namespace renegade::bridge
         fs::path root;
         if (!ResolveProjectRoot(projectRoot, root, error))
             return false;
-        const fs::path source = fs::u8path(builtInLibraryRoot) /
-            (std::to_string(oneBasedIndex) + ".png");
-        const fs::path relative = fs::path("Content") / "LUTs" / "BuiltIn" /
-            (std::to_string(oneBasedIndex) + ".png");
+        const fs::path relative = fs::u8path(BuiltInColorGradingLutEntry(oneBasedIndex).projectRelativePath);
+        const fs::path source = fs::u8path(builtInLibraryRoot) / relative.filename();
         const fs::path destination = root / relative;
         if (!CopyValidatedLut(source, destination, error))
             return false;

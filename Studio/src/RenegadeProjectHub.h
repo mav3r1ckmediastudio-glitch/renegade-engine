@@ -45,6 +45,7 @@ namespace renegade::studio
         void SetStatusProvider(std::function<std::string()> provider);
         void SetNewProjectMode(bool active) noexcept;
         void OnAction(std::function<void(Action)> callback);
+        void OnExampleSelected(std::function<void(const std::string&)> callback);
         void OnRecentProjectSelected(std::function<void(std::size_t)> callback);
 
         [[nodiscard]] bool ConsumedPointerThisFrame() const noexcept;
@@ -71,6 +72,9 @@ namespace renegade::studio
             ProjectPreview,
             OpenSelected,
             LowerNewProject,
+            Example0,
+            Example1,
+            Example2,
             PreviousRecent,
             NextRecent,
             RecentCard0,
@@ -113,6 +117,8 @@ namespace renegade::studio
         std::string statusText_ = "PROJECT SERVICES // ONLINE";
         std::vector<ProjectEntry> projects_;
         std::function<std::string()> statusProvider_;
+        std::vector<ProjectEntry> examples_;
+        std::function<void(const std::string&)> exampleSelected_;
         std::function<void(Action)> action_;
         std::function<void(std::size_t)> recentProjectSelected_;
     };

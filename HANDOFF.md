@@ -1,3 +1,11 @@
+# Internal alpha content packaging | 30 November 2026
+
+The first packaging change after merged PR 208 covers the stock colour grades, three editable arcade games and the four genre UI art and sound collections. Build from the local alpha asset packaging branch. Third-party archives, complete example projects and test output stay outside source control. Native environments, vehicle prefabs, complete genre screen presets and final tester acceptance remain open.
+
+For the standard Windows package, pass `-AlphaArcadeSourceRoot <archived-projects-directory> -AlphaUiSources <downloaded-archives-directory>` to `Tools/Build-Studio-Windows.ps1`. The recovery packager accepts the equivalent `--alpha-arcade-source-root` and `--alpha-ui-sources` options at staging. Each arcade game has one canonical descriptor. Project Hub offers a writable copy in the creator's chosen folder. UI Designer imports chosen images and sounds into the active project. Named LUTs join the original three in the colour-grading picker and retain portable project paths.
+
+For targeted checks, configure the Windows Release tree, build targets RenegadeStudio and RenegadePhase5Gate5LutTests, then run `ctest --test-dir <build> -C Release --output-on-failure -R "Phase5Gate5(LutTests|SourceContract)|Assistant(PackagedKnowledgeTests|WorkflowSuite)"`. The native LUT test also takes an extracted installation's Content/luts directory as its argument. Verification of all manifest entries on a clean installation is still required.
+
 # PR 208 assistant verification | 30 November 2026
 
 At cc0b1aa6 both hosted Windows baseline builds passed. Studio Debug passed 340 of 342 tests and Studio Release passed 356 of 358. The packaged assistant and workflow suite failed in both. DESIGN reproduced both failures. The affected guide text and source anchors were reviewed against the current implementation. Refreshed 18 whole-file evidence hashes across four files for the OBJ/character importer, player prefab, equipment and surface instructions. The packaged knowledge, workflow, river knowledge, assistant source, recovery package and client routing CTests then passed in both local configurations (6/6 each). The packaged tampering rejection remains covered. Monitor all four checks on the replacement head of PR 208.

@@ -13,6 +13,7 @@
 #include <WickedEngine.h>
 
 #include "RenegadeScreenChoicePicker.h"
+#include "StockUiGraphicPicker.h"
 #include "RenegadeScreenColorPicker.h"
 #include "RenegadeScreenDataBindingInspector.h"
 #include "RenegadeScreenCompositionInspector.h"
@@ -1206,7 +1207,7 @@ namespace renegade::studio
             dialog.description = "Import UI image to Renegade project";
             dialog.extensions = {"png", "jpg", "jpeg", "tga",
                                  "bmp", "dds", "hdr"};
-            wi::helper::FileDialog(dialog,
+            ChooseStockOrCustomUiGraphic(dialog,
                 [this, projectId, screenId, widgetId, root, stateImage,
                  requestedVisualState, progressSlot, directGraphic, allSlots,useImageSource](const std::string& path)
                 {

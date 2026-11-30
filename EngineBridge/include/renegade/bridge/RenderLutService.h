@@ -10,8 +10,6 @@
 
 namespace renegade::bridge
 {
-    inline constexpr std::size_t BuiltInColorGradingLutCount = 3;
-
     struct ColorGradingLutEntry
     {
         std::string displayName;
@@ -19,6 +17,9 @@ namespace renegade::bridge
         bool builtIn = false;
         std::size_t builtInIndex = 0;
     };
+
+    [[nodiscard]] std::size_t BuiltInColorGradingLutCount() noexcept;
+    [[nodiscard]] ColorGradingLutEntry BuiltInColorGradingLutEntry(std::size_t oneBasedIndex);
 
     // Wicked's pinned native color-grading importer requires an 8-bit
     // 256x16 RGBA PNG. Validation happens before a file enters project Content

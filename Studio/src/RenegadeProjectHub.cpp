@@ -38,6 +38,9 @@ namespace
     const XMFLOAT4 LeftNew = XMFLOAT4(50.0f, 174.0f, 370.0f, 266.0f);
     const XMFLOAT4 LeftOpen = XMFLOAT4(50.0f, 284.0f, 370.0f, 376.0f);
     const XMFLOAT4 LeftImport = XMFLOAT4(50.0f, 394.0f, 370.0f, 486.0f);
+    const std::array<XMFLOAT4, 3> ExampleRows = {{
+        {50, 538, 370, 578}, {50, 583, 370, 623}, {50, 628, 370, 668}
+    }};
     const XMFLOAT4 LeftBack = XMFLOAT4(50.0f, 690.0f, 370.0f, 752.0f);
     const XMFLOAT4 LeftExit = XMFLOAT4(50.0f, 760.0f, 370.0f, 786.0f);
 
@@ -168,10 +171,33 @@ namespace renegade::studio
     void RenegadeProjectHub::Create()
     {
         SetName("Renegade-owned Project Hub");
+        const auto arcade = fs::u8path(wi::helper::GetExecutablePath()).parent_path() / "Examples" / "Arcade";
+        examples_.clear();
+        std::error_code ec;
+        for (const auto& game : fs::directory_iterator(arcade, ec))
+        {
+            if (!game.is_directory(ec)) continue;
+            for (const auto& file : fs::directory_iterator(game.path(), ec))
+            {
+                if (file.path().extension() != ".renegade" || !file.is_regular_file(ec)) continue;
+                ProjectEntry entry;
+                entry.name = game.path().filename().u8string();
+                entry.descriptorPath = file.path().u8string();
+                examples_.push_back(std::move(entry));
+                break;
+            }
+        }
+        std::sort(examples_.begin(), examples_.end(),
+            [](const auto& a, const auto& b) { return a.name < b.name; });
         brandLogo_ = wi::resourcemanager::Load(
             "Content/ui/renegade-engine-fractured-crest-logo.png");
         SetShadowRadius(0.0f);
         SetLayout(width_, height_);
+    }
+
+    void RenegadeProjectHub::OnExampleSelected(std::function<void(const std::string&)> callback)
+    {
+        exampleSelected_ = std::move(callback);
     }
 
     void RenegadeProjectHub::SetLayout(const float width, const float height)
@@ -324,6 +350,9 @@ namespace renegade::studio
             return HoverTarget::OpenProject;
         if (ContainsBase(point, LeftImport))
             return HoverTarget::ImportProject;
+        for (size_t i = 0; i < std::min(examples_.size(), ExampleRows.size()); ++i)
+            if (ContainsBase(point, ExampleRows[i]))
+                return static_cast<HoverTarget>(int(HoverTarget::Example0) + int(i));
         if (currentProjectActive_ && ContainsBase(point, LeftBack))
             return HoverTarget::BackToEditor;
 
@@ -619,6 +648,15 @@ namespace renegade::studio
         case HoverTarget::ImportProject:
             Invoke(Action::OpenProject);
             break;
+        case HoverTarget::Example0:
+        case HoverTarget::Example1:
+        case HoverTarget::Example2:
+        {
+            const auto index = static_cast<size_t>(int(hovered_) - int(HoverTarget::Example0));
+            if (exampleSelected_ && index < examples_.size())
+                exampleSelected_(examples_[index].descriptorPath);
+            break;
+        }
         case HoverTarget::BackToEditor:
             Invoke(Action::BackToEditor);
             break;
@@ -811,8 +849,22 @@ namespace renegade::studio
         text("EXIT RENEGADE", 70.0f, 766.0f, 9, exitHover ? Orange : Muted, wi::font::WIFALIGN_LEFT, 0.9f, 0.10f);
         text("X", 348.0f, 766.0f, 9, exitHover ? Orange : Dim, wi::font::WIFALIGN_CENTER, 0.0f, 0.10f);
 
-        text("PROJECT ACTIONS", 52.0f, 512.0f, 9, Dim, wi::font::WIFALIGN_LEFT, 1.2f, 0.10f);
-        text("LOCAL PROJECT FILESYSTEM", 52.0f, 536.0f, 8, Muted, wi::font::WIFALIGN_LEFT, 0.5f, 0.07f);
+        if (examples_.empty())
+        {
+            text("PROJECT ACTIONS", 52.0f, 512.0f, 9, Dim, wi::font::WIFALIGN_LEFT, 1.2f, 0.10f);
+            text("LOCAL PROJECT FILESYSTEM", 52.0f, 536.0f, 8, Muted, wi::font::WIFALIGN_LEFT, 0.5f, 0.07f);
+        }
+        else
+        {
+            text("EDITABLE EXAMPLES", 52.0f, 510.0f, 10, Text, wi::font::WIFALIGN_LEFT, 0.8f, 0.08f);
+            for (size_t i = 0; i < std::min(ExampleRows.size(), examples_.size()); ++i)
+            {
+                const auto& row = ExampleRows[i];
+                const bool hover = int(hovered_) == int(HoverTarget::Example0) + int(i);
+                panel(row, hover ? PanelRaised : PanelDeep, hover ? Cyan : Border);
+                text(examples_[i].name, row.x + 16, row.y + 11, 13, TextStrong, wi::font::WIFALIGN_LEFT, 0.8f, 0.08f);
+            }
+        }
 
         text("RECENT PROJECTS", 435.0f, 154.0f, 15, TextStrong, wi::font::WIFALIGN_LEFT, 1.4f, 0.11f);
         const std::string countLabel = projects_.empty()

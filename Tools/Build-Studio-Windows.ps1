@@ -9,7 +9,11 @@ param(
 
     [switch]$DiscardBuildObjectsAfterTests,
 
-    [string]$ArtifactRoot
+    [string]$ArtifactRoot,
+
+    [string]$AlphaArcadeSourceRoot,
+
+    [string[]]$AlphaUiSources
 )
 
 Set-StrictMode -Version Latest
@@ -493,6 +497,14 @@ try {
             -Recurse `
             -Force
 
+        if ($AlphaArcadeSourceRoot) {
+            & (Join-Path $PSScriptRoot 'Stage-AlphaArcadeExamples.ps1') `
+                -SourceRoot $AlphaArcadeSourceRoot -PackageRoot $packageRoot
+        }
+        if ($AlphaUiSources) {
+            python (Join-Path $PSScriptRoot 'Stage-AlphaUiPacks.py') --sources $AlphaUiSources --package $packageRoot
+            if ($LASTEXITCODE -ne 0) { throw 'Could not stage the internal alpha UI packs.' }
+        }
         $packageArchive = Join-Path $ArtifactRoot "RenegadeStudio-$currentConfiguration.zip"
         if (Test-Path $packageArchive -PathType Leaf) {
             Remove-Item -Path $packageArchive -Force

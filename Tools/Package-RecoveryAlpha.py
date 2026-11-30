@@ -124,6 +124,13 @@ def stage(args):
     tracked_tree(checkout, "Tools/Read-RenegadeDiagnostics.py", root)
     for folder in ("Content", "BuildInputs", "shaders"):
         copy_tree(studio / folder, root / folder)
+    if args.alpha_ui_sources:
+        subprocess.run([sys.executable, str(checkout / "Tools/Stage-AlphaUiPacks.py"), "--package", str(root),
+                        "--sources", *map(str, args.alpha_ui_sources)], check=True)
+    if args.alpha_arcade_source_root:
+        subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File",
+                        str(checkout / "Tools/Stage-AlphaArcadeExamples.ps1"), "-SourceRoot",
+                        str(args.alpha_arcade_source_root.resolve()), "-PackageRoot", str(root)], check=True)
     for name in ("RenegadeStudio.exe", "dxcompiler.dll"):
         shutil.copy2(studio / name, root / name)
     (root / "Runtime").mkdir()
@@ -240,6 +247,9 @@ def main():
         prepare.add_argument("--" + option, type=Path, required=True)
     prepare.add_argument("--version", required=True)
     prepare.add_argument("--manual-zip", type=Path)
+    prepare.add_argument("--alpha-ui-sources", type=Path, nargs="+", help="Directories containing the approved UI archives")
+    prepare.add_argument("--alpha-arcade-source-root", type=Path,
+                         help="Stage the three editable arcade games from the internal project archive")
     finish = sub.add_parser("archive")
     for option in ("stage", "validation", "output"):
         finish.add_argument("--" + option, type=Path, required=True)

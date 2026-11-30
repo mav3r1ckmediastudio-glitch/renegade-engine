@@ -3752,11 +3752,33 @@ namespace renegade::studio
                 choices.push_back({file.filename().u8string(),
                     file.lexically_relative(base).generic_u8string()});
         }
+        const auto stock = fs::u8path(wi::helper::GetExecutablePath()).parent_path() / "Content/UI/GenrePacks";
+        ec.clear();
+        for (const auto& genre : fs::directory_iterator(stock, ec))
+        {
+            std::error_code soundError;
+            for (const auto& clip : fs::directory_iterator(genre.path() / "SFX", soundError))
+            {
+                if (clip.path().extension() != ".wav" || !clip.is_regular_file(soundError)) continue;
+                const auto genreName = genre.path().filename().u8string();
+                choices.push_back({genreName + " / " + clip.path().stem().u8string(),
+                    "@stock/" + clip.path().lexically_relative(stock).generic_u8string()});
+            }
+        }
         std::sort(choices.begin()+3,choices.end(),[](const auto& a,const auto& b){return a.label<b.label;});
         destinationPicker_.Open("CLICK SOUND",std::move(choices),current,
-            [this,root,stillSelected](const std::string& value){
+            [this,root,stock,stillSelected](const std::string& value){
                 if(!stillSelected())return;
                 if(value=="@default" || value=="@silent"){UpdateClickSound(value.substr(1));return;}
+                if (value.rfind("@stock/", 0) == 0)
+                {
+                    std::string clip, error;
+                    const auto path = stock / fs::u8path(value.substr(7));
+                    if (bridge::ImportUiClickSound(root, path.u8string(), clip, error))
+                        UpdateClickSound("local", clip);
+                    else SetStatus(error);
+                    return;
+                }
                 if(value!="@import"){UpdateClickSound("local",value);return;}
                 wi::helper::FileDialogParams dialog;
                 dialog.type=wi::helper::FileDialogParams::OPEN;
