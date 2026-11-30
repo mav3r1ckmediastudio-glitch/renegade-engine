@@ -861,8 +861,11 @@ namespace renegade::runtime
         bridge::RefreshPrecipitationVisual(scenes_.GetScene());
 
         const bool typingInOtherUi=renderer_.GetGUI().IsTyping();
+        const bool exchangeOpen=weaponExchange_.pickup!=wi::ecs::INVALID_ENTITY;
+        if (exchangeOpen && !paused_ && !typingInOtherUi && !uiComposition_.Resolve().gameplayInputBlocked)
+            UpdateWeaponExchange();
         const bool gameplayInputAllowed =
-            !worldMapOpen_ && !uiComposition_.Resolve().gameplayInputBlocked && !typingInOtherUi && !dialogue_.Active() && collisionReady;
+            !exchangeOpen && !worldMapOpen_ && !uiComposition_.Resolve().gameplayInputBlocked && !typingInOtherUi && !dialogue_.Active() && collisionReady;
         const bool gameplayFrame = !scenes_.CurrentPath().empty();
         // G13E14 one-level verification uses the exact regular controller and
         // Jolt/scene movement path; synthetic input is gated to the developer
@@ -894,8 +897,8 @@ namespace renegade::runtime
             gameplayInput_ = (!worldMapOpen_&&(gameplayInputAllowed || inventoryInteractionAllowed))
                 ? bridge::CaptureGameplayInput(inputMap_, dt) : bridge::GameplayInputFrame{};
             CheckInventoryWeaponOwnership();
-            if(gameplayInputAllowed && !paused_ && playerViewAnimation_.initialized)
-                for(size_t i=0;i<authoredWeaponSlots_;++i)if(wi::input::Press(static_cast<wi::input::BUTTON>('1'+i)))SelectWeaponSlot(i);
+            if(gameplayInputAllowed && !paused_ && !inventoryOverlayOpen_)
+                for(size_t i=0;i<numberedWeapons_.size();++i)if(wi::input::Press(static_cast<wi::input::BUTTON>('1'+i)))SelectNumberedWeapon(i);
             dialogue_.SetAccessibilitySettings(uiAccessibility_.presentation);
             dialogue_.SetItemQuery([this](const std::string& item,int count){
                 const auto* inventory=inventorySession_.Inventory();
@@ -1185,9 +1188,22 @@ namespace renegade::runtime
             !inventoryOverlayOpen_ && player_.IsSpawned() &&
             inventoryUiGateway_ && inventorySession_.Enabled()) {
             if (const auto* transform=scenes_.GetScene().transforms.GetComponent(player_.entity)) {
+                const auto playerPosition=transform->GetPosition();
                 pickupFrame=worldPickups_.Update(scenes_.GetScene(),
-                    transform->GetPosition(),gameplayInput_.interactPressed,
-                    true,*inventoryUiGateway_);
+                    playerPosition,gameplayInput_.interactPressed,
+                    true,*inventoryUiGateway_,[this](const auto& candidate){return RequestWeaponExchange(candidate);});
+                if (pickupFrame.collected) {
+                    const auto* bag=inventorySession_.Inventory()->FindContainer("player");
+                    if (bag && !bag->stacks.empty() && bag->stacks.back().definitionId==pickupFrame.collectedItem &&
+                        pickupFrame.loadedRounds>=0)
+                        inventoryWeaponAmmo_[bag->stacks.back().instanceId]=pickupFrame.loadedRounds;
+                    CheckInventoryWeaponOwnership();
+                    if (CurrentNumberedWeapon()==numberedWeapons_.size() && bag && !bag->stacks.empty()) {
+                        const auto* stack=FindPlayerWeaponStack(bag->stacks.back().instanceId);
+                        if (stack && stack->definitionId==pickupFrame.collectedItem) EquipInventoryWeapon(*stack);
+                    }
+                }
+                if (!weaponExchange_.pickup) UpdateLootSources(pickupFrame,playerPosition);
                 if (pickupFrame.consumedInteract)
                     gameplayInput_.interactPressed=false;
             }
@@ -1335,7 +1351,7 @@ namespace renegade::runtime
                 if (worldPickupFeedbackSeconds_==0.0f)
                     worldPickupFeedback_.clear();
             }
-            renderer_.SetInteractionPrompt(dialogue_.Active()?std::string{}:!dialogue_.Prompt().empty()?dialogue_.Prompt():!worldPickupFeedback_.empty()
+            renderer_.SetInteractionPrompt(weaponExchange_.pickup?weaponExchange_.prompt:dialogue_.Active()?std::string{}:!dialogue_.Prompt().empty()?dialogue_.Prompt():!worldPickupFeedback_.empty()
                 ? worldPickupFeedback_ : !vehicleTrial.prompt.empty() ? vehicleTrial.prompt : !pickupFrame.prompt.empty()
                     ? pickupFrame.prompt : creatorScripts_.CurrentPrompt());
             RefreshInventoryOverlay(true,
@@ -1746,11 +1762,13 @@ namespace renegade::runtime
         sources.playerView = &playerViewAnimation_;
         if(activeWeaponSlot_<slotNames_.size()){
             sources.weaponName=slotNames_[activeWeaponSlot_];
-            sources.weaponSlot=activeWeaponSlot_<authoredWeaponSlots_?unsigned(activeWeaponSlot_+1):0;
-            for(size_t i=0;i<authoredWeaponSlots_;++i){
+            const auto current=CurrentNumberedWeapon();
+            sources.weaponSlot=current<numberedWeapons_.size()?unsigned(current+1):0;
+            for(size_t i=0;i<numberedWeapons_.size();++i){
+                if (numberedWeapons_[i].equipment.empty()) continue;
                 if(!sources.weaponSlots.empty())sources.weaponSlots+="    ";
-                auto label=std::to_string(i+1)+" "+slotNames_[i];
-                sources.weaponSlots+=i==activeWeaponSlot_?"["+label+"]":label;
+                auto label=std::to_string(i+1)+" "+numberedWeapons_[i].name;
+                sources.weaponSlots+=i==current?"["+label+"]":label;
             }
         }
         sources.sceneGeneration = scenes_.Revision();
@@ -2327,13 +2345,16 @@ namespace renegade::runtime
         preparedWeapons_.clear();
         preparedWeapons_.resize(weaponSlots_.size());
         authoredWeaponSlots_=weaponSlots_.size();inventoryWeaponInstance_.clear();inventoryWeaponAmmo_.clear();
-        returnWeaponSlot_=0;checkedInventoryRevision_=0;
+        weaponExchange_={};
+        numberedWeapons_={};
+        checkedInventoryRevision_=0;
         activeWeaponSlot_=0;slotNames_.clear();slotAmmo_.assign(weaponSlots_.size(),-1);
         for(size_t i=0;i<weaponSlots_.size();++i){
             bridge::EquipmentAssetDocument doc;std::string error;
             const auto& id=weaponSlots_[i].equipment;
             if(id==playerSettings_.primaryEquipmentAssetId)activeWeaponSlot_=i;
             slotNames_.push_back(bridge::LoadEquipmentAsset(startupResult_.project.rootPath,startupResult_.project.projectId,id,doc,error)?doc.equipment.name:"");
+            numberedWeapons_[i]={id,{},slotNames_.back()};
         }
         if (!playerEquipment_.Load(startupResult_.project.rootPath,
                 startupResult_.project.projectId, playerSettings_))
@@ -2721,10 +2742,12 @@ namespace renegade::runtime
         const auto pos=XMFLOAT3{ground.position.x,ground.position.y+0.24f,
                                  ground.position.z};
         std::string error;
+        RememberWeaponRounds();
+        const auto rounds=inventoryWeaponAmmo_.find(stackId);
         const auto result=worldPickups_.DropFromPlayer(
             scenes_.GetScene(),*inventorySession_.Inventory(),*inventoryUiGateway_,
             stackId,type==bridge::InventoryItemContextAction::DropOne
-                ? 1u:valid.quantity,pos,error);
+                ? 1u:valid.quantity,pos,error,rounds==inventoryWeaponAmmo_.end()?-1:rounds->second);
         if(result==bridge::InventoryResult::Success) {
             inventoryOverlayRevision_=0;
             inventoryPagedDirty_=true;
@@ -3747,6 +3770,90 @@ namespace renegade::runtime
             inventorySelection_.SelectedRow(),inventoryUiStatus_);
     }
 
+    void RuntimeApplication::OpenLootSources() {
+        lootSources_.clear();
+        auto& scene=scenes_.GetScene();
+        std::map<std::string,size_t> ids;
+        for (size_t i=0;i<scene.metadatas.GetCount();++i) {
+            if (!scene.metadatas[i].string_values.has(bridge::InventoryLootTableKey)) continue;
+            const auto entity=scene.metadatas.GetEntity(i);
+            const auto id=bridge::PersistentEntityId(scene,entity);
+            bridge::InventoryLootTable table;
+            std::string error;
+            if (!scene.transforms.Contains(entity) || !bridge::IsValidStableId(id) ||
+                !bridge::ReadInventoryLootTable(scene,entity,table,error) ||
+                (table.source==bridge::LootSource::CharacterDeath && !scene.characters.Contains(entity))) {
+                wi::backlog::post("Invalid loot source "+id+" "+error,wi::backlog::LogLevel::Warning);
+                continue;
+            }
+            if (!ids.emplace(id,lootSources_.size()).second) {
+                lootSources_[ids.at(id)].exhausted=true;
+                wi::backlog::post("Duplicate loot source "+id,wi::backlog::LogLevel::Warning);
+                continue;
+            }
+            const auto* name=scene.names.GetComponent(entity);
+            lootSources_.push_back({entity,"loot:"+id,name?name->name:"Container",std::move(table)});
+        }
+    }
+
+    void RuntimeApplication::UpdateLootSources(bridge::WorldPickupFrame& interaction,const XMFLOAT3& position) {
+        auto* inventory=inventorySession_.Inventory();
+        if (lootSources_.empty() || !inventory) return;
+        auto& scene=scenes_.GetScene();
+        LootSourceInstance* nearest=nullptr;
+        float best=2.5f*2.5f;
+        for (auto& source:lootSources_) {
+            if (source.table.source!=bridge::LootSource::Container) continue;
+            const auto* transform=scene.transforms.GetComponent(source.entity);
+            if (!transform) continue;
+            const auto delta=transform->GetPositionV()-XMLoadFloat3(&position);
+            const auto distance=XMVectorGetX(XMVector3LengthSq(delta));
+            if (distance<=best) {best=distance;nearest=&source;}
+        }
+        for (auto& source:lootSources_) {
+            const auto* transform=scene.transforms.GetComponent(source.entity);
+            if (!transform) continue;
+            const auto* container=inventory->FindContainer(source.container);
+            bool open=false;
+            if (&source==nearest && interaction.prompt.empty() && !interaction.consumedInteract) {
+                open=gameplayInput_.interactPressed;
+                interaction.prompt=container && container->stacks.empty()?source.name+" is empty":"Press E to search "+source.name;
+                if (open) interaction.consumedInteract=true;
+            }
+            if (source.exhausted) continue;
+            if (!container) {
+                if (source.table.source==bridge::LootSource::Container && !open) continue;
+                if (source.table.source==bridge::LootSource::CharacterDeath) {
+                    const auto* actor=scene.characters.GetComponent(source.entity);
+                    if (!actor || actor->health>0) continue;
+                }
+                std::string error;
+                if (bridge::RollLootContainer(*inventory,source.container,source.table,lootRandom_,error)!=bridge::InventoryResult::Success) {
+                    wi::backlog::post("Loot roll failed for "+source.name+": "+error,wi::backlog::LogLevel::Warning);
+                    source.exhausted=true;continue;
+                }
+                container=inventory->FindContainer(source.container);
+            }
+            if (container->stacks.empty()) {source.exhausted=true;continue;}
+            // Each successful world spawn withdraws its stock in the same frame. Both
+            // the residual container and the dropped instances are in the level save.
+            const auto stack=container->stacks.front();
+            auto point=transform->GetPosition();
+            const auto hash=CombatStableHash(stack.instanceId,0);
+            const float angle=float(hash%360u)*DirectX::XM_PI/180.f;
+            point.x+=.65f*std::cos(angle);point.y+=.28f;point.z+=.65f*std::sin(angle);
+            bridge::InventoryGameplayGateway gateway(*inventory);
+            gateway.Grant(source.container,{true,false,true});
+            std::string error;
+            const auto result=worldPickups_.DropFromContainer(scene,*inventory,gateway,
+                source.container,stack.instanceId,stack.quantity,point,error);
+            if (result!=bridge::InventoryResult::Success) {
+                wi::backlog::post("Loot spawn failed for "+source.name+": "+error,wi::backlog::LogLevel::Warning);
+                source.exhausted=true;
+            }
+        }
+    }
+
     void RuntimeApplication::SyncCreatorScriptsForScene()
     {
         if (scriptSceneRevision_ == scenes_.Revision())
@@ -3775,10 +3882,15 @@ namespace renegade::runtime
         characterGibs_.Preload(activeScene,startupResult_.project.rootPath,startupResult_.project.projectId,
             startupResult_.packageRelativeLaunch ? startupResult_.packageRootPath : std::string{});
         std::vector<wi::ecs::Entity> fittedWeapons;
-        for (size_t i=0; i<activeScene.metadatas.GetCount(); ++i)
-            if (activeScene.metadatas[i].string_values.has(bridge::FittedWeaponEquipmentKey))
+        bool hasWeaponPickup = false;
+        for (size_t i=0; i<activeScene.metadatas.GetCount(); ++i) {
+            const auto& values = activeScene.metadatas[i].string_values;
+            if (values.has(bridge::FittedWeaponEquipmentKey))
                 fittedWeapons.push_back(activeScene.metadatas.GetEntity(i));
+            if (values.has(bridge::WeaponPickupEquipmentKey)) hasWeaponPickup = true;
+        }
         worldPickups_.Reset();
+        OpenLootSources();
         runtimeItemCatalogue_={};
         runtimeItemCatalogueLoaded_=false;
         worldPickupFeedback_.clear();
@@ -3810,7 +3922,7 @@ namespace renegade::runtime
                 wi::backlog::LogLevel::Error);
             return;
         }
-        if ((!fittedWeapons.empty() || !departingLevel_.empty() || restoringBackpack_) && !inventorySession_.EnableWeaponLootInventory(error)) {
+        if ((!lootSources_.empty() || hasWeaponPickup || !fittedWeapons.empty() || !departingLevel_.empty() || restoringBackpack_) && !inventorySession_.EnableWeaponLootInventory(error)) {
             wi::backlog::post(error, wi::backlog::LogLevel::Error);
             return;
         }
@@ -3861,7 +3973,7 @@ namespace renegade::runtime
             if (catalogueReady) {
                 std::vector<std::string> pickupDiagnostics;
                 worldPickups_.OpenForScene(scenes_.GetScene(),
-                    *inventorySession_.Inventory(),pickupDiagnostics);
+                    *inventorySession_.Inventory(),pickupDiagnostics,startupResult_.project.rootPath);
                 auto& inventory=*inventorySession_.Inventory();
                 for (auto weapon : fittedWeapons) {
                     const auto id=activeScene.metadatas.GetComponent(weapon)->string_values.get(bridge::FittedWeaponEquipmentKey);
@@ -4022,7 +4134,7 @@ namespace renegade::runtime
             if(!player_.IsSpawned())return bridge::PlayerWeaponAmmo{};
             return CapturePlayerWeaponAmmo(&playerViewAnimation_,
                 activeWeaponSlot_<slotNames_.size()?slotNames_[activeWeaponSlot_]:std::string{},
-                activeWeaponSlot_<authoredWeaponSlots_?unsigned(activeWeaponSlot_+1):0);
+                CurrentNumberedWeapon()<numberedWeapons_.size()?unsigned(CurrentNumberedWeapon()+1):0);
         });
         LoadInventoryAuthoredScreen();
         if (!creatorScripts_.StartSceneFromCompanion(
@@ -4332,20 +4444,14 @@ namespace renegade::runtime
     }
     void RuntimeApplication::RestoreEquipmentCatalogue(const bridge::InventoryService& inventory)
     {
-        for (const auto* id:{"player","chest"}) {
-            const auto* container=inventory.FindContainer(id);
-            if (!container) continue;
-            for (const auto& stack:container->stacks) {
-                const auto* def=inventory.FindDefinition(stack.definitionId);
-                if (!def || def->equipmentAssetId.empty() ||
-                    bridge::FindInventoryAuthoringItem(runtimeItemCatalogue_,def->id)) continue;
-                bridge::InventoryAuthoringItem item;
-                item.id=def->id;item.name=def->name;item.kind=bridge::InventoryItemKind::Equipment;
-                item.equipmentAssetId=def->equipmentAssetId;item.maximumStack=def->maximumStack;
-                item.weightPerUnit=def->weightPerUnit;
-                runtimeItemCatalogue_.items.push_back(std::move(item));
-                runtimeItemCatalogueLoaded_=true;
-            }
+        for (const auto& [id,definition]:inventory.ItemDefinitions()) {
+            if (definition.equipmentAssetId.empty() || bridge::FindInventoryAuthoringItem(runtimeItemCatalogue_,id)) continue;
+            bridge::InventoryAuthoringItem item;
+            item.id=id;item.name=definition.name;item.kind=bridge::InventoryItemKind::Equipment;
+            item.equipmentAssetId=definition.equipmentAssetId;item.maximumStack=definition.maximumStack;
+            item.weightPerUnit=definition.weightPerUnit;
+            runtimeItemCatalogue_.items.push_back(std::move(item));
+            runtimeItemCatalogueLoaded_=true;
         }
     }
 
@@ -4384,11 +4490,9 @@ namespace renegade::runtime
             error="Backpack and destination inventory are incompatible.";return false;
         }
         std::map<std::string,int> ammo;
-        std::string active;
         auto copyAmmo=[&](const RuntimeGameSaveState& state,const bridge::InventoryContainer* bag,bool player) {
             if (!bag || state.inventoryEquipmentBytes.empty()) return;
             const auto equipment=nlohmann::json::parse(state.inventoryEquipmentBytes);
-            if (player) active=equipment.at("active").get<std::string>();
             const auto& counts=equipment.at("ammo");
             for (const auto& stack:bag->stacks) {
                 if (!counts.contains(stack.instanceId)) continue;
@@ -4404,7 +4508,8 @@ namespace renegade::runtime
                 bridge::InventoryService archived;
                 if (archived.RestoreSnapshot(visit->second.inventoryBytes)!=bridge::InventoryResult::Success)
                     return false;
-                copyAmmo(visit->second,archived.FindContainer("chest"),false);
+                for (const auto& [id,local]:archived.AllContainers())
+                    if (id!="player") copyAmmo(visit->second,&local,false);
             }
         } catch (const std::exception& e) {error=e.what();return false;}
         if (visit!=visitedLevels_.end() && !worldPickups_.RestoreRuntimeState(scenes_.GetScene(),
@@ -4414,12 +4519,63 @@ namespace renegade::runtime
         characterGibs_.RestoreDeadCharacters(scenes_.GetScene());
         RestoreEquipmentCatalogue(destination);
         inventoryWeaponAmmo_=std::move(ammo);
-        if (!active.empty()) {
-            const auto* stack=FindPlayerWeaponStack(active);
-            if (!stack || !EquipInventoryWeapon(*stack)) {error="Cannot equip the travelling weapon.";return false;}
-        }
+        if (!RestoreNumberedWeapons(prior,error)) return false;
         RestoreCampaignCombat(prior);
         return true;
+    }
+
+    bool RuntimeApplication::RestoreNumberedWeapons(const RuntimeGameSaveState& saved,std::string& error)
+    {
+        checkedInventoryRevision_=0;
+        if (saved.inventoryEquipmentBytes.empty()) {
+            CheckInventoryWeaponOwnership();
+            return true;
+        }
+        try {
+            const auto doc=nlohmann::json::parse(saved.inventoryEquipmentBytes);
+            if (!doc.contains("numbered")) {
+                CheckInventoryWeaponOwnership();
+                const auto active=doc.at("active").get<std::string>();
+                if (active.empty()) return true;
+                const auto* stack=FindPlayerWeaponStack(active);
+                if (stack && EquipInventoryWeapon(*stack)) return true;
+                error="Cannot equip the saved weapon.";return false;
+            }
+            decltype(numberedWeapons_) restored{};
+            const auto& rows=doc.at("numbered");
+            if (!rows.is_array() || rows.size()!=restored.size())
+                throw std::runtime_error("Invalid saved weapon slots.");
+            const auto selected=doc.at("selected").get<unsigned>();
+            std::set<std::string> tokens;
+            for (size_t i=0;i<restored.size();++i) {
+                if (rows[i].is_null()) continue;
+                auto& slot=restored[i];
+                slot.equipment=rows[i].at("equipment").get<std::string>();
+                slot.instance=rows[i].at("instance").get<std::string>();
+                slot.name=rows[i].at("name").get<std::string>();
+                slot.rounds=rows[i].at("rounds").get<int>();
+                if (!bridge::IsValidStableId(slot.equipment) || slot.rounds < -1 || slot.rounds>100000 ||
+                    !tokens.insert(slot.Token()).second) throw std::runtime_error("Invalid saved weapon slot.");
+                if (!slot.instance.empty()) {
+                    const auto* stack=FindPlayerWeaponStack(slot.instance);
+                    const auto* item=stack?bridge::FindInventoryAuthoringItem(runtimeItemCatalogue_,stack->definitionId):nullptr;
+                    if (!item || item->equipmentAssetId!=slot.equipment)
+                        throw std::runtime_error("Weapon slot does not match its backpack item.");
+                }
+            }
+            if (selected>restored.size() || (selected && restored[selected-1].equipment.empty()))
+                throw std::runtime_error("Invalid active weapon slot.");
+            numberedWeapons_=restored;
+            if (selected) {
+                if (!SelectNumberedWeapon(selected-1))
+                    throw std::runtime_error("Cannot equip the saved numbered weapon.");
+                const auto rounds=restored[selected-1].rounds;
+                if (rounds>=0) playerViewAnimation_.loadedShells=std::min(rounds,int(playerViewAnimation_.firearm.capacity));
+            }
+            if (!selected) SelectUnarmed();
+            numberedWeapons_=std::move(restored);
+            return true;
+        } catch (const std::exception& ex) {error=ex.what();return false;}
     }
 
     bool RuntimeApplication::SaveQuickGame(std::string& error,unsigned slot)
@@ -4457,22 +4613,33 @@ namespace renegade::runtime
             !worldPickups_.CaptureRuntimeState(state.projectId,sceneId,
                                               state.retiredWorldBytes,error,&scenes_.GetScene()))
             return false;
-        if (!inventoryWeaponInstance_.empty() || !inventoryWeaponAmmo_.empty()) {
+        CheckInventoryWeaponOwnership();
+        RememberWeaponRounds();
+        if (authoredWeaponSlots_ || !inventoryWeaponInstance_.empty() || !inventoryWeaponAmmo_.empty() ||
+            std::any_of(numberedWeapons_.begin(),numberedWeapons_.end(),[](const auto& item){return !item.equipment.empty();})) {
             const auto index=std::max<std::size_t>(1,authoredWeaponSlots_);
             auto ammo=inventoryWeaponAmmo_;
             if (index<slotAmmo_.size() && !inventoryWeaponInstance_.empty())
                 ammo[inventoryWeaponInstance_]=activeWeaponSlot_==index?playerViewAnimation_.loadedShells:slotAmmo_[index];
             nlohmann::json stored=nlohmann::json::object();
             const auto* inv=inventorySession_.Inventory();
-            for (const auto* container:{"player","chest"}) {
-                const auto* bag=inv?inv->FindContainer(container):nullptr;
-                if (bag) for (const auto& stack:bag->stacks) {
+            if (inv) for (const auto& [id,bag]:inv->AllContainers()) {
+                for (const auto& stack:bag.stacks) {
                     auto it=ammo.find(stack.instanceId);
                     if (it!=ammo.end() && it->second>=0) stored[stack.instanceId]=it->second;
                 }
             }
-            const auto active=activeWeaponSlot_==index?inventoryWeaponInstance_:std::string{};
-            state.inventoryEquipmentBytes=nlohmann::json{{"ammo",stored},{"active",active}}.dump();
+            const auto current=CurrentNumberedWeapon();
+            const auto selected=current<numberedWeapons_.size()?current+1:0;
+            auto numbered=nlohmann::json::array();
+            for (const auto& slot:numberedWeapons_) {
+                if (slot.equipment.empty()) numbered.push_back(nullptr);
+                else numbered.push_back({{"equipment",slot.equipment},{"instance",slot.instance},
+                    {"rounds",slot.rounds},{"name",slot.name}});
+            }
+            state.inventoryEquipmentBytes=nlohmann::json{{"ammo",stored},
+                {"active",selected?numberedWeapons_[current].instance:std::string{}},
+                {"numbered",std::move(numbered)},{"selected",selected}}.dump();
         }
         state.playerHealth=combatState_.playerHealth;
         state.playerMaxHealth=combatState_.playerMaxHealth;
@@ -4546,15 +4713,16 @@ namespace renegade::runtime
                 savedAmmo=doc.at("ammo").get<decltype(savedAmmo)>();
                 activeInventoryWeapon=doc.at("active").get<std::string>();
                 std::set<std::string> valid;
-                for (const auto* container:{"player","chest"}) {
-                    const auto* bag=validation.FindContainer(container);
-                    if (bag) for (const auto& stack:bag->stacks) {
+                bool activeOwned=activeInventoryWeapon.empty();
+                for (const auto& [id,bag]:validation.AllContainers()) {
+                    for (const auto& stack:bag.stacks) {
                         const auto* item=validation.FindDefinition(stack.definitionId);
-                        if (item && bridge::IsValidStableId(item->equipmentAssetId)) valid.insert(stack.instanceId);
+                        if (!item || !bridge::IsValidStableId(item->equipmentAssetId)) continue;
+                        valid.insert(stack.instanceId);
+                        if (id=="player" && stack.instanceId==activeInventoryWeapon) activeOwned=true;
                     }
-                    if (std::string(container)=="player" && !activeInventoryWeapon.empty() && !valid.count(activeInventoryWeapon))
-                        throw std::runtime_error("Equipped stack is missing from the saved backpack.");
                 }
+                if (!activeOwned) throw std::runtime_error("Equipped stack is missing from the saved backpack.");
                 for (const auto& [id,count]:savedAmmo)
                     if (!valid.count(id) || count<0 || count>100000) throw std::runtime_error("Invalid saved weapon ammunition.");
                 if (!activeInventoryWeapon.empty() && !savedAmmo.count(activeInventoryWeapon))
@@ -4590,10 +4758,7 @@ namespace renegade::runtime
         visitedLevels_=std::move(visits);
         RestoreEquipmentCatalogue(validation);
         inventoryWeaponAmmo_=std::move(savedAmmo);
-        if (!activeInventoryWeapon.empty()) {
-            const auto* stack=FindPlayerWeaponStack(activeInventoryWeapon);
-            if (!stack || !EquipInventoryWeapon(*stack)) {error="Cannot restore the saved first-person weapon.";return false;}
-        }
+        if (!RestoreNumberedWeapons(state,error)) return false;
         player_.yaw=state.playerYaw;player_.pitch=state.playerPitch;
         dialogue_.Memory()=std::move(restoredDialogue);
         RestoreCampaignCombat(state);

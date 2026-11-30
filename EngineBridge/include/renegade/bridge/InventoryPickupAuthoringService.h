@@ -16,6 +16,8 @@ struct InventoryPickupConfig {
     float interactDistance = 2.5f;
 };
 // Metadata keys are stable saved scene data, not a parallel world item store.
+// Shared equipment identity on a published world-model prefab and its placement wrapper.
+inline constexpr const char* WeaponPickupEquipmentKey = "renegade.inventory.pickup.weapon";
 inline constexpr const char* PickupEnabledKey = "renegade.inventory.pickup.enabled";
 inline constexpr const char* PickupItemIdKey = "renegade.inventory.pickup.item";
 inline constexpr const char* PickupQuantityKey = "renegade.inventory.pickup.quantity";

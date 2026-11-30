@@ -89,6 +89,8 @@ public:
 
     const InventoryItemDefinition* FindDefinition(const std::string& id) const;
     const InventoryContainer* FindContainer(const std::string& id) const;
+    const auto& ItemDefinitions() const noexcept { return definitions_; }
+    const auto& AllContainers() const noexcept { return containers_; }
     std::uint64_t Revision() const noexcept { return revision_; }
 
     // Versioned deterministic snapshots. Deserialization validates before commit

@@ -10,7 +10,19 @@
 
 ## In game
 
-The fitted SG553 uses its NPC attachment while the soldier holds it. On death the rifle detaches and lands under physics. Walk up, press **E**, open the inventory and select **Equip**. The player gets the published first-person arms, animations, effects and ammo state for that equipment item. The fit on a particular skeleton belongs to the character prefab.
+The fitted SG553 uses its NPC attachment while the soldier holds it. On death the rifle detaches and lands under physics. Walk up and press **E** to collect it. Select its numbered slot or choose **Equip** in the inventory. The player gets the published first-person arms, animations, effects and ammo state for that equipment item. The fit on a particular skeleton belongs to the character prefab.
+
+## Placing a weapon pickup
+
+Publish a player weapon with a separate world model in the FPS Weapon Editor. Drag **Content/Prefabs/<weapon name> Pickup** from the Asset Browser onto the map. For an existing published weapon, use **Create map pickup from a published weapon** in the weapon workspace. Each placement can be positioned independently.
+
+Select the placement and open its pickup settings. Choose **Press E to collect** or **Collect on touch**, then apply. A collected weapon takes the lowest free slot from 1 to 9. If all slots are occupied, the prompt names the equipped weapon and its slot. **Y** exchanges the weapons in that slot and leaves the old weapon there with its remaining ammo. **N** keeps both weapons where they were. A touch pickup can offer the exchange again after the player steps away and returns.
+
+## Authoring loot
+
+Select the NPC, container or spawn point and open **Loot Table** from its pickup settings. Choose **Container**, **NPC** or **Spawn**. Add catalogue items and set each entry?s chance, minimum quantity and maximum quantity. Choose **Apply loot table** to save the entries on the selected entity. Catalogue key items can serve as quest items.
+
+A container rolls when the player searches it with **E**. An NPC rolls on death. A spawn point rolls on entering its level. Successful entries appear beside the source as collectible items. A level retains its rolled sources and uncollected drops when the player leaves or saves. The backpack, numbered slots, selected weapon, ammo and health travel with the player. The title menu?s Load screen can reopen the saved Story Flow level after restarting a packaged game.
 
 ## Optional death fragments
 

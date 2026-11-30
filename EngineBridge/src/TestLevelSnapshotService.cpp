@@ -1,8 +1,10 @@
 #include "json.hpp"
+#include "renegade/bridge/InventoryPickupAuthoringService.h"
 #include "renegade/bridge/ParticleEffectRuntimeDependencies.h"
 #include "renegade/bridge/TestLevelLaunchTiming.h"
 #include "renegade/bridge/PlaceableWaterfallRenderer.h"
 #include "renegade/bridge/TestLevelSnapshotService.h"
+#include "renegade/bridge/InventoryLootAuthoringService.h"
 #include "renegade/bridge/DialogueAssetService.h"
 #include "renegade/bridge/DialogueDisplayService.h"
 #include "renegade/bridge/ImpactAudioService.h"
@@ -555,7 +557,11 @@ namespace
         if (!fs::exists(fs::u8path(sourceScenePath + ".rinventory"), ec))
         {
             if (ec) { error = "Could not inspect inventory source: " + ec.message(); return false; }
-            return true;
+            const auto catalogue = fs::u8path(project.rootPath) / "Content/Gameplay/Inventory.renegade-items";
+            if (!fs::exists(catalogue, ec)) {
+                if (ec) { error = "Could not inspect inventory catalogue: " + ec.message(); return false; }
+                return true;
+            }
         }
         const auto root = fs::u8path(project.rootPath);
         const auto sceneRelative = fs::relative(fs::u8path(sourceScenePath), root, ec);
@@ -785,7 +791,7 @@ namespace
             if(slot.setup.empty())continue;
             auto path=fs::u8path(slot.setup);
             if(!copyLoadoutFile(path))return false;
-            if(!CollectWeaponSetupResources(fs::u8path(project.rootPath),path,shotResources,error))return false;
+            if(!CollectWeaponSetupResources(fs::u8path(project.rootPath),path,shotResources,error,true))return false;
         }
         for(const auto& resource:shotResources)if(!IsSafeSnapshotContentPath(resource)||!copyLoadoutFile(resource))return false;
         for (const auto& id : ids)
@@ -1559,12 +1565,14 @@ namespace renegade::bridge
             for(size_t i=0;i<level.metadatas.GetCount();++i){
                 const auto& values=level.metadatas[i].string_values;
                 if(values.has(FittedWeaponEquipmentKey))fittedItems.insert(values.get(FittedWeaponEquipmentKey));
+                if(values.has(WeaponPickupEquipmentKey))fittedItems.insert(values.get(WeaponPickupEquipmentKey));
                 if(values.has(CharacterGibsKey)){
                     CharacterGibSettings settings;
                     if(!DecodeCharacterGibs(values.get(CharacterGibsKey),settings,error))return failAndCleanup(error);
                     gibModels.insert(settings.models.begin(),settings.models.end());
                 }
             }
+            if (!CollectInventoryLootEquipment(level, project.rootPath, project.projectId, fittedItems, error)) return failAndCleanup(error);
             for(const auto& id:fittedItems){
                 PlayerControllerSettings pickup;pickup.primaryEquipmentAssetId=id;
                 if(!SnapshotEquipmentInputs(project,created,pickup,error))return failAndCleanup(error);

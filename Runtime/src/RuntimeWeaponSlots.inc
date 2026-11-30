@@ -139,9 +139,18 @@ const bridge::InventoryItemStack* RuntimeApplication::FindPlayerWeaponStack(cons
 
 bool RuntimeApplication::EquipInventoryWeapon(const bridge::InventoryItemStack& stack) {
     const auto* item=bridge::FindInventoryAuthoringItem(runtimeItemCatalogue_,stack.definitionId);
-    if (!item || !playerViewRig_.IsSpawned()) return false;
-    const auto slots=bridge::ReadWeaponSlots(std::filesystem::u8path(startupResult_.project.rootPath),item->equipmentAssetId);
-    auto source=std::find_if(slots.begin(),slots.end(),[&](const auto& slot){return slot.equipment==item->equipmentAssetId;});
+    if (!item) return false;
+    CheckInventoryWeaponOwnership();
+    for (size_t index=0;index<numberedWeapons_.size();++index)
+        if (numberedWeapons_[index].instance==stack.instanceId) return SelectNumberedWeapon(index);
+    return false;
+}
+
+bool RuntimeApplication::EquipPublishedWeapon(const NumberedWeapon& weapon) {
+    if (!playerViewRig_.IsSpawned()) return false;
+    const auto token=weapon.Token();
+    const auto slots=bridge::ReadWeaponSlots(std::filesystem::u8path(startupResult_.project.rootPath),weapon.equipment);
+    auto source=std::find_if(slots.begin(),slots.end(),[&](const auto& slot){return slot.equipment==weapon.equipment;});
     if (source==slots.end()) return false;
     if (weaponSlots_.empty()) {
         // Retain the original empty hands or authored arms as a selectable return state.
@@ -152,15 +161,14 @@ bool RuntimeApplication::EquipInventoryWeapon(const bridge::InventoryItemStack& 
         activeWeaponSlot_=0;
     }
     const auto index=std::max<std::size_t>(1,authoredWeaponSlots_);
-    if (activeWeaponSlot_!=index) returnWeaponSlot_=activeWeaponSlot_;
-    if (stack.instanceId==inventoryWeaponInstance_ && preparedWeapons_.size()>index) {
+    if (token==inventoryWeaponInstance_ && preparedWeapons_.size()>index) {
         SelectWeaponSlot(index);return activeWeaponSlot_==index;
     }
     // Prepare the replacement alongside the current item. An invalid asset
     // must leave the previous weapon, its ammo and its view rig usable.
     const auto candidate = weaponSlots_.size();
     weaponSlots_.push_back(*source);
-    slotNames_.push_back(item->name);
+    slotNames_.push_back(weapon.name);
     slotAmmo_.push_back(-1);
     preparedWeapons_.emplace_back();
     SelectWeaponSlot(candidate);
@@ -170,7 +178,8 @@ bool RuntimeApplication::EquipInventoryWeapon(const bridge::InventoryItemStack& 
         return false;
     }
     if (candidate != index) {
-        inventoryWeaponAmmo_[inventoryWeaponInstance_] = slotAmmo_[index];
+        if (!inventoryWeaponInstance_.empty() && slotAmmo_[index]>=0)
+            inventoryWeaponAmmo_[inventoryWeaponInstance_] = slotAmmo_[index];
         for (auto entity : preparedWeapons_[index].entities)
             scenes_.GetScene().Entity_Remove(entity, false);
         preparedWeapons_[index] = std::move(preparedWeapons_.back());
@@ -181,19 +190,176 @@ bool RuntimeApplication::EquipInventoryWeapon(const bridge::InventoryItemStack& 
         slotNames_.pop_back(); slotAmmo_.pop_back();
         activeWeaponSlot_ = index;
     }
-    inventoryWeaponInstance_ = stack.instanceId;
-    auto saved=inventoryWeaponAmmo_.find(stack.instanceId);
+    inventoryWeaponInstance_ = token;
+    auto saved=inventoryWeaponAmmo_.find(token);
     if (saved!=inventoryWeaponAmmo_.end() && saved->second>=0)
         playerViewAnimation_.loadedShells=std::min(saved->second,int(playerViewAnimation_.firearm.capacity));
     return true;
 }
 
+size_t RuntimeApplication::CurrentNumberedWeapon() const {
+    const auto none=numberedWeapons_.size();
+    if (activeWeaponSlot_>=weaponSlots_.size()) return none;
+    for (size_t i=0;i<none;++i) {
+        const auto& slot=numberedWeapons_[i];
+        if (slot.equipment.empty()) continue;
+        if (activeWeaponSlot_<authoredWeaponSlots_) {
+            if (slot.instance.empty() && slot.equipment==weaponSlots_[activeWeaponSlot_].equipment) return i;
+        } else if (activeWeaponSlot_==std::max<std::size_t>(1,authoredWeaponSlots_) &&
+                   slot.Token()==inventoryWeaponInstance_) return i;
+    }
+    return none;
+}
+
+bool RuntimeApplication::RequestWeaponExchange(const bridge::WorldPickupController::Entry& pickup) {
+    const auto* item=bridge::FindInventoryAuthoringItem(runtimeItemCatalogue_,pickup.config.itemId);
+    if (!item || item->kind!=bridge::InventoryItemKind::Equipment || !bridge::IsValidStableId(item->equipmentAssetId)) return false;
+    if (std::any_of(numberedWeapons_.begin(),numberedWeapons_.end(),
+            [](const auto& slot){return slot.equipment.empty();})) return false;
+    const auto selected=CurrentNumberedWeapon();
+    if (selected>=numberedWeapons_.size()) {
+        worldPickupFeedback_="Select a numbered weapon to exchange.";worldPickupFeedbackSeconds_=2.f;
+        return true;
+    }
+    const auto& outgoing=numberedWeapons_[selected];
+    weaponExchange_={pickup.entity,item->id,selected,outgoing.Token(),
+        "Drop "+outgoing.name+" for "+item->name+" in slot "+std::to_string(selected+1)+"?   Y  Yes    N  Keep current"};
+    diagnosticService_.Record(bridge::DiagnosticSeverity::Info,"Weapon pickup","weapon.exchange.offered",weaponExchange_.prompt);
+    return true;
+}
+
+void RuntimeApplication::UpdateWeaponExchange() {
+    if (!weaponExchange_.pickup) return;
+    if (wi::input::Press(static_cast<wi::input::BUTTON>('N'))) {
+        diagnosticService_.Record(bridge::DiagnosticSeverity::Info,"Weapon pickup","weapon.exchange.cancelled",weaponExchange_.item);
+        weaponExchange_={};return;
+    }
+    if (!wi::input::Press(static_cast<wi::input::BUTTON>('Y'))) return;
+    const auto pending=std::move(weaponExchange_);
+    weaponExchange_={};
+    const auto selected=CurrentNumberedWeapon();
+    auto* inventory=inventorySession_.Inventory();
+    const auto* player=scenes_.GetScene().transforms.GetComponent(player_.entity);
+    const auto* item=bridge::FindInventoryAuthoringItem(runtimeItemCatalogue_,pending.item);
+    if (!inventory || !player || !item || selected!=pending.slot || numberedWeapons_[selected].Token()!=pending.outgoingToken) return;
+    RememberWeaponRounds();
+    const auto old=numberedWeapons_[selected];
+    bridge::InventoryItemDefinition outgoing{old.equipment,old.name,1,0,old.equipment};
+    if (!old.instance.empty()) {
+        const auto* stack=FindPlayerWeaponStack(old.instance);
+        if (!stack) return;
+        outgoing=*inventory->FindDefinition(stack->definitionId);
+    } else {
+        const auto found=std::find_if(runtimeItemCatalogue_.items.begin(),runtimeItemCatalogue_.items.end(),
+            [&](const auto& entry){return entry.equipmentAssetId==old.equipment;});
+        if (found!=runtimeItemCatalogue_.items.end()) outgoing=bridge::MakeRuntimeInventoryDefinition(*found);
+    }
+    std::string error;
+    NumberedWeapon next;
+    const bool exchanged=worldPickups_.ExchangeWeapon(scenes_.GetScene(),*inventory,pending.pickup,
+        player->GetPosition(),outgoing,old.instance,old.rounds,[&](const std::string& stack,int rounds){
+            next={item->equipmentAssetId,stack,item->name,rounds};
+            if (!EquipPublishedWeapon(next)) return false;
+            if (rounds>=0) playerViewAnimation_.loadedShells=std::min(rounds,int(playerViewAnimation_.firearm.capacity));
+            return true;
+        },error);
+    if (exchanged) {
+        numberedWeapons_[selected]=std::move(next);
+        inventoryWeaponAmmo_.erase(old.Token());
+        if (!bridge::FindInventoryAuthoringItem(runtimeItemCatalogue_,outgoing.id)) {
+            bridge::InventoryAuthoringItem dropped;
+            dropped.id=outgoing.id;dropped.name=outgoing.name;
+            dropped.kind=bridge::InventoryItemKind::Equipment;dropped.maximumStack=1;
+            dropped.equipmentAssetId=outgoing.equipmentAssetId;
+            runtimeItemCatalogue_.items.push_back(std::move(dropped));
+        }
+        RememberWeaponRounds();
+    }
+    diagnosticService_.Record(exchanged?bridge::DiagnosticSeverity::Info:bridge::DiagnosticSeverity::Warning,
+        "Weapon pickup",exchanged?"weapon.exchange.accepted":"weapon.exchange.failed",exchanged?pending.item:error);
+    worldPickupFeedback_=exchanged?"Equipped "+numberedWeapons_[selected].name:error;
+    worldPickupFeedbackSeconds_=2.f;
+}
+
+void RuntimeApplication::RememberWeaponRounds() {
+    const auto index=CurrentNumberedWeapon();
+    if (index>=numberedWeapons_.size()) return;
+    auto& slot=numberedWeapons_[index];
+    slot.rounds=playerViewAnimation_.loadedShells;
+    if (!slot.instance.empty()) inventoryWeaponAmmo_[slot.instance]=slot.rounds;
+}
+
+bool RuntimeApplication::SelectNumberedWeapon(size_t index) {
+    if (index>=numberedWeapons_.size() || numberedWeapons_[index].equipment.empty()) return false;
+    if (CurrentNumberedWeapon()==index) return true;
+    RememberWeaponRounds();
+    const auto& slot=numberedWeapons_[index];
+    if (slot.instance.empty()) {
+        for (size_t i=0;i<authoredWeaponSlots_;++i) if (weaponSlots_[i].equipment==slot.equipment) {
+            if (slot.rounds>=0) slotAmmo_[i]=slot.rounds;
+            SelectWeaponSlot(i);
+            return activeWeaponSlot_==i;
+        }
+    } else if (!FindPlayerWeaponStack(slot.instance)) return false;
+    if (slot.rounds>=0) inventoryWeaponAmmo_[slot.Token()]=slot.rounds;
+    return EquipPublishedWeapon(slot);
+}
+
+void RuntimeApplication::SelectUnarmed() {
+    if (weaponSlots_.empty()) return;
+    if (authoredWeaponSlots_==0) { SelectWeaponSlot(0); return; }
+    // Reserve the published-weapon cache and keep a separate empty presentation.
+    const auto empty = authoredWeaponSlots_+1;
+    if (weaponSlots_.size()<=empty) {
+        weaponSlots_.resize(empty+1);
+        slotNames_.resize(empty+1);
+        slotAmmo_.resize(empty+1,-1);
+        preparedWeapons_.resize(empty+1);
+        auto& hands=preparedWeapons_[empty];
+        hands.rig=playerViewRig_;
+        hands.rig.viewModelRoot=wi::ecs::INVALID_ENTITY;
+        hands.rig.viewModelAssetId.clear();
+        hands.rig.socketTargets={};
+        hands.ready=true;
+    }
+    SelectWeaponSlot(empty);
+}
+
 void RuntimeApplication::CheckInventoryWeaponOwnership() {
     const auto* inventory=inventorySession_.Inventory();
-    if (!inventory || inventoryWeaponInstance_.empty() || checkedInventoryRevision_==inventory->Revision()) return;
+    if (!inventory || checkedInventoryRevision_==inventory->Revision()) return;
     checkedInventoryRevision_=inventory->Revision();
-    const auto index=std::max<std::size_t>(1,authoredWeaponSlots_);
-    if (activeWeaponSlot_==index && !FindPlayerWeaponStack(inventoryWeaponInstance_)) SelectWeaponSlot(returnWeaponSlot_);
+    bool activeRemoved=false;
+    for (auto& slot:numberedWeapons_) {
+        if (!slot.instance.empty() && !FindPlayerWeaponStack(slot.instance)) {
+            if (inventoryWeaponInstance_==slot.instance &&
+                activeWeaponSlot_==std::max<std::size_t>(1,authoredWeaponSlots_)) {
+                inventoryWeaponAmmo_[slot.instance]=playerViewAnimation_.loadedShells;
+                activeRemoved=true;
+            }
+            slot={};
+        }
+    }
+    const auto* player=inventory->FindContainer("player");
+    if (!player) return;
+    for (const auto& stack:player->stacks) {
+        const auto* item=bridge::FindInventoryAuthoringItem(runtimeItemCatalogue_,stack.definitionId);
+        if (!item || item->kind!=bridge::InventoryItemKind::Equipment || !bridge::IsValidStableId(item->equipmentAssetId)) continue;
+        if (std::any_of(numberedWeapons_.begin(),numberedWeapons_.end(),
+                [&](const auto& slot){return slot.instance==stack.instanceId;})) continue;
+        auto free=std::find_if(numberedWeapons_.begin(),numberedWeapons_.end(),
+            [](const auto& slot){return slot.equipment.empty();});
+        if (free==numberedWeapons_.end()) break;
+        *free={item->equipmentAssetId,stack.instanceId,item->name};
+        const auto saved=inventoryWeaponAmmo_.find(stack.instanceId);
+        if (saved!=inventoryWeaponAmmo_.end()) free->rounds=saved->second;
+    }
+    if (activeRemoved) {
+        for (size_t i=0;i<numberedWeapons_.size();++i) {
+            if (!numberedWeapons_[i].equipment.empty() && SelectNumberedWeapon(i)) return;
+        }
+        SelectUnarmed();
+    }
 }
 
 void RuntimeApplication::SelectWeaponSlot(size_t index){

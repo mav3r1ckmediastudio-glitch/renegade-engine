@@ -1434,7 +1434,7 @@ namespace renegade::studio
         });
         inspectorPanel_.AddWidget(&sceneMetadataPreset_);
         scenePickupButton_.Create("Configure Inventory Pickup");
-        scenePickupButton_.SetText("PICKUP / ITEM");
+        scenePickupButton_.SetText("PICKUP / LOOT");
         scenePickupButton_.SetTooltip("Choose what this world object gives the player and how it is collected.");
         scenePickupButton_.OnClick([this](const wi::gui::EventArgs&) { OpenPickupEditor(); });
         inspectorPanel_.AddWidget(&scenePickupButton_);
@@ -5248,6 +5248,7 @@ namespace renegade::studio
         pickupPanel_.SetPos(XMFLOAT2(
             std::max(0.0f, (width - 560.0f) * 0.5f),
             std::max(30.0f, (height - 740.0f) * 0.5f)));
+        lootPanel_.SetPos(XMFLOAT2(std::max(0.f,(width-560.f)*.5f),std::max(30.f,(height-500.f)*.5f)));
         handGripPanel_.SetPos(XMFLOAT2(
             std::max(0.0f, (width - 560.0f) * 0.5f),
             std::max(60.0f, (height - 550.0f) * 0.5f)));

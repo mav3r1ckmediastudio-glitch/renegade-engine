@@ -1,6 +1,7 @@
 #include "renegade/bridge/InventoryPickupAuthoringService.h"
 #include "renegade/bridge/ReusableAssetInstanceService.h"
 #include "renegade/bridge/IdentityService.h"
+#include "renegade/bridge/InventoryLootAuthoringService.h"
 #include <iostream>
 #include <memory>
 #include <string>
@@ -126,6 +127,30 @@ int main() {
     CHECK(!loaded.canCollect);
     CHECK(scene.metadatas.GetComponent(basic)->preset ==
         wi::scene::MetadataComponent::Preset::Pickup);
+
+    const auto crate = scene.Entity_CreateTransform("Supply crate");
+    const InventoryLootTable table{LootSource::Container, {{"quest-key",100,1,1},{"potion",25,1,3}}};
+    CHECK(history.Execute(std::make_unique<SetInventoryLootTableCommand>(scene,crate,table)));
+    const auto sourceId = PersistentEntityId(scene,crate);
+    CHECK(IsValidStableId(sourceId));
+    InventoryLootTable parsed;
+    CHECK(ReadInventoryLootTable(scene,crate,parsed,error));
+    CHECK(parsed.entries.size()==2 && parsed.entries[1].maximumQuantity==3);
+    CHECK(history.Undo() && PersistentEntityId(scene,crate).empty());
+    CHECK(history.Redo() && PersistentEntityId(scene,crate)==sourceId);
+    CHECK(!history.Execute(std::make_unique<SetInventoryLootTableCommand>(scene,crate,
+        InventoryLootTable{LootSource::CharacterDeath,table.entries})));
+    wi::Archive lootArchive;scene.Serialize(lootArchive);
+    lootArchive.SetReadModeAndResetPos(true);
+    wi::scene::Scene reopened;reopened.Serialize(lootArchive);
+    const auto restoredCrate = reopened.Entity_FindByName("Supply crate");
+    CHECK(PersistentEntityId(reopened,restoredCrate)==sourceId);
+    CHECK(ReadInventoryLootTable(reopened,restoredCrate,parsed,error));
+    CHECK(parsed.source==LootSource::Container && parsed.entries.size()==2 &&
+        parsed.entries[0].itemId=="quest-key" && parsed.entries[1].chancePercent==25);
+    CHECK(history.Execute(std::make_unique<SetInventoryLootTableCommand>(scene,crate,InventoryLootTable{})));
+    CHECK(ReadInventoryLootTable(scene,crate,parsed,error) && parsed.entries.empty());
+    CHECK(history.Undo() && ReadInventoryLootTable(scene,crate,parsed,error) && parsed.entries.size()==2);
 
     std::cout << "PASS: G5B authored pickup metadata and native Undo/Redo" << std::endl;
     return 0;

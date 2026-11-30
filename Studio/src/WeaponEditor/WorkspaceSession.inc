@@ -24,6 +24,7 @@ static void ChooseWorkspace(const fs::path& project, const fs::path& model,bool 
     AppendMenuW(menu,MF_STRING,4,L"Use my arms model...");
     AppendMenuW(menu,MF_STRING,2,L"Open saved setup...");
     AppendMenuW(menu,MF_STRING,5,L"Import weapon prefab into this project...");
+    AppendMenuW(menu,MF_STRING,7,L"Create map pickup from a published weapon...");
     if(active && lastProject==project)AppendMenuW(menu,MF_STRING,3,L"Resume last edit");
     std::vector<fs::path> presets;
     std::error_code error;
@@ -41,6 +42,11 @@ static void ChooseWorkspace(const fs::path& project, const fs::path& model,bool 
     DestroyMenu(menu);
     if(!choice)return;
     fs::path selectedPreset,setup,selectedArms;
+    if(choice==7){
+        try { chooseExistingWeaponPickup(project); }
+        catch(const std::exception& e){MessageBoxA(editorWindow,e.what(),"Weapon pickup",MB_OK);}
+        return;
+    }
     if(choice==5){
         auto file=choose(false,L"Weapon prefab\0*.weaponprefab\0\0",L"weaponprefab",project);if(file.empty())return;
         try{installWeaponPrefab(project,file);MessageBoxW(editorWindow,L"Weapon added to the Asset Library. Choose it under Player Start > Starting Equipment.",L"Weapon prefab",MB_OK);}

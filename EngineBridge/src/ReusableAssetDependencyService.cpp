@@ -1,4 +1,6 @@
 #include "renegade/bridge/ReusableAssetDependencyService.h"
+#include "renegade/bridge/InventoryLootAuthoringService.h"
+#include "renegade/bridge/InventoryPickupAuthoringService.h"
 #include "renegade/bridge/CharacterGibSettings.h"
 #include "renegade/bridge/CharacterPrefabService.h"
 #include "renegade/bridge/WeaponSetupResources.h"
@@ -227,12 +229,14 @@ namespace renegade::bridge
             for(size_t i=0;i<inspectedScene.metadatas.GetCount();++i){
                 const auto& values=inspectedScene.metadatas[i].string_values;
                 if(values.has(FittedWeaponEquipmentKey))fittedItems.insert(values.get(FittedWeaponEquipmentKey));
+                if(values.has(WeaponPickupEquipmentKey))fittedItems.insert(values.get(WeaponPickupEquipmentKey));
                 if(values.has(CharacterGibsKey)){
                     CharacterGibSettings settings;
                     if(!DecodeCharacterGibs(values.get(CharacterGibsKey),settings,error))return false;
                     gibModels.insert(settings.models.begin(),settings.models.end());
                 }
             }
+            if (!CollectInventoryLootEquipment(inspectedScene, context.projectRoot, projectId_, fittedItems, error)) return false;
             if (fittedItems.empty() && gibModels.empty() && instances.empty() && terrainModels.empty() && firstPersonArmsAssetId.empty() && prefabId.empty() &&
                 playerStart.start.settings.primaryEquipmentAssetId.empty() &&
                 playerStart.start.settings.offHandEquipmentAssetId.empty())
@@ -343,6 +347,23 @@ namespace renegade::bridge
         }
         if (context.source->dependencyClass == DependencyClass::Data)
         {
+            const auto setupPath=fs::u8path(context.source->projectRelativePath);
+            if (setupPath.extension()==".weapon" && setupPath.generic_u8string().rfind("Content/Player/Weapons/",0)==0) {
+                const auto admitted=ResolveDependencyPath(context.projectRoot,context.source->projectRelativePath);
+                if (!admitted.accepted || !admitted.exists) {error="Published weapon setup is unavailable.";return false;}
+                std::ifstream input(fs::u8path(admitted.absolutePath));
+                const auto setup=nlohmann::json::parse(input,nullptr,false);
+                if (!setup.is_object()) {error="Invalid published weapon setup.";return false;}
+                if (HasPublishedWorldModel(setup)) {
+                    DependencyCandidate model;
+                    model.declaredPath=(setupPath.parent_path()/"weapon.wiscene").generic_u8string();
+                    model.dependencyClass=DependencyClass::Data;
+                    model.requirement=DependencyRequirement::Required;
+                    model.provenance="equipment.weapon_world_model";
+                    emit(model);
+                }
+                return true;
+            }
             if (LowerExtension(context.source->projectRelativePath) == ProjectileAssetExtension)
             {
                 const auto path=ResolveDependencyPath(context.projectRoot,context.source->projectRelativePath);

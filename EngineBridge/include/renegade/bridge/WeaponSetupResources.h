@@ -6,12 +6,18 @@
 #include <fstream>
 #include <set>
 namespace renegade::bridge {
+inline bool HasPublishedWorldModel(const nlohmann::json& setup) {
+    return setup.value("model",std::string{}) == "weapon.wiscene" &&
+        !setup.value("assembled",false) && !setup.value("characterRig",false);
+}
+
 inline bool CollectWeaponSetupResources(const std::filesystem::path& root,const std::filesystem::path& path,
-        std::set<std::filesystem::path>& shotResources,std::string& error){
+        std::set<std::filesystem::path>& shotResources,std::string& error,bool includeWorldModel=false){
     namespace fs=std::filesystem;
     try {
         std::ifstream input(root/path);
         auto doc=nlohmann::json::parse(input,nullptr,false);if(!doc.is_object()){error="Invalid weapon setup: "+path.generic_u8string();return false;}
+        if (includeWorldModel && HasPublishedWorldModel(doc)) shotResources.insert(path.parent_path() / "weapon.wiscene");
         if(doc.contains("barrelEffects"))for(auto& effect:doc["barrelEffects"])if(effect.contains("file")&&effect["file"].is_string())shotResources.insert(fs::u8path(effect["file"].get<std::string>()));
         auto sound=doc.value("shotSound",std::string{});if(!sound.empty())shotResources.insert(fs::u8path(sound));
         if(doc.contains("animationSounds"))for(auto& clip:doc["animationSounds"])

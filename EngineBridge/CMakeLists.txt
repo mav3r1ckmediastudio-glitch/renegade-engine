@@ -55,6 +55,7 @@ add_library(RenegadeEngineBridge STATIC
     src/InventoryItemCatalogueService.cpp
     include/renegade/bridge/InventoryItemCatalogueService.h
     src/InventoryPickupAuthoringService.cpp
+    src/InventoryLootAuthoringService.cpp
     include/renegade/bridge/InventoryPickupAuthoringService.h
     src/WorldPickupController.cpp
     include/renegade/bridge/WorldPickupController.h

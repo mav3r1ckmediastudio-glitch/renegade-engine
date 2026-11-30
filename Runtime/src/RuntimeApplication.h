@@ -54,6 +54,7 @@
 #include "RuntimeInventorySession.h"
 #include "RuntimeGameSaveSlot.h"
 #include "renegade/bridge/WorldPickupController.h"
+#include "renegade/bridge/InventoryLootAuthoringService.h"
 #include "renegade/bridge/InventoryItemContextActions.h"
 #include "renegade/bridge/InventoryItemCatalogueService.h"
 #include "renegade/bridge/InventoryOverlayView.h"
@@ -336,6 +337,17 @@ namespace renegade::runtime
         void RestoreEquipmentCatalogue(const bridge::InventoryService& inventory);
         RuntimeInventorySession inventorySession_;
         bridge::WorldPickupController worldPickups_;
+        struct LootSourceInstance {
+            wi::ecs::Entity entity;
+            std::string container;
+            std::string name;
+            bridge::InventoryLootTable table;
+            bool exhausted=false;
+        };
+        std::vector<LootSourceInstance> lootSources_;
+        std::mt19937 lootRandom_{std::random_device{}()};
+        void OpenLootSources();
+        void UpdateLootSources(bridge::WorldPickupFrame& interaction,const XMFLOAT3& position);
         bridge::InventoryItemCatalogue runtimeItemCatalogue_;
         bool runtimeItemCatalogueLoaded_=false;
         std::string worldPickupFeedback_;
@@ -438,10 +450,33 @@ namespace renegade::runtime
         };
         std::vector<PreparedWeaponSlot> preparedWeapons_;
         RuntimeFootsteps footsteps_;
-        std::size_t authoredWeaponSlots_=0,returnWeaponSlot_=0;
+        std::size_t authoredWeaponSlots_=0;
         std::string inventoryWeaponInstance_;
         std::map<std::string,int> inventoryWeaponAmmo_;
         std::uint64_t checkedInventoryRevision_=0;
+        struct NumberedWeapon {
+            std::string equipment;
+            std::string instance;
+            std::string name;
+            int rounds=-1;
+            std::string Token() const { return instance.empty() ? "loadout:"+equipment : instance; }
+        };
+        std::array<NumberedWeapon,9> numberedWeapons_{};
+        struct WeaponExchange {
+            wi::ecs::Entity pickup=wi::ecs::INVALID_ENTITY;
+            std::string item;
+            size_t slot=0;
+            std::string outgoingToken;
+            std::string prompt;
+        } weaponExchange_;
+        bool RequestWeaponExchange(const bridge::WorldPickupController::Entry& pickup);
+        void UpdateWeaponExchange();
+        size_t CurrentNumberedWeapon() const;
+        void RememberWeaponRounds();
+        void SelectUnarmed();
+        bool SelectNumberedWeapon(size_t index);
+        bool EquipPublishedWeapon(const NumberedWeapon& weapon);
+        bool RestoreNumberedWeapons(const RuntimeGameSaveState& saved,std::string& error);
         const bridge::InventoryItemStack* FindPlayerWeaponStack(const std::string&) const;
         bool EquipInventoryWeapon(const bridge::InventoryItemStack&);
         void CheckInventoryWeaponOwnership();
