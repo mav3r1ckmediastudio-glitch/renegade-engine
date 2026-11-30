@@ -2316,9 +2316,37 @@ namespace renegade::runtime
         renderer_.ClearHitConfirmation();
         characterGibs_.Reset();
         playerSceneRevision_ = scenes_.Revision();
-        const auto resolved = bridge::ResolvePlayerStart(scenes_.GetScene());
+        auto& scene = scenes_.GetScene();
+        auto* view = renderer_.camera;
+        if (view && priorToSceneCamera_)
+        {
+            view->TransformCamera(XMLoadFloat4x4(&priorToSceneCamera_->world));
+            bridge::ApplyCamera(*view, priorToSceneCamera_->projection);
+            priorToSceneCamera_.reset();
+        }
+        const auto resolved = bridge::ResolvePlayerStart(scene);
         if (resolved.resolution == bridge::PlayerStartResolution::Missing)
         {
+            // Non-player levels can frame gameplay with a camera placed in Studio.
+            // A camera feeding a screen or minimap has a different output.
+            for (size_t i = 0; view && i < scene.cameras.GetCount(); ++i)
+            {
+                const auto& authored = scene.cameras[i];
+                const auto size = authored.render_to_texture.resolution;
+                if (size.x && size.y) continue;
+                const auto entity = scene.cameras.GetEntity(i);
+                const auto* pose = scene.transforms.GetComponent(entity);
+                if (!pose) continue;
+                priorToSceneCamera_ = PreviousGameplayCamera{view->InvView, bridge::CaptureCamera(*view)};
+                view->TransformCamera(pose->GetLocalMatrix() * scene.ComputeParentMatrixRecursive(entity));
+                bridge::ApplyCamera(*view, bridge::CaptureCamera(authored));
+                const auto* name = scene.names.GetComponent(entity);
+                const std::string label = name ? name->name : "unnamed";
+                diagnosticService_.Record(bridge::DiagnosticSeverity::Info, "RuntimeApplication.cpp:SyncPlayerForScene",
+                    "camera.scene.selected", "Using authored scene camera: " + label);
+                wi::backlog::post("Renegade Runtime: Using authored scene camera: " + label);
+                return;
+            }
             diagnosticService_.Record(bridge::DiagnosticSeverity::Info, "RuntimeApplication.cpp:SyncPlayerForScene",
                 "player.start.missing", "No Player Start; spectator camera retained");
             wi::backlog::post(

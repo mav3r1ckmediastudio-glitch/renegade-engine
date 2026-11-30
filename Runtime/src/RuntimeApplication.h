@@ -6,6 +6,7 @@
 #include <future>
 #include "RuntimeFootsteps.h"
 #include "renegade/bridge/SceneDocumentService.h"
+#include "renegade/bridge/CameraService.h"
 
 #include <optional>
 #include "RuntimeDialogue.h"
@@ -423,6 +424,12 @@ namespace renegade::runtime
         std::string terrainCollisionDiagnostic_;
         int exitCode_ = 0;
         std::uint64_t evidenceRevision_ = 0;
+        struct PreviousGameplayCamera
+        {
+            XMFLOAT4X4 world;
+            bridge::CameraState projection;
+        };
+        std::optional<PreviousGameplayCamera> priorToSceneCamera_;
         std::uint64_t playerSceneRevision_ = 0;
         std::uint64_t audioSceneRevision_ = 0;
         std::uint64_t navigationSceneRevision_ = 0;
