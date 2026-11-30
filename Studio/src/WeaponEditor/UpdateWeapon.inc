@@ -76,7 +76,7 @@ void Preview::updateLibraryWeapon(){
     }
 }
 void Preview::saveExistingWeapon(){
-    try{updateLibraryWeapon();}catch(const std::exception& ex){status.SetText(ex.what());MessageBoxA(editorWindow,ex.what(),"Save weapon changes",MB_OK);}
+    try{updateLibraryWeapon(); acknowledgeWeaponSave(WeaponStep::Publish);}catch(const std::exception& ex){status.SetText(ex.what());MessageBoxA(editorWindow,ex.what(),"Save weapon changes",MB_OK);}
 }
 
 void Preview::exportWeaponCopy(){

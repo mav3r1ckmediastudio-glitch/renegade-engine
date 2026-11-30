@@ -16,6 +16,7 @@
 #include "renegade/bridge/InventoryPickupAuthoringService.h"
 #include "renegade/bridge/SceneAssemblyService.h"
 #include "../StudioTheme.h"
+#include "../ScreenControlTour.h"
 #include "renegade/bridge/ReusableAssetService.h"
 #include "renegade/bridge/ModelImportCandidateService.h"
 #include "WickedEngine.h"
@@ -132,6 +133,7 @@ struct Preview:wi::RenderPath3D {
 #include "EditorHelp.h"
 #include "Materials.h"
 #include "CharacterActionCues.inc"
+#include "WeaponSetupGuide.h"
 #include "CleanUI.h"
 #include "WeaponMarkers.h"
 #include "CasingPreview.h"
@@ -500,6 +502,7 @@ struct Preview:wi::RenderPath3D {
             wi::renderer::Postprocess_Outline(selectionMask,cmd,.1f,2,XMFLOAT4{1,.44f,.06f,1});
             fx.blendFlag=wi::enums::BLENDMODE_PREMULTIPLIED;wi::image::Draw(&gizmoOverlay,fx,cmd);}
         drawWeaponMarkers(cmd);RenderPath2D::Compose(cmd);drawGripTimeline(cmd);
+        if (weaponGuide.Active()) weaponGuide.Render(*this,weaponGuideSurface(),cmd,weaponStepReady());
     }
     wi::gui::ComboBox clips;
     wi::gui::Slider timeline;
@@ -927,6 +930,7 @@ struct Preview:wi::RenderPath3D {
             applySurfaces();refreshSurfaceValues();
         }if(!writing && assembled){json saved;std::ifstream(file)>>saved;assembledActions=saved.value("actions",assembledActions);actionRole.SetSelected(0);setMode(false);}
         if(!writing){linkEquipment(file);json stored;std::ifstream(file)>>stored;firingDraft=stored.value("primaryFiring",json(nullptr));readMelee(stored);if(melee)refreshMeleeClips();}setupPath=file;lastSaved=describeSetup(file);status.SetText(writing?"Setup saved.":"Setup opened. Click the weapon to select it.");
+        if (writing) acknowledgeWeaponSave(WeaponStep::Save);
     }
     void Load() override{
         if(!requestedSetup.empty()){
@@ -1077,9 +1081,34 @@ struct Preview:wi::RenderPath3D {
     }
     void Update(float dt) override{
         fingerFit.restoreBase();armFit.restoreBase();armFit.phase=posePhase();refreshPoseValues();layoutEditorHelp();layoutCleanUI();
-        auto p=wi::input::GetPointer();handleGripTimeline(p);
-        const bool viewport=p.x>cleanLeft() && p.x<GetLogicalWidth()-cleanRight() && p.y>viewportTop && p.y<viewportBottom() && !GetGUI().HasFocus();
-        if(!GetGUI().IsTyping()){
+        auto p=wi::input::GetPointer();
+        if (weaponGuide.Active() && guideMelee != melee) startWeaponGuide();
+        const bool guided = weaponGuide.Active();
+        bool consumed = false;
+        bool guideViewport = !guided;
+        if (guided) {
+            const auto step = weaponStep();
+            if (wi::input::Press(wi::input::KEYBOARD_BUTTON_ESCAPE) && !GetGUI().IsTyping()) {
+                weaponGuide.Stop();
+                consumed = true;
+            } else {
+                const bool comboOpen = weaponKind.GetState() == wi::gui::ACTIVE || actionRole.GetState() == wi::gui::ACTIVE || actionSource.GetState() == wi::gui::ACTIVE ||
+                    meleeGrip.GetState() == wi::gui::ACTIVE || clips.GetState() == wi::gui::ACTIVE ||
+                    firingMode.GetState() == wi::gui::ACTIVE || projectileList.GetState() == wi::gui::ACTIVE ||
+                    meleeIdle.GetState() == wi::gui::ACTIVE || meleeAttack.GetState() == wi::gui::ACTIVE;
+                if (!comboOpen) consumed = weaponGuide.Consume(*this,weaponGuideSurface(),weaponStepReady());
+                if (weaponGuide.Active() && step != weaponStep()) {
+                    enterWeaponStep();
+                    layoutCleanUI();
+                }
+            }
+            if (!weaponGuide.Active() && (step == WeaponStep::Grip || step == WeaponStep::Support || step == WeaponStep::Barrel))
+                selectSpawn(-1);
+            guideViewport = !consumed && (step==WeaponStep::Fit || step==WeaponStep::Grip || step==WeaponStep::Support || step==WeaponStep::Barrel);
+        }
+        if (!guided) handleGripTimeline(p);
+        const bool viewport=guideViewport && p.x>cleanLeft() && p.x<GetLogicalWidth()-cleanRight() && p.y>viewportTop && p.y<viewportBottom() && !GetGUI().HasFocus();
+        if(!GetGUI().IsTyping() && (!guided || (guideViewport && weaponStep()==WeaponStep::Fit))){
             if(wi::input::Press((wi::input::BUTTON)'W'))setTool(0);
             if(wi::input::Press((wi::input::BUTTON)'E'))setTool(1);
             if(wi::input::Press((wi::input::BUTTON)'R'))setTool(2);
@@ -1105,7 +1134,7 @@ struct Preview:wi::RenderPath3D {
         if(turn&&orbitTurnActive){yaw+=(p.x-previous.x)*.008f;pitch=std::clamp(pitch+(p.y-previous.y)*.008f,-1.5f,1.5f);}
         orbitTurnActive=turn;
         if(orbitWheelSteps!=0){
-            if(!first&&!draggingFit&&!markerPressed)distance=std::clamp(distance*std::exp(-orbitWheelSteps*.13f),.035f,2000.f);
+            if((!guided||viewport)&&!first&&!draggingFit&&!markerPressed)distance=std::clamp(distance*std::exp(-orbitWheelSteps*.13f),.035f,2000.f);
             orbitWheelSteps=0;
         }
         previous=p;
@@ -1121,7 +1150,10 @@ struct Preview:wi::RenderPath3D {
         }
         camera->zNearP=.015f;camera->TransformCamera(XMMatrixInverse(nullptr,XMMatrixLookAtLH(from,target,first&&assembled&&arms.cameras.GetCount()?XMLoadFloat3(&arms.cameras[0].Up):XMVectorSet(0,1,0,0))));camera->UpdateCamera();
         if(arms.animations.GetCount())timeline.SetValue(arms.animations[anim].timer);
-        auditBeginFrame();syncPreviewItem();RenderPath3D::Update(dt);
+        auditBeginFrame();syncPreviewItem();
+        if (consumed) GetGUI().SetVisible(false);
+        RenderPath3D::Update(dt);
+        if (consumed) GetGUI().SetVisible(true);
         fingerFit.captureBase();armFit.phase=posePhase();armFit.clip=currentClip();armFit.captureBase();armFit.targets(draggingFit&&fitSelection>0&&fitSelection<5?fitSelection-1:-1);
         armFit.solve(2);boltContact.apply(posePhase(),currentClip()=="Reload");armFit.hierarchy();
         solveSupport(draggingFit&&fitSelection==1);applyFingers();fingerFit.syncTargets(fingerKey(),draggingFit&&fitSelection>=6?fitSelection-6:-1);

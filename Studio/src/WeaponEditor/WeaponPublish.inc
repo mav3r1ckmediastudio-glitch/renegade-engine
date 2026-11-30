@@ -247,7 +247,8 @@ void Preview::saveCharacterMenu()
     auto snapshot = scratch.path / "equipped.wiscene";
     bakeCharacterFit(snapshot);
     std::string message;
-    publishCharacterFit(snapshot, characterEquipmentId, melee, message);
+    if (publishCharacterFit(snapshot, characterEquipmentId, melee, message))
+        acknowledgeWeaponSave(WeaponStep::Save);
     status.SetText(message);
 }
 
@@ -562,6 +563,7 @@ void Preview::publishWeaponDialog(){
         // Install first; a rejected publication cannot overwrite a previous export.
         auto id=installWeaponPrefab(projectRoot,temp);auto slots=ReadWeaponSlots(projectRoot,id);if(!slots.empty())linkEquipment(projectRoot/fs::u8path(slots.front().setup));
         fs::copy_file(temp,file,fs::copy_options::overwrite_existing);
+        acknowledgeWeaponSave(WeaponStep::Publish);
         status.SetText("Published "+file.stem().u8string()+(assembled?
             ". Select it in Player Start > Starting Equipment.":". Drag its Pickup from Content/Prefabs onto a map."));
     }catch(const std::exception& ex){status.SetText(ex.what());MessageBoxA(editorWindow,ex.what(),"Save Weapon to Library",MB_OK);}

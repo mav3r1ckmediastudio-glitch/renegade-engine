@@ -8,6 +8,12 @@
 4. Use **Action cues** for clip-specific events. Each cue has a time in seconds relative to the start of that clip. A cue can identify a hand, weapon part or PSP for a gameplay script.
 5. Choose **Save...** to keep an editable fit or publish an equipped character prefab. Place the published prefab from the project library. Each placed character owns a separate weapon instance.
 
+## Guided weapon setup
+
+In the player Weapon Editor, select an arms preset or open a saved setup, then choose **Wizard** beside **Back to Studio**. Select **Firearm** for the pistol or rifle and **Melee** for the knife. Keep the fitted markers from a saved setup with **Next**, or click the model to change a grip. Fit the weapon, preview the animation and choose its firing or contact time. **Save setup** keeps an editable file. The final step publishes a new library item or updates the linked weapon. Opening **Weapon only** provides the marker and setup-file steps.
+
+For a character, launch **Open Weapon Setup** from its Combat inspector and choose **Wizard**. The source picker uses the published player weapon. Preview the attachment, select a clip and scrub to the action frame. **Action cues** adds events at that time. **Save...** can publish the fitted character or keep the editable character setup. **Back** revisits a step. **Exit guide** or **Escape** returns to free editing and keeps edits already made.
+
 ## In game
 
 The fitted SG553 uses its NPC attachment while the soldier holds it. On death the rifle detaches and lands under physics. Walk up and press **E** to collect it. Select its numbered slot or choose **Equip** in the inventory. The player gets the published first-person arms, animations, effects and ammo state for that equipment item. The fit on a particular skeleton belongs to the character prefab.
