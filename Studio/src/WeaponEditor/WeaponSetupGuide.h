@@ -144,7 +144,19 @@
         case WeaponStep::Grip: case WeaponStep::Support: case WeaponStep::Barrel: case WeaponStep::Fit:
             region = {cleanLeft(),viewportTop,width-cleanLeft()-cleanRight(),viewportBottom()-viewportTop}; break;
         case WeaponStep::Mount: region = bounds(assemble,assemble); break;
-        case WeaponStep::Mapping: region = bounds(actionRole,actionSource); break;
+        case WeaponStep::Mapping:
+            region = bounds(actionRole,actionSource);
+            if (actionRole.GetState() == wi::gui::ACTIVE || actionSource.GetState() == wi::gui::ACTIVE) {
+                // Leave room for the expanded list, its filter and its separate scrollbar.
+                const auto& combo = actionRole.GetState() == wi::gui::ACTIVE ? actionRole : actionSource;
+                const float extent = 9.f * combo.GetSize().y;
+                const float bottom = std::min(height, region.y + region.w + extent);
+                if (combo.GetPos().y + combo.GetSize().y + extent > height)
+                    region.y = std::max(0.f, region.y - extent);
+                region.w = bottom - region.y;
+                region.z = std::min(width - region.x, region.z + combo.GetSize().y + 2.f);
+            }
+            break;
         case WeaponStep::Timing:
             region = melee ? bounds(contactLabel,contactTime) : bounds(fireCaption,fireTime);
             break;
