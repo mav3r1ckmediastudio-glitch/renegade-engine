@@ -4904,8 +4904,7 @@ namespace renegade::runtime
             } else widget.text+=(detail=="No readable quick save exists for this game."?"  (empty)":"  (unavailable)");
             if ((write && !pausedSaveFlow_ && !startupResult_.startupScreenPath.empty()) || (!write && !occupied)) {
                 widget.enabled=false;
-                auto& order=document.focusOrder;
-                order.erase(std::remove(order.begin(),order.end(),widget.id),order.end());
+                // Focus traversal skips disabled controls in their authored order.
             }
         }
         if(!document.enabledInGame){error="Story Flow targets a disabled Screen.";return false;}
