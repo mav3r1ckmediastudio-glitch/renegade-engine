@@ -28,6 +28,10 @@ public:
     static bool WriteQuick(const std::string& localAppData,
         const std::string& saveDataId,const RuntimeGameSaveState& state,
         std::string& error);
+    // Used before entering a level, when the save supplies the scene identity.
+    static bool ReadProjectQuick(const std::string& localAppData,
+        const std::string& saveDataId,const std::string& expectedProjectId,
+        RuntimeGameSaveState& state,std::string& error);
     static bool ReadQuick(const std::string& localAppData,
         const std::string& saveDataId,
         const std::string& expectedProjectId,const std::string& expectedSceneId,

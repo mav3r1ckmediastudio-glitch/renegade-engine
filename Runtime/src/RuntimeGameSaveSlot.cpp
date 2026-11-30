@@ -219,6 +219,19 @@ bool RuntimeGameSaveSlot::ReadQuick(const std::string& localAppData,
         const std::string& saveDataId,
         const std::string& expectedProjectId,const std::string& expectedSceneId,
         RuntimeGameSaveState& state,std::string& error) {
+    RuntimeGameSaveState parsed;
+    if (!ReadProjectQuick(localAppData,saveDataId,expectedProjectId,parsed,error))
+        return false;
+    if (parsed.sceneId!=expectedSceneId) {
+        error="Quick save belongs to a different level.";
+        return false;
+    }
+    state=std::move(parsed);
+    return true;
+}
+bool RuntimeGameSaveSlot::ReadProjectQuick(const std::string& localAppData,
+        const std::string& saveDataId,const std::string& expectedProjectId,
+        RuntimeGameSaveState& state,std::string& error) {
     fs::path destination;
     if(!ResolveSlot(localAppData,saveDataId,destination,error))return false;
     std::error_code ec;
@@ -237,8 +250,8 @@ bool RuntimeGameSaveSlot::ReadQuick(const std::string& localAppData,
     }
     RuntimeGameSaveState parsed;
     if(!Decode(bytes,parsed,error))return false;
-    if(parsed.projectId!=expectedProjectId || parsed.sceneId!=expectedSceneId) {
-        error="Quick save belongs to a different project or level.";
+    if(parsed.projectId!=expectedProjectId) {
+        error="Quick save belongs to a different project.";
         return false;
     }
     state=std::move(parsed);
