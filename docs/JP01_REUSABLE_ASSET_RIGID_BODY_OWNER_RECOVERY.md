@@ -79,7 +79,9 @@ A child-only transform edit is not falsely reported as a whole-asset collider re
 - a reusable asset root has no rigid body,
 - exactly one rigid body exists on a descendant owned by that root.
 
-For that unambiguous case it:
+A driveable chassis owns its rigid body, suspension and control bindings inside a prefab. Selecting one of its model parts resolves to that chassis. Mesh-derived colliders also stay on the entity that supplies their geometry.
+
+For a primitive body eligible for migration, the repair performs these steps:
 1. copies the complete Wicked `RigidBodyPhysicsComponent`,
 2. clears the implementation-owned live `physicsobject`,
 3. removes the component from the imported child,

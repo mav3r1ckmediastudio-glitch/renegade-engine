@@ -1,4 +1,4 @@
-#include "renegade/bridge/SceneAssemblyService.h"
+#include "renegade/bridge/PreparedSceneAssembly.h"
 #include "renegade/bridge/SceneAssemblyScriptService.h"
 #include "renegade/bridge/FirstPersonAssemblyService.h"
 #include "renegade/bridge/IdentityService.h"
@@ -27,7 +27,8 @@ ProjectDocumentWrite Write(const fs::path& path,const std::vector<std::uint8_t>&
         std::vector<std::uint8_t> actual;if(!Read(fs::u8path(path),actual)||actual!=bytes){error="Prefab staged bytes changed.";return false;}return true;
     };return w;
 }
-bool PrepareAssembly(wi::scene::Scene& source,const std::vector<Entity>& selected,
+}
+bool PrepareSceneAssembly(wi::scene::Scene& source,const std::vector<Entity>& selected,
     wi::scene::Scene& result,std::string& error,const std::string& projectRoot,const StableId& project,const ScriptDocument* scripts) {
     const auto roots=SelectionRoots(source,selected);
     if(roots.empty()){error="Select pieces or a group first.";return false;}
@@ -133,9 +134,17 @@ bool PrepareAssembly(wi::scene::Scene& source,const std::vector<Entity>& selecte
     auto* t=result.transforms.GetComponent(root);t->translation_local={};t->SetDirty();t->UpdateTransform();
     error.clear();return true;
 }
-}
 bool SaveSceneAssemblyPrefab(const std::string& projectRoot,const StableId& project,
     wi::scene::Scene& source,const std::vector<Entity>& selected,const std::string& name,StableId& asset,std::string& error,const ScriptDocument* scripts) {
+    asset.clear();
+    wi::scene::Scene scene;
+    if (!PrepareSceneAssembly(source, selected, scene, error, projectRoot, project, scripts)) return false;
+    return CommitSceneAssemblyPrefab(projectRoot, project, scene, name, asset, error);
+}
+
+bool CommitSceneAssemblyPrefab(const std::string& projectRoot, const StableId& project,
+    wi::scene::Scene& scene, const std::string& name, StableId& asset, std::string& error,
+    const std::vector<std::uint8_t>* preparedPayload) {
     asset.clear();
     if(name.empty()||name.size()>80||name=="."||name==".."||name.back()=='.'||name.back()==' '||
         name.find_first_of("<>:\"/\\|?*")!=std::string::npos||
@@ -144,7 +153,6 @@ bool SaveSceneAssemblyPrefab(const std::string& projectRoot,const StableId& proj
     }
     std::error_code ec;const auto root=fs::weakly_canonical(fs::u8path(projectRoot),ec);
     if(ec||!fs::is_directory(root)||!IsValidStableId(project)){error="Open a project before saving a prefab.";return false;}
-    wi::scene::Scene scene;if(!PrepareAssembly(source,selected,scene,error,projectRoot,project,scripts))return false;
     AssetRegistry registry;if(!ReadAssetRegistry(projectRoot,project,registry,error))return false;
     const auto id=GenerateStableId(),sourceId=GenerateStableId();
     const std::string relative="Content/Prefabs/"+name+".rasset";
@@ -166,14 +174,17 @@ bool SaveSceneAssemblyPrefab(const std::string& projectRoot,const StableId& proj
     ReusableModelAssetDocument document;auto& manifest=document.manifest;
     manifest.projectId=project;manifest.assetId=id;manifest.sourceAssetId=sourceId;
     manifest.sourceFormat="scene-assembly";manifest.importer="renegade.scene.assembly";manifest.settingsJson=recipe;
-    struct RestoreMode{wi::resourcemanager::Mode before=wi::resourcemanager::GetMode();~RestoreMode(){wi::resourcemanager::SetMode(before);}} restore;
-    wi::resourcemanager::SetMode(wi::resourcemanager::Mode::EMBED_FILE_DATA);
-    auto staged=root/"Intermediate/Imports"/fs::u8path(".prefab-"+id+".wiscene");fs::create_directories(staged.parent_path(),ec);
-    struct Cleanup{fs::path path;~Cleanup(){std::error_code ec;fs::remove(path,ec);}} cleanup{staged};
-    wi::Archive archive(staged.generic_u8string(),false,false);if(!archive.IsOpen()){error="Could not stage prefab.";return false;}
-    archive.SetCompressionEnabled(true);scene.Serialize(archive);
-    const bool saved=archive.SaveFile(staged.generic_u8string());archive=wi::Archive();
-    if(!saved||!Read(staged,document.payload)){error="Could not retain prefab payload.";return false;}
+    if (preparedPayload) document.payload = *preparedPayload;
+    else {
+        struct RestoreMode{wi::resourcemanager::Mode before=wi::resourcemanager::GetMode();~RestoreMode(){wi::resourcemanager::SetMode(before);}} restore;
+        wi::resourcemanager::SetMode(wi::resourcemanager::Mode::EMBED_FILE_DATA);
+        auto staged=root/"Intermediate/Imports"/fs::u8path(".prefab-"+id+".wiscene");fs::create_directories(staged.parent_path(),ec);
+        struct Cleanup{fs::path path;~Cleanup(){std::error_code ec;fs::remove(path,ec);}} cleanup{staged};
+        wi::Archive archive(staged.generic_u8string(),false,false);if(!archive.IsOpen()){error="Could not stage prefab.";return false;}
+        archive.SetCompressionEnabled(true);scene.Serialize(archive);
+        const bool saved=archive.SaveFile(staged.generic_u8string());archive=wi::Archive();
+        if(!saved||!Read(staged,document.payload)){error="Could not retain prefab payload.";return false;}
+    }
     manifest.payloadHash=Hash(document.payload);
     std::vector<std::uint8_t> product;if(!SerializeReusableModelAssetDocument(document,product,error))return false;
     ReusableModelManagedProjection p;p.projectId=project;p.assetId=id;p.sourceAssetId=sourceId;

@@ -22,6 +22,7 @@ param(
     [string]$AlphaKestrelRoot,
 
     [string]$AlphaMoonlitProject,
+    [string]$AlphaVehicleTemplates,
     [string]$AlphaMoonlitModels,
     [string]$AlphaMoonlitBlender = "blender",
 
@@ -104,7 +105,7 @@ try {
 
     foreach ($currentConfiguration in $Configuration) {
         $alphaBuildTargets = @("RenegadeStudioCI")
-        if ($AlphaCanopyArchive -or $AlphaKestrelRoot -or $AlphaMoonlitProject) { $alphaBuildTargets += "RenegadeAlphaExampleAuthor" }
+        if ($AlphaCanopyArchive -or $AlphaKestrelRoot -or $AlphaMoonlitProject -or $AlphaVehicleTemplates) { $alphaBuildTargets += "RenegadeAlphaExampleAuthor" }
         Invoke-RenegadeLoggedCommand `
             -FilePath $cmakeCommand.Source `
             -ArgumentList @(
@@ -519,6 +520,15 @@ try {
         if ($AlphaArcadeSourceRoot) {
             & (Join-Path $PSScriptRoot 'Stage-AlphaArcadeExamples.ps1') `
                 -SourceRoot $AlphaArcadeSourceRoot -PackageRoot $packageRoot
+        }
+        if ($AlphaVehicleTemplates) {
+            $vehicleSource = (Resolve-Path -LiteralPath $AlphaVehicleTemplates).Path
+            $vehicleDestination = [IO.Path]::GetFullPath((Join-Path $packageRoot "Content/Vehicles"))
+            Push-Location $studioDirectory
+            try {
+                & .\RenegadeAlphaExampleAuthor.exe vehicles $vehicleSource $vehicleDestination
+                if ($LASTEXITCODE -ne 0) { throw 'Could not stage the vehicle prefabs.' }
+            } finally { Pop-Location }
         }
         if ($AlphaMoonlitModels) {
             python (Join-Path $PSScriptRoot 'Stage-AlphaMoonlitModels.py') --source $AlphaMoonlitModels --package $packageRoot --blender $AlphaMoonlitBlender

@@ -45,6 +45,7 @@
 #include "renegade/bridge/CreatorModelImportRecipe.h"
 #include "renegade/bridge/ModelImportCommitService.h"
 #include "renegade/bridge/StockEnvironmentModel.h"
+#include "renegade/bridge/StockVehiclePrefab.h"
 #include "StockUiGraphicPicker.h"
 #include "renegade/bridge/CreatorTextureWorkflowService.h"
 #include "renegade/bridge/MaterialTextureAssetService.h"
@@ -3426,25 +3427,30 @@ namespace renegade::studio
                 if(session_ && session_->Projects().HasProject() && !testLevelRuntime_.IsActive())
                     weapons::Choose(session_->Projects().CurrentProject().rootPath);
                 break;
+            case RenegadeStudioChrome::Action::PlaceVehiclePrefab:
             case RenegadeStudioChrome::Action::PlaceEnvironmentModel:
             {
                 if (!session_ || !session_->Projects().HasProject() || testLevelRuntime_.IsActive()) break;
                 const auto project = session_->Projects().CurrentProject();
                 const auto revision = session_->Scenes().Revision();
-                const auto library = fs::u8path(wi::helper::GetExecutablePath()).parent_path() / "Content/EnvironmentPacks";
+                const bool vehicle = action == RenegadeStudioChrome::Action::PlaceVehiclePrefab;
+                const std::string title = vehicle ? "Vehicle prefabs" : "Environment models";
+                const auto library = fs::u8path(wi::helper::GetExecutablePath()).parent_path() / (vehicle ? "Content/Vehicles" : "Content/EnvironmentPacks");
                 if (!fs::is_directory(library)) {
-                    ShowStudioMessageBox("This Studio installation has no environment packs.", "Environment models");
+                    ShowStudioMessageBox("This stock library is missing from the Studio installation.", title);
                     break;
                 }
-                ChooseStockEnvironmentModel([this, project, revision, library](std::string selection) {
+                const auto choose = vehicle ? ChooseStockVehiclePrefab : ChooseStockEnvironmentModel;
+                choose([this, project, revision, library, vehicle, title](std::string selection) {
                     if (selection.empty()) return;
-                    detail::QueueCreatorAssetFrameMutation([this, project, revision, library, selection](uint64_t) {
+                    detail::QueueCreatorAssetFrameMutation([this, project, revision, library, selection, vehicle, title](uint64_t) {
                         if (!session_ || !session_->Projects().HasProject() || testLevelRuntime_.IsActive() ||
                             session_->Projects().CurrentProject().projectId != project.projectId ||
                             session_->Scenes().Revision() != revision) return;
-                        const auto result = bridge::AdoptStockEnvironmentModel(library, fs::u8path(selection),
+                        const auto adopt = vehicle ? bridge::AdoptStockVehiclePrefab : bridge::AdoptStockEnvironmentModel;
+                        const auto result = adopt(library, fs::u8path(selection),
                             project.rootPath, project.projectId);
-                        if (!result.succeeded) { ShowStudioMessageBox(result.error, "Environment models"); return; }
+                        if (!result.succeeded) { ShowStudioMessageBox(result.error, title); return; }
                         RefreshAssetBrowser();
                         BeginCreatorAssetPlacement(result.assetId, fs::u8path(selection).stem().u8string());
                     });

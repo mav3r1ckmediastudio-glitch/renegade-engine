@@ -980,6 +980,14 @@ namespace renegade::runtime
                 vehicleTrial.Sync(scenes_.GetScene(), scenes_.Revision());
                 vehicleTrial.Tick(scenes_.GetScene(), player_, gameplayInput_,
                     gameplayInputAllowed && !paused_ && !inventoryOverlayOpen_ && !combatState_.playerDead, dt);
+                const auto inspected = vehicleTrial.Active() ? vehicleTrial.current : vehicleTrial.nearby;
+                const auto* chassis = scenes_.GetScene().transforms.GetComponent(inspected);
+                const auto position = chassis ? chassis->GetPosition() : XMFLOAT3{};
+                diagnosticService_.Observe("vehicle", {
+                    {"occupied", vehicleTrial.Active()}, {"nearby", vehicleTrial.nearby != wi::ecs::INVALID_ENTITY},
+                    {"seats", static_cast<std::uint64_t>(vehicleTrial.seats.size())}, {"prompt", vehicleTrial.prompt},
+                    {"position_x", std::to_string(position.x)}, {"position_y", std::to_string(position.y)},
+                    {"position_z", std::to_string(position.z)}}, "RuntimeVehiclePrototype.h");
                 if (!player_.IsSpawned() || vehicleTrial.Active()) footsteps_.Suspend();
                 if (player_.IsSpawned() && !vehicleTrial.Active())
                 {

@@ -339,6 +339,7 @@ namespace renegade::studio
             ToggleAssistant,
             OpenWeaponEditor,
             PlaceEnvironmentModel,
+            PlaceVehiclePrefab,
         };
 
         struct HierarchyRow

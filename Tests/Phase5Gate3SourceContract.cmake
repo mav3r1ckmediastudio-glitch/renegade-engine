@@ -96,9 +96,9 @@ foreach(token IN ITEMS
     "ENVIRONMENT PROBE"
     "Action::CreateDecal"
     "Action::CreateEnvironmentProbe"
-    "popupItemCounts = {5,9,16,4,1,4}"
-    "menu == 2 && item >= 0 && item < 16"
-    "std::array<Action, 16>"
+    "popupItemCounts = {5,9,17,4,1,4}"
+    "menu == 2 && item >= 0 && item < 17"
+    "std::array<Action, 17>"
     "Action::CreateZone"
     "Action::CreateParticleEffect"
     "Action::CreateNavigationGrid"
@@ -106,7 +106,8 @@ foreach(token IN ITEMS
     "Action::OpenDialogue"
     "DIALOGUE EDITOR..."
     "ENVIRONMENT MODEL..."
-    "Action::PlaceEnvironmentModel")
+    "Action::PlaceEnvironmentModel"
+    "Action::PlaceVehiclePrefab")
     string(FIND "${chrome_text}" "${token}" found)
     if(found EQUAL -1)
         message(FATAL_ERROR "Gate 3 ADD menu missing ${token}")

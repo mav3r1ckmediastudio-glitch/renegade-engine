@@ -4,6 +4,8 @@
 #include "renegade/bridge/ReusableAssetInstanceService.h"
 #include "renegade/bridge/StockEnvironmentModel.h"
 #include "renegade/bridge/TerrainService.h"
+#include "renegade/bridge/PreparedSceneAssembly.h"
+#include "renegade/bridge/FlightVehicleService.h"
 #include <Windows.h>
 #include <algorithm>
 #include <cmath>
@@ -196,6 +198,68 @@ namespace
         Validate(path);
     }
 
+    void ExportVehicle(const fs::path& source, const fs::path& output, PlayerVehicleMode expected)
+    {
+        Scene original, prefab;
+        wi::Archive input(source.generic_u8string(), true);
+        Require(input.IsOpen(), "Missing vehicle source: " + source.string());
+        original.Serialize(input);
+        Entity chassis = invalid;
+        for (size_t i = 0; i < original.rigidbodies.GetCount(); ++i) {
+            const auto e = original.rigidbodies.GetEntity(i);
+            if (GetPlayerVehicleMode(original, e) != expected) continue;
+            Require(chassis == invalid, "Multiple driveable chassis in " + source.string());
+            chassis = e;
+        }
+        Require(chassis != invalid, "Expected driveable chassis is missing: " + source.string());
+        const float clearance = XMVectorGetY(AssemblyWorldMatrix(original, chassis).r[3]);
+        std::string error;
+        Require(PrepareSceneAssembly(original, {chassis}, prefab, error, {}, {}, nullptr), error);
+        Require(prefab.rigidbodies.GetCount() == 1 && prefab.objects.GetCount() > 0, "Incomplete vehicle assembly");
+        // Placement is at the ground contact point. Preserve the original parked ride height.
+        auto* pose = prefab.transforms.GetComponent(prefab.rigidbodies.GetEntity(0));
+        pose->translation_local.y += clearance;
+        pose->SetDirty();
+        pose->UpdateTransform();
+        wi::Archive archive(output.generic_u8string(), false, false);
+        Require(archive.IsOpen(), "Could not create " + output.string());
+        archive.SetCompressionEnabled(true);
+        prefab.Serialize(archive);
+        Require(archive.SaveFile(output.generic_u8string()), "Could not save " + output.string());
+        std::cout << output.stem().string() << ": " << prefab.objects.GetCount() << " model parts, chassis height " << clearance << std::endl;
+    }
+
+    void Vehicles(const fs::path& templates, const fs::path& output)
+    {
+        struct Template { const char* source; const char* name; PlayerVehicleMode mode; };
+        const Template vehicles[] = {
+            {"Van","Workshop Van",PlayerVehicleMode::Ground}, {"Kestrel","Kestrel",PlayerVehicleMode::FixedWing},
+            {"Bastion","Bastion",PlayerVehicleMode::Tracked}, {"Merlin","Merlin",PlayerVehicleMode::Helicopter},
+            {"Oriole","Oriole",PlayerVehicleMode::Spacecraft}, {"Vesper","Vesper",PlayerVehicleMode::PhysicalVTOL}
+        };
+        if (fs::exists(output)) {
+            for (const auto& existing : fs::directory_iterator(output)) {
+                const auto known = std::any_of(std::begin(vehicles), std::end(vehicles), [&](const auto& v) {
+                    return existing.path().filename() == std::string(v.name) + ".rvehicle";
+                });
+                Require(known && existing.is_regular_file() && !existing.is_symlink(), "Unexpected file in vehicle destination");
+            }
+        }
+        fs::create_directories(output.parent_path());
+        const auto pending = output.parent_path() / (".vehicles-" + GenerateStableId());
+        fs::create_directory(pending);
+        struct Cleanup { fs::path p; ~Cleanup(){std::error_code ec; fs::remove_all(p, ec);} } cleanup{pending};
+        wi::resourcemanager::SetMode(wi::resourcemanager::Mode::EMBED_FILE_DATA);
+        for (const auto& v : vehicles)
+            ExportVehicle(templates/v.source/"Content/Scenes/Main.wiscene", pending/(std::string(v.name)+".rvehicle"), v.mode);
+        if (!fs::exists(output)) { fs::rename(pending, output); return; }
+        const auto previous = output.parent_path() / (".previous-vehicles-" + GenerateStableId());
+        fs::rename(output, previous);
+        try { fs::rename(pending, output); }
+        catch (...) { fs::rename(previous, output); throw; }
+        fs::remove_all(previous);
+    }
+
     void Environment(const fs::path& destination,const fs::path& pack,bool canopy)
     {
         const std::string name=canopy ? "Canopy Village" : "Kestrel Station";
@@ -266,6 +330,7 @@ int main(int argc,char** argv)
         const std::string mode=argv[1];
         if ((mode=="canopy" || mode=="kestrel") && argc==4)
             Environment(fs::absolute(fs::u8path(argv[2])),fs::absolute(fs::u8path(argv[3])),mode=="canopy");
+        else if(mode=="vehicles" && argc==4) Vehicles(fs::absolute(fs::u8path(argv[2])),fs::absolute(fs::u8path(argv[3])));
         else if(mode=="castle" && argc==3) PrepareCastle(fs::absolute(fs::u8path(argv[2])));
         else if(mode=="validate" && argc==3) Validate(fs::absolute(fs::u8path(argv[2])));
         else return 2;

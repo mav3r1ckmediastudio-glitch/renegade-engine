@@ -64,6 +64,16 @@ namespace renegade::studio
             L"*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.dds;*.hdr", false, selected);
     }
 
+    void ChooseStockVehiclePrefab(const std::function<void(std::string)>& selected)
+    {
+        wi::helper::FileDialogParams params;
+        params.type = wi::helper::FileDialogParams::OPEN;
+        params.description = "Place a driveable vehicle";
+        params.extensions = {"rvehicle"};
+        ChooseInstalledFile(params, "Content/Vehicles", L"Place a driveable vehicle",
+            L"*.rvehicle", true, selected);
+    }
+
     void ChooseStockEnvironmentModel(const std::function<void(std::string)>& selected)
     {
         wi::helper::FileDialogParams params;
