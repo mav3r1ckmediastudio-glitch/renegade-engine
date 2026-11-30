@@ -220,7 +220,7 @@ namespace renegade::bridge
             // interaction list but never emits the symbolic Flow action.
             // Only Flow-dispatching Buttons require a StoryFlow destination.
             if (widget.kind == ScreenWidgetKind::Button && !widget.localOnly &&
-                !IsRuntimeUiAccessibilityAction(widget.actionId) &&
+                !IsRuntimeUiAccessibilityAction(widget.actionId) && RuntimeSaveSlotIndex(widget.actionId)<0 &&
                 !IsInventoryPagedLocalAction(widget.actionId))
                 AddUnique(audit.buttonActionIds, widget.actionId);
         }

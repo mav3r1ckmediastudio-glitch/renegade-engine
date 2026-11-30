@@ -201,9 +201,10 @@ namespace renegade::runtime
         [[nodiscard]] bool LoadGameplayInput(std::string& error);
         [[nodiscard]] bool LoadGameplayAttributes(std::string& error);
         void UpdateGameplayAttributes(float dt);
-        [[nodiscard]] bool ResetPlaySession(std::string& error, const XMFLOAT3* savedPosition = nullptr);
-        [[nodiscard]] bool SaveQuickGame(std::string& error);
-        [[nodiscard]] bool LoadQuickGame(std::string& error);
+        [[nodiscard]] bool ResetPlaySession(std::string& error, const XMFLOAT3* savedPosition = nullptr,
+            RuntimeFlowController* savedFlow = nullptr, const bridge::FlowStepResult* savedStep = nullptr);
+        [[nodiscard]] bool SaveQuickGame(std::string& error,unsigned slot=0);
+        [[nodiscard]] bool LoadQuickGame(std::string& error,unsigned slot=0);
         [[nodiscard]] bool ResolveQuickSaveSceneId(std::string& sceneId,std::string& error) const;
         void SetPaused(bool paused) noexcept;
         void RefreshEffectivePause() noexcept;
@@ -324,6 +325,13 @@ namespace renegade::runtime
         RuntimeActionDispatcher actions_;
         // Inventory outlives creator script callbacks during shutdown.
         std::string gameSaveLocalAppData_;
+        std::optional<RuntimeFlowController> pausedSaveFlow_;
+        std::map<std::string,RuntimeGameSaveState> visitedLevels_;
+        std::string departingLevel_;
+        bool restoringBackpack_=false;
+        bool CaptureLevelProgress(const std::string& sceneId, RuntimeGameSaveState& state,std::string& error);
+        bool RestoreCampaignArrival(const std::string& sceneId,std::string& error);
+        void RestoreEquipmentCatalogue(const bridge::InventoryService& inventory);
         RuntimeInventorySession inventorySession_;
         bridge::WorldPickupController worldPickups_;
         bridge::InventoryItemCatalogue runtimeItemCatalogue_;

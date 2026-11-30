@@ -291,6 +291,22 @@ int main(int argc,char** argv) {
             CHECK(fresh.transforms.GetComponent(weapon)->GetPosition().x==4.f);
         }
     }
+    const auto defeatedId=GenerateStableId();
+    wi::scene::Scene before,after;
+    const auto unarmed=before.Entity_CreateTransform("Unarmed");
+    before.characters.Create(unarmed).health=0;
+    CHECK(AssignPersistentEntityId(before,unarmed,defeatedId,dropError));
+    WorldPickupController noDrops;
+    std::string defeatedSave;
+    CHECK(noDrops.CaptureRuntimeState(projectId,sceneId,defeatedSave,dropError,&before));
+    const auto alive=after.Entity_CreateTransform("Unarmed");
+    after.characters.Create(alive).health=80;
+    CHECK(AssignPersistentEntityId(after,alive,defeatedId,dropError));
+    CHECK(noDrops.RestoreRuntimeState(after,projectId,sceneId,defeatedSave,dropError,true));
+    CHECK(after.characters.GetComponent(alive)->health==80);
+    CHECK(noDrops.RestoreRuntimeState(after,projectId,sceneId,defeatedSave,dropError,false));
+    CHECK(after.characters.GetComponent(alive)->health==0 && !after.characters.GetComponent(alive)->IsActive());
+
     // A no-inventory world and a legacy semantic-only PICKUP never grant items.
     InventoryService empty;
     WorldPickupController unbound;

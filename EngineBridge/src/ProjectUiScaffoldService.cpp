@@ -94,8 +94,11 @@ namespace
         {"options","OPTIONS"},{"credits","CREDITS"},{"exit","EXIT"}});
     add("NewGame","Start the editable starter Level. Add your Player and gameplay in the Level Editor.",
         {{"start","START"},{"ui.back","BACK"}});
-    add("SaveLoad","Saving and loading require a configured save-game module. No save slots are available.",
-        {{"ui.back","BACK"}});
+    add("SaveLoad","Choose a saved game.",
+        {{"game.load.quick","QUICK SAVE"},{"game.load.1","SLOT 1"},{"game.load.2","SLOT 2"},
+         {"game.load.3","SLOT 3"},{"ui.back","BACK"}});
+    add("SaveGame","Choose a slot to save your progress.",
+        {{"game.save.1","SAVE 1"},{"game.save.2","SAVE 2"},{"game.save.3","SAVE 3"},{"ui.back","BACK"}});
     add("Options","Player accessibility is ready. Other settings need your game modules.",
         {{"graphics","GRAPHICS"},{"audio","AUDIO"},{"controls","CONTROLS"},
         {"accessibility","ACCESS"},{"ui.back","BACK"}});
@@ -116,7 +119,7 @@ namespace
     add("Credits","Your game. Your team. Edit this Screen to add your credits.",{{"ui.back","BACK"}});
     add("Exit","Exit the game?",{{"confirm","EXIT"},{"ui.back","BACK"}});
     add("Pause","Gameplay is paused. Resume keeps the current Level session.",
-        {{"ui.back","RESUME"},{"options","OPTIONS"},{"main_menu","MAIN MENU"}},true,ScreenUsage::Modal);
+        {{"ui.back","RESUME"},{"save_game","SAVE GAME"},{"options","OPTIONS"},{"main_menu","MAIN MENU"}},true,ScreenUsage::Modal);
     add("Death","Retry the Level or return to the main menu.",{{"retry","RETRY"},{"main_menu","MAIN MENU"}});
     add("Victory","Level complete.",{{"continue","FINISH"},{"main_menu","MAIN MENU"}});
     add("Loading","Loading...",{},true,ScreenUsage::Overlay);
@@ -205,7 +208,7 @@ namespace
 
 const std::vector<std::string>& ProjectUiScaffoldTemplateNames()
 {
-    static const std::vector<std::string> names={"Title","MainMenu","NewGame","SaveLoad","Options",
+    static const std::vector<std::string> names={"Title","MainMenu","NewGame","SaveLoad","SaveGame","Options",
         "Graphics","Audio","Controls","Accessibility","AccessibilityMore","AccessibilityTargets",
         "Credits","Exit","Pause","Death","Victory","Loading","HUD","Inventory","Trading","Crafting",
         "Character","Skills","Journal","Map","Dialogue"};
@@ -323,6 +326,7 @@ bool SeedProjectUiScaffold(ProjectService& projects,std::string& error)
     route("Level","ui.pause","Pause");route("Level","level.failed","Death");route("Level","level.complete","Victory");
     route("Pause","ui.back","Level","renegade.ui.resume");route("Pause","main_menu","MainMenu");
     route("Pause","options","Paused Options");
+    route("Pause","save_game","SaveGame");route("SaveGame","ui.back","Pause");
     route("Death","retry","Level");route("Death","main_menu","MainMenu");
     route("Victory","continue","Complete");route("Victory","main_menu","MainMenu");
     for(const auto& prefix: {std::string{},std::string{"Paused "}})

@@ -32,6 +32,13 @@ namespace renegade::runtime
         [[nodiscard]] const std::vector<std::string>& Trace() const noexcept;
         [[nodiscard]] const bridge::FlowDocument& Document() const noexcept;
         [[nodiscard]] const bridge::FlowNode* CurrentNode() const noexcept;
+        const auto& State() const noexcept { return interpreter_.State(); }
+        bridge::FlowStepResult RestoreLevel(const std::string& levelId,const std::string& sceneId,
+            const std::unordered_map<std::string,std::string>& state) {
+            auto step=interpreter_.RestoreLevel(levelId,sceneId,state);
+            if (step.succeeded) { trace_.clear(); RecordStep(step); }
+            return step;
+        }
 
     private:
         void RecordStep(const bridge::FlowStepResult& step);

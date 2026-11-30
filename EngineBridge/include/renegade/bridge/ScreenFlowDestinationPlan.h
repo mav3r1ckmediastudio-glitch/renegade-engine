@@ -74,6 +74,7 @@ namespace renegade::bridge
             plan.message = "This Button is Local Only. Enable Local + Flow in its Interactions Inspector before assigning a StoryFlow destination.";
             return plan;
         }
+        if (RuntimeSaveSlotIndex(button->actionId)>=0) { plan.message="This button accesses a saved game.";return plan; }
         if(IsRuntimeUiAccessibilityAction(button->actionId))
         {
             plan.message = "This Button changes player UI accessibility settings and does not create a StoryFlow route.";

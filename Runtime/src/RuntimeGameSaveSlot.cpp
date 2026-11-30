@@ -24,7 +24,8 @@ constexpr std::size_t MaxInventory=16u*1024u*1024u;
 constexpr std::size_t MaxWorld=4u*1024u*1024u;
 constexpr std::size_t MaxDialogue=4u*1024u*1024u;
 constexpr std::size_t MaxEquipment=256u*1024u;
-constexpr std::size_t MaxFile=MaxInventory+MaxWorld+MaxDialogue+MaxEquipment+1024u;
+constexpr std::size_t MaxCampaign=32u*1024u*1024u;
+constexpr std::size_t MaxFile=MaxCampaign+MaxInventory+MaxWorld+MaxDialogue+MaxEquipment+1024u;
 
 std::uint64_t Checksum(const std::string& bytes) {
     std::uint64_t hash=14695981039346656037ull;
@@ -35,7 +36,8 @@ std::uint64_t Checksum(const std::string& bytes) {
     return hash;
 }
 bool ResolveSlot(const std::string& localAppData,const std::string& saveDataId,
-                 fs::path& path,std::string& error) {
+                 unsigned slot,fs::path& path,std::string& error) {
+    if (slot>3) { error="Unknown save slot.";return false; }
     if (!bridge::IsValidStableId(saveDataId) || localAppData.empty()) {
         error="Missing local user save directory or invalid packaged save identity.";
         return false;
@@ -61,7 +63,7 @@ bool ResolveSlot(const std::string& localAppData,const std::string& saveDataId,
     }
     for(const auto& part:relative)
         if(part=="..") {error="Player save path escapes the local user-data directory.";return false;}
-    path=canonical/"quick.rsave";
+    path=canonical/(slot==0 ? "quick.rsave" : "slot-"+std::to_string(slot)+".rsave");
     // A missing first-save slot is normal. On Windows is_symlink(path,ec)
     // alone reports ERROR_FILE_NOT_FOUND, which must not reject first save.
     const bool existing=fs::exists(path,ec);
@@ -78,16 +80,17 @@ bool Encode(const RuntimeGameSaveState& state,std::string& bytes,std::string& er
     // copies of inventory item definitions or world object meshes.
     std::ostringstream payload;
     payload<<std::setprecision(std::numeric_limits<float>::max_digits10);
-    payload<<"RENEGADE_GAME_SAVE "<<(state.inventoryEquipmentBytes.empty()?2:3)<<' '<<state.projectId<<' '<<state.sceneId<<' '
+    payload<<"RENEGADE_GAME_SAVE "<<(!state.campaignBytes.empty()?4:state.inventoryEquipmentBytes.empty()?2:3)<<' '<<state.projectId<<' '<<state.sceneId<<' '
            <<state.playerHealth<<' '<<state.playerMaxHealth<<' '
            <<static_cast<unsigned>(state.playerDead)<<' '
            <<state.playerX<<' '<<state.playerY<<' '<<state.playerZ<<' '
            <<state.playerYaw<<' '<<state.playerPitch<<' '
            <<state.inventoryBytes.size()<<' '<<state.retiredWorldBytes.size()<<' '<<state.dialogueBytes.size();
-    if (!state.inventoryEquipmentBytes.empty()) payload<<' '<<state.inventoryEquipmentBytes.size();
+    if (!state.inventoryEquipmentBytes.empty() || !state.campaignBytes.empty()) payload<<' '<<state.inventoryEquipmentBytes.size();
+    if (!state.campaignBytes.empty()) payload<<' '<<state.campaignBytes.size();
     payload<<'\n';
     const std::string prefix=payload.str();
-    const auto contents=prefix+state.inventoryBytes+state.retiredWorldBytes+state.dialogueBytes+state.inventoryEquipmentBytes;
+    const auto contents=prefix+state.inventoryBytes+state.retiredWorldBytes+state.dialogueBytes+state.inventoryEquipmentBytes+state.campaignBytes;
     std::ostringstream output;
     output<<std::hex<<std::setw(16)<<std::setfill('0')<<Checksum(contents)<<'\n';
     bytes=output.str()+contents;
@@ -126,17 +129,18 @@ bool Decode(const std::string& bytes,RuntimeGameSaveState& state,std::string& er
     std::istringstream input(bytes.substr(headerStart,headerEnd-headerStart));
     std::string magic,extra;
     unsigned version=0,dead=0;
-    std::size_t inventorySize=0,worldSize=0,dialogueSize=0,equipmentSize=0;
+    std::size_t inventorySize=0,worldSize=0,dialogueSize=0,equipmentSize=0,campaignSize=0;
     RuntimeGameSaveState parsed;
     if(!(input>>magic>>version>>parsed.projectId>>parsed.sceneId>>
             parsed.playerHealth>>parsed.playerMaxHealth>>dead>>
             parsed.playerX>>parsed.playerY>>parsed.playerZ>>
             parsed.playerYaw>>parsed.playerPitch>>inventorySize>>worldSize) ||
-        (version>=2 && !(input>>dialogueSize)) || (version==3 && !(input>>equipmentSize)) ||
-        (input>>extra) || magic!="RENEGADE_GAME_SAVE" || version<1 || version>3 ||
+        (version>=2 && !(input>>dialogueSize)) || (version>=3 && !(input>>equipmentSize)) ||
+        (version==4 && !(input>>campaignSize)) ||
+        (input>>extra) || magic!="RENEGADE_GAME_SAVE" || version<1 || version>4 ||
         dead>1 || inventorySize==0 || inventorySize>MaxInventory ||
         worldSize==0 || worldSize>MaxWorld ||
-        dialogueSize>MaxDialogue || equipmentSize>MaxEquipment || inventorySize+worldSize+dialogueSize+equipmentSize!=bytes.size()-headerEnd-1) {
+        dialogueSize>MaxDialogue || equipmentSize>MaxEquipment || campaignSize>MaxCampaign || inventorySize+worldSize+dialogueSize+equipmentSize+campaignSize!=bytes.size()-headerEnd-1) {
         error="Quick save header or payload lengths are invalid.";
         return false;
     }
@@ -145,6 +149,7 @@ bool Decode(const std::string& bytes,RuntimeGameSaveState& state,std::string& er
     parsed.retiredWorldBytes=bytes.substr(headerEnd+1+inventorySize,worldSize);
     parsed.dialogueBytes=bytes.substr(headerEnd+1+inventorySize+worldSize,dialogueSize);
     parsed.inventoryEquipmentBytes=bytes.substr(headerEnd+1+inventorySize+worldSize+dialogueSize,equipmentSize);
+    parsed.campaignBytes=bytes.substr(headerEnd+1+inventorySize+worldSize+dialogueSize+equipmentSize,campaignSize);
     if(!ValidateRuntimeGameSaveState(parsed,error))return false;
     state=std::move(parsed);
     error.clear();
@@ -158,7 +163,7 @@ bool ValidateRuntimeGameSaveState(const RuntimeGameSaveState& state,
        !bridge::IsValidStableId(state.sceneId) ||
        state.inventoryBytes.empty() || state.inventoryBytes.size()>MaxInventory ||
        state.retiredWorldBytes.empty() || state.retiredWorldBytes.size()>MaxWorld ||
-       state.dialogueBytes.size()>MaxDialogue || state.inventoryEquipmentBytes.size()>MaxEquipment ||
+       state.campaignBytes.size()>MaxCampaign || state.dialogueBytes.size()>MaxDialogue || state.inventoryEquipmentBytes.size()>MaxEquipment ||
        !std::isfinite(state.playerHealth) ||
        !std::isfinite(state.playerMaxHealth) ||
        state.playerMaxHealth<=0 || state.playerMaxHealth>1000000.f ||
@@ -179,9 +184,9 @@ bool ValidateRuntimeGameSaveState(const RuntimeGameSaveState& state,
 }
 bool RuntimeGameSaveSlot::WriteQuick(const std::string& localAppData,
         const std::string& saveDataId,const RuntimeGameSaveState& state,
-        std::string& error) {
+        std::string& error,unsigned slot) {
     fs::path destination;
-    if(!ResolveSlot(localAppData,saveDataId,destination,error))return false;
+    if(!ResolveSlot(localAppData,saveDataId,slot,destination,error))return false;
     std::string bytes;
     if(!Encode(state,bytes,error))return false;
     const auto temporary=fs::u8path(destination.generic_u8string()+".pending-"+
@@ -231,9 +236,9 @@ bool RuntimeGameSaveSlot::ReadQuick(const std::string& localAppData,
 }
 bool RuntimeGameSaveSlot::ReadProjectQuick(const std::string& localAppData,
         const std::string& saveDataId,const std::string& expectedProjectId,
-        RuntimeGameSaveState& state,std::string& error) {
+        RuntimeGameSaveState& state,std::string& error,unsigned slot) {
     fs::path destination;
-    if(!ResolveSlot(localAppData,saveDataId,destination,error))return false;
+    if(!ResolveSlot(localAppData,saveDataId,slot,destination,error))return false;
     std::error_code ec;
     if(!fs::is_regular_file(destination,ec) || ec ||
        fs::file_size(destination,ec)>MaxFile || ec) {

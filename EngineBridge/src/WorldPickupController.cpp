@@ -323,10 +323,19 @@ bool WorldPickupController::CaptureRuntimeState(
     const auto releasedCount = std::count_if(equippedDrops_.begin(), equippedDrops_.end(), [&](const auto& pair) {
         return pair.second.released && !retiredInstanceIds_.count(pair.first);
     });
-    stream << "RENEGADE_WORLD_PICKUPS " << (equippedDrops_.empty() ? 2 : 3) << ' ' << projectId << ' '
+    std::set<std::string> dead;
+    if (scene) for (size_t i=0;i<scene->characters.GetCount();++i) {
+        if (scene->characters[i].health>0) continue;
+        const auto id=PersistentEntityId(*scene,scene->characters.GetEntity(i));
+        if (IsValidStableId(id) && !dead.insert(id).second) {
+            error="Two dead characters share a persistent identity.";return false;
+        }
+    }
+    stream << "RENEGADE_WORLD_PICKUPS " << (!dead.empty()?4:equippedDrops_.empty()?2:3) << ' ' << projectId << ' '
            << sceneId << ' ' << retiredInstanceIds_.size() << ' '
            << dropped_.size();
-    if (!equippedDrops_.empty()) stream << ' ' << releasedCount;
+    if (!dead.empty() || !equippedDrops_.empty()) stream << ' ' << releasedCount;
+    if (!dead.empty()) stream << ' ' << dead.size();
     stream << '\n';
     stream<<std::setprecision(std::numeric_limits<float>::max_digits10);
     for (const auto& id:retiredInstanceIds_)stream << id << '\n';
@@ -342,6 +351,7 @@ bool WorldPickupController::CaptureRuntimeState(
         stream << id << ' ' << p.x << ' ' << p.y << ' ' << p.z << ' ' <<
             q.x << ' ' << q.y << ' ' << q.z << ' ' << q.w << '\n';
     }
+    for (const auto& id:dead) stream<<id<<'\n';
     out=stream.str();
     if (out.size()>4u*1024u*1024u) {
         error="World pickup state exceeds its save budget.";
@@ -364,16 +374,17 @@ bool WorldPickupController::RestoreRuntimeState(
     std::istringstream input(bytes);
     std::string magic,savedProject,savedScene;
     unsigned version=0;
-    std::size_t count=0,dropCount=0,weaponCount=0;
+    std::size_t count=0,dropCount=0,weaponCount=0,deadCount=0;
     if (!(input >> magic >> version >> savedProject >> savedScene >> count) ||
-        magic!="RENEGADE_WORLD_PICKUPS" || (version<1 || version>3) ||
+        magic!="RENEGADE_WORLD_PICKUPS" || (version<1 || version>4) ||
         savedProject!=projectId || savedScene!=sceneId ||
         count>10000 || count>authoredInstanceIds_.size()) {
         error="World pickup save belongs to another project/scene or has an unsupported schema.";
         return false;
     }
     if ((version>=2 && (!(input>>dropCount) || dropCount>1024)) ||
-        (version==3 && (!(input>>weaponCount) || weaponCount>equippedDrops_.size()))) {
+        (version>=3 && (!(input>>weaponCount) || weaponCount>equippedDrops_.size())) ||
+        (version==4 && (!(input>>deadCount) || deadCount>scene.characters.GetCount()))) {
         error="World pickup save belongs to another project/scene or has an unsupported schema.";
         return false;
     }
@@ -419,6 +430,22 @@ bool WorldPickupController::RestoreRuntimeState(
             !(std::max({std::abs(p.x),std::abs(p.y),std::abs(p.z)}) <= 1e7f) ||
             !(std::abs(q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w-1.f) < .01f)) {
             error="Invalid dropped weapon identity or pose."; return false;
+        }
+    }
+    std::vector<wi::ecs::Entity> deadActors;
+    if (deadCount) {
+        std::map<std::string,wi::ecs::Entity> actors;
+        for (size_t i=0;i<scene.characters.GetCount();++i) {
+            const auto entity=scene.characters.GetEntity(i);
+            const auto id=PersistentEntityId(scene,entity);
+            if (IsValidStableId(id) && !actors.emplace(id,entity).second) {
+                error="Two characters share the same saved identity.";return false;
+            }
+        }
+        for (size_t i=0;i<deadCount;++i) {
+            std::string id;
+            if (!(input>>id) || !actors.count(id)) {error="Unknown or repeated dead character.";return false;}
+            deadActors.push_back(actors.at(id));actors.erase(id);
         }
     }
     std::string extra;
@@ -507,6 +534,10 @@ bool WorldPickupController::RestoreRuntimeState(
     std::sort(entries_.begin(),entries_.end(),[](const Entry& a,const Entry& b){
         return a.entity<b.entity;
     });
+    for (auto entity:deadActors) {
+        auto* actor=scene.characters.GetComponent(entity);
+        if (actor) {actor->health=0;actor->SetActive(false);}
+    }
     retiredInstanceIds_=std::move(desired);
     error.clear();
     return true;

@@ -95,6 +95,10 @@ public:
     // and preserves the current state unchanged on malformed input.
     std::string SerializeSnapshot() const;
     InventoryResult RestoreSnapshot(const std::string& bytes);
+    // Move the campaign backpack into this level's existing containers. Authored
+    // levels allocate stack IDs independently. Report any local IDs relocated.
+    InventoryResult RestoreCampaignPlayer(const InventoryService& prior,
+        std::map<std::string,std::string>& relocatedLocalStacks);
     InventoryResult SaveSnapshot(const std::string& path) const;
     InventoryResult LoadSnapshot(const std::string& path);
 

@@ -177,6 +177,9 @@ namespace renegade::bridge
         [[nodiscard]] const FlowDocument& Document() const noexcept;
         [[nodiscard]] const FlowNode* CurrentNode() const noexcept;
         [[nodiscard]] bool HasStarted() const noexcept;
+        const std::unordered_map<std::string,std::string>& State() const noexcept { return state_; }
+        [[nodiscard]] FlowStepResult RestoreLevel(const StableId& levelId, const StableId& sceneId,
+            const std::unordered_map<std::string,std::string>& state);
 
     private:
         [[nodiscard]] const FlowNode* FindNode(const StableId& id) const noexcept;

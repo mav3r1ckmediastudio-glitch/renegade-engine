@@ -167,6 +167,25 @@ int main() {
            InventoryResult::InvalidSnapshot,"trailing corruption");
     CHECK(restored.SerializeSnapshot() == goodSnapshot);
 
+    InventoryService levelB;
+    Expect(levelB.RegisterItem({"ore","Ore",20,0.0}),InventoryResult::Success,"level definition");
+    Expect(levelB.CreateContainer("chest"),InventoryResult::Success,"level chest");
+    Expect(levelB.Add("chest","ore",7),InventoryResult::Success,"local chest");
+    const auto oldLocal=Instance(levelB.FindContainer("chest"),"ore");
+    CHECK(oldLocal==potionId); // both levels independently allocated stack-1
+    std::map<std::string,std::string> relocated;
+    Expect(levelB.RestoreCampaignPlayer(restored,relocated),InventoryResult::Success,"campaign transfer");
+    CHECK(Instance(levelB.FindContainer("player"),"potion")==potionId);
+    CHECK(Quantity(levelB.FindContainer("player"),"potion")==3);
+    CHECK(Quantity(levelB.FindContainer("chest"),"ore")==7);
+    CHECK(relocated.at(oldLocal)==Instance(levelB.FindContainer("chest"),"ore"));
+    CHECK(relocated.at(oldLocal)!=potionId);
+    Expect(levelB.Remove("player",potionId,1),InventoryResult::Success,"consume in level B");
+    InventoryService revisited=restored;
+    Expect(revisited.RestoreCampaignPlayer(levelB,relocated),InventoryResult::Success,"return to level A");
+    CHECK(Quantity(revisited.FindContainer("player"),"potion")==2);
+    CHECK(Quantity(revisited.FindContainer("chest"),"apple")==8);
+
     // Real disk round-trip and safe replacement backup.
     const auto path = std::filesystem::temp_directory_path() /
                       "renegade-inventory-core-g1-acceptance.snapshot";

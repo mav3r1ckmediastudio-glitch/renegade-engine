@@ -36,6 +36,13 @@ namespace renegade::bridge
     inline constexpr const char* RuntimeUiScaleDecreaseAction = "ui.scale.decrease";
     inline constexpr const char* RuntimeUiScaleResetAction = "ui.scale.reset";
     inline constexpr const char* RuntimeUiTargetSizeCycleAction = "ui.target_size.cycle";
+    // Slots 1-3 are manual saves. Slot zero is the F5 quick-save.
+    inline constexpr int RuntimeSaveSlotIndex(std::string_view action) noexcept {
+        if (action=="game.load.quick") return 0;
+        if (action.size()!=11 || (action.substr(0,10)!="game.load." &&
+            action.substr(0,10)!="game.save.")) return -1;
+        return action[10]>='1' && action[10]<='3' ? action[10]-'0' : -1;
+    }
     inline constexpr bool IsRuntimeUiAccessibilityAction(std::string_view action) noexcept
     {
         return action==RuntimeUiReducedMotionToggleAction||
