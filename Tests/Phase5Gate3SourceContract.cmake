@@ -96,15 +96,17 @@ foreach(token IN ITEMS
     "ENVIRONMENT PROBE"
     "Action::CreateDecal"
     "Action::CreateEnvironmentProbe"
-    "popupItemCounts = {5,9,15,4,1,4}"
-    "menu == 2 && item >= 0 && item < 15"
-    "std::array<Action, 15>"
+    "popupItemCounts = {5,9,16,4,1,4}"
+    "menu == 2 && item >= 0 && item < 16"
+    "std::array<Action, 16>"
     "Action::CreateZone"
     "Action::CreateParticleEffect"
     "Action::CreateNavigationGrid"
     "Action::CreateProjectile"
     "Action::OpenDialogue"
-    "DIALOGUE EDITOR...")
+    "DIALOGUE EDITOR..."
+    "ENVIRONMENT MODEL..."
+    "Action::PlaceEnvironmentModel")
     string(FIND "${chrome_text}" "${token}" found)
     if(found EQUAL -1)
         message(FATAL_ERROR "Gate 3 ADD menu missing ${token}")

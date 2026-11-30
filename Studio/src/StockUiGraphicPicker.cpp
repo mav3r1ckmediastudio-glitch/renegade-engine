@@ -9,17 +9,18 @@
 
 namespace renegade::studio
 {
-    void ChooseStockOrCustomUiGraphic(const wi::helper::FileDialogParams& params,
-        const std::function<void(std::string)>& selected)
+    static void ChooseInstalledFile(const wi::helper::FileDialogParams& params,
+        const char* installedFolder, const wchar_t* title, const wchar_t* pattern,
+        bool startInLibrary, const std::function<void(std::string)>& selected)
     {
 #ifdef _WIN32
         namespace fs = std::filesystem;
         const auto root = fs::u8path(wi::helper::GetExecutablePath()).parent_path()
-            / "Content" / "UI" / "GenrePacks";
+            / installedFolder;
         std::error_code ec;
         if (fs::is_directory(root, ec))
         {
-            std::thread([root, params, selected] {
+            std::thread([root, params, selected, title, pattern, startInLibrary] {
                 using Microsoft::WRL::ComPtr;
                 const auto init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
                 if (FAILED(init)) { wi::helper::FileDialog(params, selected); return; }
@@ -34,9 +35,10 @@ namespace renegade::studio
                     return;
                 }
                 dialog->AddPlace(folder.Get(), FDAP_TOP);
-                dialog->SetDefaultFolder(folder.Get());
-                dialog->SetTitle(L"Choose stock or custom UI artwork");
-                const COMDLG_FILTERSPEC types[] = {{L"UI images", L"*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.dds;*.hdr"}};
+                if (startInLibrary) dialog->SetFolder(folder.Get());
+                else dialog->SetDefaultFolder(folder.Get());
+                dialog->SetTitle(title);
+                const COMDLG_FILTERSPEC types[] = {{title, pattern}};
                 dialog->SetFileTypes(1, types);
                 if (FAILED(dialog->Show(nullptr))) return;
                 ComPtr<IShellItem> result;
@@ -53,5 +55,22 @@ namespace renegade::studio
         }
 #endif
         wi::helper::FileDialog(params, selected);
+    }
+
+    void ChooseStockOrCustomUiGraphic(const wi::helper::FileDialogParams& params,
+        const std::function<void(std::string)>& selected)
+    {
+        ChooseInstalledFile(params, "Content/UI/GenrePacks", L"Choose stock or custom UI artwork",
+            L"*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.dds;*.hdr", false, selected);
+    }
+
+    void ChooseStockEnvironmentModel(const std::function<void(std::string)>& selected)
+    {
+        wi::helper::FileDialogParams params;
+        params.type = wi::helper::FileDialogParams::OPEN;
+        params.description = "Place an environment model";
+        params.extensions = {"rmodel"};
+        ChooseInstalledFile(params, "Content/EnvironmentPacks", L"Place an environment model",
+            L"*.rmodel", true, selected);
     }
 }

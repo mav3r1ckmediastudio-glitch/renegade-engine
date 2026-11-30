@@ -124,6 +124,9 @@ def stage(args):
     tracked_tree(checkout, "Tools/Read-RenegadeDiagnostics.py", root)
     for folder in ("Content", "BuildInputs", "shaders"):
         copy_tree(studio / folder, root / folder)
+    if args.alpha_canopy_archive:
+        subprocess.run([sys.executable, str(checkout / "Tools/Stage-AlphaCanopy.py"), "--package", str(root),
+                        "--archive", str(args.alpha_canopy_archive)], check=True)
     if args.alpha_ui_sources:
         subprocess.run([sys.executable, str(checkout / "Tools/Stage-AlphaUiPacks.py"), "--package", str(root),
                         "--sources", *map(str, args.alpha_ui_sources)], check=True)
@@ -247,6 +250,7 @@ def main():
         prepare.add_argument("--" + option, type=Path, required=True)
     prepare.add_argument("--version", required=True)
     prepare.add_argument("--manual-zip", type=Path)
+    prepare.add_argument("--alpha-canopy-archive", type=Path, help="Approved Canopy Village asset zoo ZIP")
     prepare.add_argument("--alpha-ui-sources", type=Path, nargs="+", help="Directories containing the approved UI archives")
     prepare.add_argument("--alpha-arcade-source-root", type=Path,
                          help="Stage the three editable arcade games from the internal project archive")

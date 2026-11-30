@@ -10,7 +10,7 @@
 
 namespace
 {
-    constexpr std::array<int,6> popupItemCounts = {5,9,15,4,1,4};
+    constexpr std::array<int,6> popupItemCounts = {5,9,16,4,1,4};
     constexpr float TopBarHeight = 64.0f;
     constexpr float SceneTabsHeight = 34.0f;
     constexpr float BottomTabsHeight = 32.0f;
@@ -3310,9 +3310,9 @@ namespace renegade::studio
                             Action::SaveGroupPrefab,Action::UnpackGroup};
                         invoke(actions[item]);
                     }
-                    else if (menu == 2 && item >= 0 && item < 15)
+                    else if (menu == 2 && item >= 0 && item < 16)
                     {
-                        constexpr std::array<Action, 15> actions = {
+                        constexpr std::array<Action, 16> actions = {
                             Action::CreatePointLight,
                             Action::CreateSpotLight,
                             Action::CreateDirectionalLight,
@@ -3321,7 +3321,7 @@ namespace renegade::studio
                             Action::CreateDecal,
                             Action::CreateEnvironmentProbe,
                             Action::ImportStaticGlb, Action::CreateProjectile, Action::OpenDialogue,
-                            Action::CreateParticleEffect,Action::CreateNavigationGrid,Action::CreateZone,Action::CreateLocationZone,Action::OpenWeaponEditor};
+                            Action::CreateParticleEffect,Action::CreateNavigationGrid,Action::CreateZone,Action::CreateLocationZone,Action::OpenWeaponEditor,Action::PlaceEnvironmentModel};
                         invoke(actions[item]);
                     }
                     else if (menu == 3 && item >= 0 && item < 4)
@@ -3427,7 +3427,7 @@ namespace renegade::studio
                     {"DIRECTIONAL LIGHT", true}, {"RECTANGLE LIGHT", true},
                     {"CAMERA", true}, {"DECAL", true},
                     {"ENVIRONMENT PROBE", true}, {"IMPORT MODEL...", true}, {"PROJECTILE...", true}, {"DIALOGUE EDITOR...", true},
-                    {"PARTICLE EMITTER", true}, {"NAVIGATION GRID", true}, {"GAMEPLAY ZONE", true},{"LOCATION ZONE",true}, {"WEAPON EDITOR...",true}};
+                    {"PARTICLE EMITTER", true}, {"NAVIGATION GRID", true}, {"GAMEPLAY ZONE", true},{"LOCATION ZONE",true}, {"WEAPON EDITOR...",true},{"ENVIRONMENT MODEL...",true}};
             }
             else if (activeMenu_ == 3)
             {

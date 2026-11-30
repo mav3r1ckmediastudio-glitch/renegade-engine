@@ -338,6 +338,7 @@ namespace renegade::studio
             BuildWindowsGame,
             ToggleAssistant,
             OpenWeaponEditor,
+            PlaceEnvironmentModel,
         };
 
         struct HierarchyRow

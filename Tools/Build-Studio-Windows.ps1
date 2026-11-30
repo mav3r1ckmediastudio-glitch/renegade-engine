@@ -13,6 +13,8 @@ param(
 
     [string]$AlphaArcadeSourceRoot,
 
+    [string]$AlphaCanopyArchive,
+
     [string[]]$AlphaUiSources
 )
 
@@ -497,6 +499,10 @@ try {
             -Recurse `
             -Force
 
+        if ($AlphaCanopyArchive) {
+            python (Join-Path $PSScriptRoot 'Stage-AlphaCanopy.py') --archive $AlphaCanopyArchive --package $packageRoot
+            if ($LASTEXITCODE -ne 0) { throw 'Could not stage Canopy Village.' }
+        }
         if ($AlphaArcadeSourceRoot) {
             & (Join-Path $PSScriptRoot 'Stage-AlphaArcadeExamples.ps1') `
                 -SourceRoot $AlphaArcadeSourceRoot -PackageRoot $packageRoot

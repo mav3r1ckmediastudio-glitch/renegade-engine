@@ -1,3 +1,11 @@
+# Canopy Village in the internal alpha content preview | 30 November 2026
+
+The Windows Studio and recovery packaging paths now accept the owner-supplied Canopy Village export archive. Pass `-AlphaCanopyArchive` or `--alpha-canopy-archive` alongside the arcade and genre staging options. The model and texture sources remain private. The installation holds 178 modules, 11 buildings, five trees and three assembled treehouses under Content/EnvironmentPacks/Canopy Village. Identical image and geometry chunks share one copy. The 197 complete GLBs reconstruct to 6,218,716,004 bytes from 398,077,058 bytes of installed pack content.
+
+Choose Add > Environment Model, select a model, then click the scene to place it. Studio imports its native reusable asset and textures into the project. Repeated selections reuse the same registered model. Further instances can be dragged from the project Asset Browser.
+
+RenegadeStockEnvironmentPackProof takes an empty QA directory and the installed Content/EnvironmentPacks directory. On DESIGN a ramp, cottage, conifer and assembled oak lodge passed adoption, repeat selection, placement, undo/redo and save/reopen. A cold Runtime run exposed missing GLB texture files in ordinary scene saves. Stock adoption now retains the embedded images as dependencies in the project import transaction. Moved the saved project and verified the textured scene in the extracted Release Runtime. The 6,901-file preview archive matched the staged files. The five focused Studio, assistant, LUT and source checks passed. The private archive, QA project and captures stay under ignored BUILD. Canopy collision and snapping are still unverified. The Docks source archive contains a Blender asset zoo and a 140-entry source catalogue. Export the individual objects and assemblies before staging it.
+
 # Internal alpha content packaging | 30 November 2026
 
 The first packaging change after merged PR 208 covers the stock colour grades, three editable arcade games and the four genre UI art and sound collections. Build from the local alpha asset packaging branch. Third-party archives, complete example projects and test output stay outside source control. Native environments, vehicle prefabs, complete genre screen presets and final tester acceptance remain open.

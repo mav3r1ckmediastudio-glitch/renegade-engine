@@ -605,6 +605,8 @@ target_sources(RenegadeEngineBridge PRIVATE src/TerrainPropAuthoring.cpp src/Ter
 target_sources(RenegadeEngineBridge PRIVATE src/TerrainPropCollisionIndex.cpp)
 target_sources(RenegadeEngineBridge PRIVATE src/TerrainPropCollisionWorld.cpp)
 
+target_sources(RenegadeEngineBridge PRIVATE src/StockEnvironmentModel.cpp)
+
 # One catalogue supplies both the Studio picker and the built-in installer.
 set(lut_source_dir "${PROJECT_SOURCE_DIR}/Studio/assets/luts")
 file(GLOB stock_lut_files CONFIGURE_DEPENDS RELATIVE "${lut_source_dir}" "${lut_source_dir}/*.png")
