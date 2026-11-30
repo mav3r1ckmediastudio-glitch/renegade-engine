@@ -1259,7 +1259,7 @@ add_test(NAME EquipmentActionState COMMAND RenegadeEquipmentActionStateTests)
 set_target_properties(RenegadeEquipmentActionStateTests PROPERTIES FOLDER "Renegade/Tests")
 add_dependencies(RenegadeBridgeTests RenegadeEquipmentActionStateTests)
 
-add_executable(RenegadeEquipmentAssetTests EquipmentAssetTests.cpp)
+add_executable(RenegadeEquipmentAssetTests EquipmentAssetTests.cpp PublishedWeaponEdgeTests.cpp)
 target_link_libraries(RenegadeEquipmentAssetTests PRIVATE Renegade::EngineBridge)
 set_target_properties(RenegadeEquipmentAssetTests PROPERTIES FOLDER "Renegade/Tests")
 add_test(NAME EquipmentAsset COMMAND RenegadeEquipmentAssetTests)
