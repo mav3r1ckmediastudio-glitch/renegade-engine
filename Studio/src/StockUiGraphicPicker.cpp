@@ -15,8 +15,8 @@ namespace renegade::studio
     {
 #ifdef _WIN32
         namespace fs = std::filesystem;
-        const auto root = fs::u8path(wi::helper::GetExecutablePath()).parent_path()
-            / installedFolder;
+        auto root = fs::u8path(wi::helper::GetExecutablePath()).parent_path() / installedFolder;
+        root.make_preferred(); // The Windows shell parses native path separators.
         std::error_code ec;
         if (fs::is_directory(root, ec))
         {

@@ -1,0 +1,275 @@
+#include "renegade/bridge/CreatorAssetWorkflowService.h"
+#include "renegade/bridge/PlayerService.h"
+#include "renegade/bridge/ProjectService.h"
+#include "renegade/bridge/ReusableAssetInstanceService.h"
+#include "renegade/bridge/StockEnvironmentModel.h"
+#include "renegade/bridge/TerrainService.h"
+#include <Windows.h>
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <iostream>
+#include <cfloat>
+#include <stdexcept>
+
+using namespace renegade::bridge;
+namespace fs = std::filesystem;
+using Scene = wi::scene::Scene;
+using Entity = wi::ecs::Entity;
+constexpr auto invalid = wi::ecs::INVALID_ENTITY;
+
+namespace
+{
+    void Require(bool condition, const std::string& message)
+    {
+        if (!condition) throw std::runtime_error(message);
+    }
+
+    struct Bounds
+    {
+        XMFLOAT3 low{FLT_MAX, FLT_MAX, FLT_MAX}, high{-FLT_MAX, -FLT_MAX, -FLT_MAX};
+        void Include(XMFLOAT3 p)
+        {
+            low = {std::min(low.x,p.x),std::min(low.y,p.y),std::min(low.z,p.z)};
+            high = {std::max(high.x,p.x),std::max(high.y,p.y),std::max(high.z,p.z)};
+        }
+    };
+
+    Bounds MeshBounds(const Scene& scene, Entity root = invalid)
+    {
+        Bounds result;
+        for (size_t i = 0; i < scene.objects.GetCount(); ++i)
+        {
+            const auto entity = scene.objects.GetEntity(i);
+            if (root != invalid && entity != root && !scene.Entity_IsDescendant(entity, root)) continue;
+            const auto* mesh = scene.meshes.GetComponent(scene.objects[i].meshID);
+            const auto* transform = scene.transforms.GetComponent(entity);
+            if (!transform || !mesh) continue;
+            const auto world = transform->GetLocalMatrix() * scene.ComputeParentMatrixRecursive(entity);
+            for (const auto& vertex : mesh->vertex_positions)
+            {
+                XMFLOAT3 p;
+                XMStoreFloat3(&p, XMVector3TransformCoord(XMLoadFloat3(&vertex), world));
+                result.Include(p);
+            }
+        }
+        Require(result.low.y <= result.high.y, "No positioned mesh vertices in exemplar");
+        return result;
+    }
+
+    void Save(Scene& scene, const fs::path& path)
+    {
+        wi::Archive output(path.generic_u8string(), false, false);
+        Require(output.IsOpen(),"Could not open level for saving");
+        scene.Serialize(output);
+        Require(output.SaveFile(path.generic_u8string()),"Could not write level");
+        output = wi::Archive();
+    }
+
+    void Read(Scene& scene, const fs::path& path)
+    {
+        wi::Archive archive(path.generic_u8string(), true);
+        Require(archive.IsOpen(), "Could not read " + path.u8string());
+        scene.Serialize(archive);
+        Require(archive.GetPos() == archive.GetSize(), "Incomplete level archive");
+    }
+
+    void Ground(Scene& scene, float grade)
+    {
+        Require(scene.terrains.GetCount()==0, "Example already contains terrain");
+        Require(scene.weathers.GetCount()>0,"Terrain requires an authored environment");
+        TerrainState settings;
+        settings.visibleChunkRadius=1;
+        settings.propChunkRadius=0;
+        settings.physicsChunkRadius=2;
+        const Entity land = CreateTerrain(scene,settings,"Terrain");
+        auto* terrain=scene.terrains.GetComponent(land);
+        Require(terrain!=nullptr,"Terrain creation failed");
+        auto& pose=*scene.transforms.GetComponent(land);
+        pose.translation_local.y=grade;
+        pose.SetDirty();
+        pose.UpdateTransform();
+        auto ready=[&]{
+            if (terrain->chunks.size()!=9 || terrain->IsGenerationBusy()) return false;
+            for (const auto& pair:terrain->chunks)
+                if (pair.second.invalidated || !scene.meshes.Contains(pair.second.entity)) return false;
+            return true;
+        };
+        const auto deadline=GetTickCount64()+60000;
+        do
+        {
+            wi::eventhandler::FireEvent(wi::eventhandler::EVENT_THREAD_SAFE_POINT,0);
+            scene.Update(1.f/60.f);
+            while (terrain->IsGenerationBusy() && GetTickCount64()<deadline) Sleep(1);
+        } while (!ready() && GetTickCount64()<deadline);
+        terrain->Generation_Cancel();
+        Require(ready(),"Terrain chunks failed to finish");
+        const auto measured=MeshBounds(scene,land);
+        Require(std::abs(measured.low.y-grade)<.03f && std::abs(measured.high.y-grade)<.03f,"Terrain grade mismatch");
+        std::cout<<"Terrain ground Y "<<measured.low.y<<" to "<<measured.high.y<<std::endl;
+    }
+
+    void Start(Scene& scene,XMFLOAT3 feet,float yaw)
+    {
+        TransformState pose;
+        pose.translation=feet;
+        pose.translation.y+=.08f;
+        XMStoreFloat4(&pose.rotation,XMQuaternionRotationRollPitchYaw(0,yaw,0));
+        CreatePlayerStartCommand start(scene,pose);
+        Require(start.Execute(),"Could not create a unique Player Start");
+    }
+
+    void Validate(const fs::path& path)
+    {
+        Scene loaded;
+        Read(loaded,path);
+        auto start=ResolvePlayerStart(loaded);
+        Require(start.resolution==PlayerStartResolution::Success,"Missing or duplicate Player Start");
+        Require(loaded.terrains.GetCount()==1 && loaded.terrains[0].IsPhysicsEnabled(),"Missing collidable terrain");
+        const auto& land=loaded.terrains[0];
+        const auto bounds=MeshBounds(loaded,loaded.terrains.GetEntity(0));
+        const auto p=start.start.transform.translation;
+        std::cout<<"Authored Player Start "<<p.x<<","<<p.y<<","<<p.z<<" landscape Y "<<bounds.low.y<<" to "<<bounds.high.y<<std::endl;
+        Require(p.x>bounds.low.x && p.x<bounds.high.x && p.z>bounds.low.z && p.z<bounds.high.z,
+            "Player Start outside terrain extent");
+        float floor=-FLT_MAX;
+        for (const auto& pair:land.chunks)
+        {
+            const auto entity=pair.second.entity;
+            const auto* object=loaded.objects.GetComponent(entity);
+            const auto* mesh=object ? loaded.meshes.GetComponent(object->meshID) : nullptr;
+            if (!mesh) continue;
+            const auto world=loaded.ComputeEntityMatrixRecursive(entity);
+            const size_t begin=mesh->subsets.empty()?0:mesh->subsets.front().indexOffset;
+            const size_t end=mesh->subsets.empty()?mesh->indices.size():begin+mesh->subsets.front().indexCount;
+            for (size_t i=begin;i+2<end;i+=3)
+            {
+                XMFLOAT3 v[3];
+                for (int k=0;k<3;++k)
+                    XMStoreFloat3(&v[k],XMVector3TransformCoord(XMLoadFloat3(&mesh->vertex_positions[mesh->indices[i+k]]),world));
+                const float ax=v[1].x-v[0].x, az=v[1].z-v[0].z, bx=v[2].x-v[0].x, bz=v[2].z-v[0].z;
+                const float determinant=ax*bz-az*bx;
+                if (std::abs(determinant)<1e-7f) continue;
+                const float dx=p.x-v[0].x,dz=p.z-v[0].z;
+                const float u=(dx*bz-dz*bx)/determinant,w=(ax*dz-az*dx)/determinant;
+                if (u>=-.0001f && w>=-.0001f && u+w<=1.0001f)
+                    floor=std::max(floor,v[0].y+u*(v[1].y-v[0].y)+w*(v[2].y-v[0].y));
+            }
+        }
+        Require(floor>-FLT_MAX && p.y>=floor-.035f,"Player Start below the terrain surface");
+        std::cout<<"Terrain immediately under Player Start "<<floor<<" m"<<std::endl;
+        std::cout<<"PASS "<<path.filename().string()<<" terrain grade="<<bounds.high.y<<" spawn="<<p.x<<","<<p.y<<","<<p.z<<std::endl;
+    }
+
+    void PrepareCastle(const fs::path& path)
+    {
+        Scene scene;
+        Read(scene,path);
+        const auto resolved=ResolvePlayerStart(scene);
+        Require(resolved.resolution==PlayerStartResolution::Success,"Original Moonlit Ruins needs a Player Start");
+        const fs::path project=path.parent_path().parent_path().parent_path();
+        const auto grass=(project / "Content/Textures/Scene/grassparticle.png").generic_u8string();
+        auto restoreGrass=[&](wi::scene::MaterialComponent& material)
+        {
+            for (auto& slot:material.textures)
+            {
+                if (fs::u8path(slot.name).filename()!="grassparticle.png") continue;
+                slot.name=grass;
+                slot.resource=wi::resourcemanager::Load(grass,wi::resourcemanager::Flags::IMPORT_RETAIN_FILEDATA);
+                Require(slot.resource.IsValid() && slot.resource.GetTexture().IsValid(),"Could not load the stock grass texture");
+            }
+            material.SetDirty();
+        };
+        for (size_t i=0;i<scene.materials.GetCount();++i) restoreGrass(scene.materials[i]);
+        for (size_t i=0;i<scene.terrains.GetCount();++i) restoreGrass(scene.terrains[i].grass_material);
+        auto settings=resolved.start.settings;
+        if (!settings.firstPersonArmsAssetId.empty() || !settings.primaryEquipmentAssetId.empty() ||
+            !settings.offHandEquipmentAssetId.empty())
+        {
+            settings.firstPersonArmsAssetId.clear();
+            settings.primaryEquipmentAssetId.clear();
+            settings.offHandEquipmentAssetId.clear();
+            SetPlayerControllerSettingsCommand clear(scene,resolved.start.entity,settings);
+            Require(clear.Execute(),"Could not clear review equipment");
+        }
+        Save(scene,path);
+        Validate(path);
+    }
+
+    void Environment(const fs::path& destination,const fs::path& pack,bool canopy)
+    {
+        const std::string name=canopy ? "Canopy Village" : "Kestrel Station";
+        const fs::path folder=destination/name;
+        Require(!fs::exists(folder),"Canopy project already exists");
+        fs::create_directories(destination);
+        Scene scene;
+        Require(CreateEnvironment(scene,{},"Daylight")!=invalid,"Could not create daylight");
+        auto& weather=scene.weathers[0];
+        weather.ambient={.52f,.54f,.48f};
+        Ground(scene,0);
+        const auto seed=destination/(name+" seed.wiscene");
+        Save(scene,seed);
+        ProjectService projects;
+        Require(projects.CreateProject(destination.generic_u8string(),name,seed.generic_u8string()),projects.LastError());
+        fs::remove(seed);
+        const auto project=projects.CurrentProject();
+        struct Prop { const char* file; float x,z; };
+        const std::vector<Prop> layout = canopy ? std::vector<Prop>{
+            {"Treehouses/I01_Round_Lodge_on_Porch_Oak",0,7},
+            {"Treehouses/I02_Two_Storey_Inn_on_Porch_Oak",-38,36},
+            {"Treehouses/I03_Warden_House_and_Higher_Lookout",39,44},
+            {"Buildings/P01_Cottage",-18,-7},
+            {"Trees/T04_Towering_Conifer_D",-28,10},
+            {"Modules/CV_Access_RusticRamp90_Rise150",13,-3}} : std::vector<Prop>{
+            {"Assemblies/Assembled_Bay",0,6}, {"Assemblies/Engineering_Annex",-18,13},
+            {"Assemblies/Maintenance_Wing",20,18}};
+        CreatorAssetWorkflowService workflow;
+        for (const auto& prop:layout)
+        {
+            const auto descriptor=pack/name/(std::string(prop.file)+".rmodel");
+            const auto adopted=AdoptStockEnvironmentModel(pack,descriptor,project.rootPath,project.projectId);
+            Require(adopted.succeeded,adopted.error);
+            auto model=workflow.PrepareModelPlacement(project.rootPath,project.projectId,adopted.assetId);
+            Require(model.IsReady(),model.Result().error);
+            const auto bounds=MeshBounds(*model.PeekScene());
+            const XMFLOAT3 anchor{prop.x-(bounds.low.x+bounds.high.x)*.5f, -bounds.low.y, prop.z-(bounds.low.z+bounds.high.z)*.5f};
+            PlaceReusableModelCommand place(scene,model.ReleaseScene(),adopted.assetId,anchor,1,descriptor.stem().u8string());
+            Require(place.Execute(),"Could not place "+descriptor.stem().string());
+            std::vector<ReusableAssetInstanceRecord> placed;
+            std::string error;
+            Require(InspectReusableAssetInstances(scene,placed,error),error);
+            const auto item=std::find_if(placed.begin(),placed.end(),[&](const auto& v){return v.assetId==adopted.assetId;});
+            Require(item!=placed.end(),"Missing placed instance");
+            const auto final=MeshBounds(scene,item->instanceRoot);
+            Require(std::abs(final.low.y)<.035f,"Model ground contact failed: "+descriptor.stem().string());
+            std::cout<<prop.file<<" grounded at "<<final.low.y<<" top "<<final.high.y<<std::endl;
+        }
+        Start(scene,{0,0,canopy ? -21.f : -8.f},0);
+        const auto path=projects.StartupScenePath();
+        Save(scene,path);
+        Validate(path);
+    }
+}
+
+int main(int argc,char** argv)
+{
+    try
+    {
+        if (argc<3) return 2;
+        HWND window=CreateWindowExW(0,L"STATIC",L"Example level preparation",WS_OVERLAPPEDWINDOW,0,0,128,128,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+        wi::Application app;
+        app.allow_hdr=false;
+        app.SetWindow(window);
+        wi::initializer::InitializeComponentsImmediate();
+        struct Drain { ~Drain(){while(wi::renderer::IsPipelineCreationActive()) Sleep(10);wi::graphics::GetDevice()->WaitForGPU();} } drain;
+        wi::physics::SetSimulationEnabled(false);
+        const std::string mode=argv[1];
+        if ((mode=="canopy" || mode=="kestrel") && argc==4)
+            Environment(fs::absolute(fs::u8path(argv[2])),fs::absolute(fs::u8path(argv[3])),mode=="canopy");
+        else if(mode=="castle" && argc==3) PrepareCastle(fs::absolute(fs::u8path(argv[2])));
+        else if(mode=="validate" && argc==3) Validate(fs::absolute(fs::u8path(argv[2])));
+        else return 2;
+        return 0;
+    }
+    catch(const std::exception& ex){std::cerr<<ex.what()<<std::endl;return 1;}
+}

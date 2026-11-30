@@ -89,7 +89,7 @@ namespace renegade::bridge
             WindowsGamePackageFileDigest digest;
             if (!DigestWindowsGamePackageFile(glb.generic_u8string(), digest, result.error)) return result;
             if (digest.sha256 != expectedHash) { result.error = "Installed model integrity check failed: " + name; return result; }
-            auto candidate = ModelImportCandidateService().PrepareStaticModel(glb.generic_u8string());
+            auto candidate = ModelImportCandidateService().PrepareModel(glb.generic_u8string());
             if (!candidate.IsReady()) { result.error = candidate.Error(); return result; }
             // Normal scene saves can refer to texture files outside the scene archive.
             // Give each embedded GLB image a durable name in the project import transaction.
@@ -123,7 +123,8 @@ namespace renegade::bridge
             request.creatorTags = {pack, group};
             CreatorModelTransformRecipe transform;
             transform.authored = true; // glTF metres and the supplied assembly origin are intentional.
-            return ModelImportCommitService().CommitModel(request, candidate, transform, false);
+            const bool animated = candidate.Summary().animations != 0 || candidate.PeekScene()->armatures.GetCount() != 0;
+            return ModelImportCommitService().CommitModel(request, candidate, transform, animated);
         }
         catch (const fs::filesystem_error& failure)
         {

@@ -38,8 +38,9 @@ namespace
     const XMFLOAT4 LeftNew = XMFLOAT4(50.0f, 174.0f, 370.0f, 266.0f);
     const XMFLOAT4 LeftOpen = XMFLOAT4(50.0f, 284.0f, 370.0f, 376.0f);
     const XMFLOAT4 LeftImport = XMFLOAT4(50.0f, 394.0f, 370.0f, 486.0f);
-    const std::array<XMFLOAT4, 3> ExampleRows = {{
-        {50, 538, 370, 578}, {50, 583, 370, 623}, {50, 628, 370, 668}
+    const std::array<XMFLOAT4, 6> ExampleRows = {{
+        {50, 539, 207, 578}, {50, 583, 207, 622}, {50, 627, 207, 666},
+        {213, 539, 370, 578}, {213, 583, 370, 622}, {213, 627, 370, 666}
     }};
     const XMFLOAT4 LeftBack = XMFLOAT4(50.0f, 690.0f, 370.0f, 752.0f);
     const XMFLOAT4 LeftExit = XMFLOAT4(50.0f, 760.0f, 370.0f, 786.0f);
@@ -171,10 +172,11 @@ namespace renegade::studio
     void RenegadeProjectHub::Create()
     {
         SetName("Renegade-owned Project Hub");
-        const auto arcade = fs::u8path(wi::helper::GetExecutablePath()).parent_path() / "Examples" / "Arcade";
+        const auto examples = fs::u8path(wi::helper::GetExecutablePath()).parent_path() / "Examples";
         examples_.clear();
         std::error_code ec;
-        for (const auto& game : fs::directory_iterator(arcade, ec))
+        for (const auto* group : {"Arcade", "Environments"})
+        for (const auto& game : fs::directory_iterator(examples / group, ec))
         {
             if (!game.is_directory(ec)) continue;
             for (const auto& file : fs::directory_iterator(game.path(), ec))
@@ -187,8 +189,10 @@ namespace renegade::studio
                 break;
             }
         }
-        std::sort(examples_.begin(), examples_.end(),
-            [](const auto& a, const auto& b) { return a.name < b.name; });
+        std::sort(examples_.begin(), examples_.end(), [](const auto& a, const auto& b) {
+            const auto group=[](const auto& entry) { return fs::u8path(entry.descriptorPath).parent_path().parent_path().filename(); };
+            return group(a)==group(b) ? a.name<b.name : group(a)<group(b);
+        });
         brandLogo_ = wi::resourcemanager::Load(
             "Content/ui/renegade-engine-fractured-crest-logo.png");
         SetShadowRadius(0.0f);
@@ -651,6 +655,9 @@ namespace renegade::studio
         case HoverTarget::Example0:
         case HoverTarget::Example1:
         case HoverTarget::Example2:
+        case HoverTarget::Example3:
+        case HoverTarget::Example4:
+        case HoverTarget::Example5:
         {
             const auto index = static_cast<size_t>(int(hovered_) - int(HoverTarget::Example0));
             if (exampleSelected_ && index < examples_.size())
@@ -862,7 +869,7 @@ namespace renegade::studio
                 const auto& row = ExampleRows[i];
                 const bool hover = int(hovered_) == int(HoverTarget::Example0) + int(i);
                 panel(row, hover ? PanelRaised : PanelDeep, hover ? Cyan : Border);
-                text(examples_[i].name, row.x + 16, row.y + 11, 13, TextStrong, wi::font::WIFALIGN_LEFT, 0.8f, 0.08f);
+                text(examples_[i].name, row.x + 6, row.y + 11, 12, TextStrong, wi::font::WIFALIGN_LEFT, 0.8f, 0.08f);
             }
         }
 

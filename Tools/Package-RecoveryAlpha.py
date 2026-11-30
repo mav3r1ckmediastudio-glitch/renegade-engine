@@ -134,6 +134,17 @@ def stage(args):
         subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File",
                         str(checkout / "Tools/Stage-AlphaArcadeExamples.ps1"), "-SourceRoot",
                         str(args.alpha_arcade_source_root.resolve()), "-PackageRoot", str(root)], check=True)
+    if args.alpha_kestrel_root:
+        subprocess.run([sys.executable, str(checkout / "Tools/Stage-AlphaKestrel.py"), "--package", str(root),
+                        "--source", str(args.alpha_kestrel_root.resolve())], check=True)
+    if args.alpha_canopy_archive or args.alpha_kestrel_root or args.alpha_moonlit_project:
+        flags = (["--canopy"] if args.alpha_canopy_archive else []) + (["--kestrel"] if args.alpha_kestrel_root else [])
+        if args.alpha_moonlit_project:
+            flags.extend(["--moonlit", str(args.alpha_moonlit_project.resolve())])
+        subprocess.run(["cmake", "--build", str(build), "--config", "Release", "--target",
+                        "RenegadeAlphaExampleAuthor"], check=True)
+        subprocess.run([sys.executable, str(checkout / "Tools/Stage-AlphaExampleLevels.py"),
+                        "--package", str(root), "--author", str(studio / "RenegadeAlphaExampleAuthor.exe"), *flags], check=True)
     for name in ("RenegadeStudio.exe", "dxcompiler.dll"):
         shutil.copy2(studio / name, root / name)
     (root / "Runtime").mkdir()
@@ -250,6 +261,8 @@ def main():
         prepare.add_argument("--" + option, type=Path, required=True)
     prepare.add_argument("--version", required=True)
     prepare.add_argument("--manual-zip", type=Path)
+    prepare.add_argument("--alpha-kestrel-root", type=Path, help="Published cumulative Kestrel Station pack")
+    prepare.add_argument("--alpha-moonlit-project", type=Path, help="Owner-approved Moonlit Ruins project")
     prepare.add_argument("--alpha-canopy-archive", type=Path, help="Approved Canopy Village asset zoo ZIP")
     prepare.add_argument("--alpha-ui-sources", type=Path, nargs="+", help="Directories containing the approved UI archives")
     prepare.add_argument("--alpha-arcade-source-root", type=Path,

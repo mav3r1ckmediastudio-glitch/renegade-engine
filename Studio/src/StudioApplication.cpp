@@ -13756,9 +13756,10 @@ bool StudioRenderPath::HandleCameraSceneIcons(
         const std::string& descriptorPath)
     {
         const auto source = fs::u8path(descriptorPath);
-        const auto stock = fs::u8path(wi::helper::GetExecutablePath()).parent_path() / "Examples" / "Arcade";
+        const auto stock = fs::u8path(wi::helper::GetExecutablePath()).parent_path() / "Examples";
         std::error_code ec;
-        if (fs::equivalent(source.parent_path().parent_path(), stock, ec))
+        const auto group = source.parent_path().parent_path();
+        if (fs::equivalent(group, stock / "Arcade", ec) || fs::equivalent(group, stock / "Environments", ec))
         {
             const auto parent = wi::helper::FolderDialog("Choose where to create your editable example project.");
             if (parent.empty()) return;

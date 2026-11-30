@@ -15,6 +15,10 @@ param(
 
     [string]$AlphaCanopyArchive,
 
+    [string]$AlphaKestrelRoot,
+
+    [string]$AlphaMoonlitProject,
+
     [string[]]$AlphaUiSources
 )
 
@@ -93,6 +97,8 @@ try {
         -LogPath (Join-Path $ArtifactRoot "logs\01-configure.log")
 
     foreach ($currentConfiguration in $Configuration) {
+        $alphaBuildTargets = @("RenegadeStudioCI")
+        if ($AlphaCanopyArchive -or $AlphaKestrelRoot -or $AlphaMoonlitProject) { $alphaBuildTargets += "RenegadeAlphaExampleAuthor" }
         Invoke-RenegadeLoggedCommand `
             -FilePath $cmakeCommand.Source `
             -ArgumentList @(
@@ -100,7 +106,8 @@ try {
                 "--config", $currentConfiguration,
                 # One aggregate MSBuild graph avoids rebuilding/checking the same
                 # Wicked and Renegade dependencies for separate root targets.
-                "--target", "RenegadeStudioCI",
+                "--target"
+                $alphaBuildTargets
                 "--parallel"
             ) `
             -WorkingDirectory $repositoryRoot `
@@ -506,6 +513,18 @@ try {
         if ($AlphaArcadeSourceRoot) {
             & (Join-Path $PSScriptRoot 'Stage-AlphaArcadeExamples.ps1') `
                 -SourceRoot $AlphaArcadeSourceRoot -PackageRoot $packageRoot
+        }
+        if ($AlphaKestrelRoot) {
+            python (Join-Path $PSScriptRoot 'Stage-AlphaKestrel.py') --source $AlphaKestrelRoot --package $packageRoot
+            if ($LASTEXITCODE -ne 0) { throw 'Could not stage Kestrel Station.' }
+        }
+        if ($AlphaCanopyArchive -or $AlphaKestrelRoot -or $AlphaMoonlitProject) {
+            $authorArgs = @("--package", $packageRoot, "--author", (Join-Path $studioDirectory "RenegadeAlphaExampleAuthor.exe"))
+            if ($AlphaCanopyArchive) { $authorArgs += "--canopy" }
+            if ($AlphaKestrelRoot) { $authorArgs += "--kestrel" }
+            if ($AlphaMoonlitProject) { $authorArgs += @("--moonlit", $AlphaMoonlitProject) }
+            python (Join-Path $PSScriptRoot 'Stage-AlphaExampleLevels.py') @authorArgs
+            if ($LASTEXITCODE -ne 0) { throw 'Playable example level staging failed.' }
         }
         if ($AlphaUiSources) {
             python (Join-Path $PSScriptRoot 'Stage-AlphaUiPacks.py') --sources $AlphaUiSources --package $packageRoot

@@ -1,3 +1,9 @@
+# Optional authoring utility for the internal example projects.
+add_executable(RenegadeAlphaExampleAuthor EXCLUDE_FROM_ALL ${CMAKE_SOURCE_DIR}/Tools/AlphaExampleAuthor.cpp)
+set_target_properties(RenegadeAlphaExampleAuthor PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Studio")
+target_link_libraries(RenegadeAlphaExampleAuthor PRIVATE Renegade::EngineBridge)
+target_compile_options(RenegadeAlphaExampleAuthor PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/bigobj>")
+
 # Owner acceptance uses the actual installed environment pack.
 add_executable(RenegadeStockEnvironmentPackProof EXCLUDE_FROM_ALL
     ${CMAKE_CURRENT_LIST_DIR}/StockEnvironmentPackProof.cpp)
