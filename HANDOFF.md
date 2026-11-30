@@ -1,3 +1,7 @@
+# PR 208 assistant verification | 30 November 2026
+
+At cc0b1aa6 both hosted Windows baseline builds passed. Studio Debug passed 340 of 342 tests and Studio Release passed 356 of 358. The packaged assistant and workflow suite failed in both. DESIGN reproduced both failures. The affected guide text and source anchors were reviewed against the current implementation. Refreshed 18 whole-file evidence hashes across four files for the OBJ/character importer, player prefab, equipment and surface instructions. The packaged knowledge, workflow, river knowledge, assistant source, recovery package and client routing CTests then passed in both local configurations (6/6 each). The packaged tampering rejection remains covered. Monitor all four checks on the replacement head of PR 208.
+
 # Numbered weapons, map pickups and creator loot | 30 November 2026
 
 Implementation commits `0d24034a` and `b80f1c3b` follow the packaged campaign fix `3efa834b`. Use `git diff --name-only 3efa834b..b80f1c3b` for the changed files. The pickup and loot authoring workflow is documented in `docs/NPC_WEAPON_LOOT_AND_GIBS.md`.
