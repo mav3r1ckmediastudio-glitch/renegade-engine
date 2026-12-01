@@ -3,6 +3,162 @@
   "policy": "User-directed workflows grounded in native-tested steps. Never infer capabilities from repository search results or let reference-only documents imply feature availability.",
   "workflows": [
     {
+      "id": "grass-brush-v1",
+      "label": "paint grass on terrain",
+      "guide_id": "grass-brush-authoring",
+      "receipt_path": "Tools/assistant_knowledge/grass_brush_guide.json",
+      "acceptance_status": "source_checked_prior_owner_checkpoint_native_service_pass",
+      "native_checks": [
+        "Local native vegetation painting, history and reopen checks are recorded in the feature matrix."
+      ],
+      "match": [
+        "\\b(?:paint|plant|add|scatter)\\b.{0,35}\\b(?:grass|clover|wildflowers)\\b"
+      ],
+      "exclude": [
+        "\\b(?:multiplayer|networked|unity|unreal|procedural code)\\b"
+      ],
+      "prerequisites": "Select a level with terrain.",
+      "steps": [
+        "Open **Terrain > Vegetation**. Choose a Grass preset such as **Meadow - Open**.",
+        "Choose **Paint** and brush the terrain. To mix plants, choose another stock preset and paint over the same area."
+      ],
+      "follow_up": "Save and reopen the level. The sliders adjust that stock plant across the terrain, including existing strokes. Undo restores an unwanted stroke.",
+      "limit": "Custom plant mix uses replacement painting. Delete clears all species under the brush.",
+      "evidence": [
+        {
+          "path": "Studio/src/WD01Vegetation.cpp",
+          "needle": "state.paint.SetText(\"PAINT\");",
+          "sha256": "3f875d74566407db6480ab347f87bd78d28e9dd63185cb23664462a3624c2cc4"
+        },
+        {
+          "path": "docs/MEADOW_GRASS_PRESETS.md",
+          "needle": "# Stock vegetation presets",
+          "sha256": "d7bc466d1164125c2fdc2dc23ede93f2e4385a16d9e508d2318f40878195cb84"
+        }
+      ],
+      "provenance": [
+        "Studio/src/WD01Vegetation.cpp",
+        "docs/MEADOW_GRASS_PRESETS.md"
+      ]
+    },
+    {
+      "id": "hud-minimap-v1",
+      "label": "add a minimap to the gameplay HUD",
+      "guide_id": "hud-minimap-authoring",
+      "receipt_path": "Tools/assistant_knowledge/hud_minimap_guide.json",
+      "acceptance_status": "source_checked_prior_owner_checkpoint_native_service_pass",
+      "native_checks": [
+        "Native minimap projection, persistence, dependency and marker checks passed on DESIGN."
+      ],
+      "match": [
+        "\\b(?:add|insert|create|set up|put|show)\\b.{0,35}\\bmini[- ]?map\\b"
+      ],
+      "exclude": [
+        "\\b(?:multiplayer|networked|unity|unreal|procedural code)\\b"
+      ],
+      "prerequisites": "Open the project's or level's gameplay HUD in UI Designer.",
+      "steps": [
+        "Choose **Elements > BASIC > Minimap** and position and resize it on the HUD.",
+        "Select the minimap and open **Navigation settings**. Keep the default live overhead view or select artwork. Choose the range and marker icons, then save the settings."
+      ],
+      "follow_up": "Choose **Save Now** and use Test Game with a Player Start to see the live view.",
+      "limit": "UI Designer displays a labelled sample. Nearby enemy markers depend on live hostile characters.",
+      "evidence": [
+        {
+          "path": "Studio/src/ScreenEditorLibraryPalette.h",
+          "needle": "\"Minimap\", ScreenToolboxAction::Minimap",
+          "sha256": "02f41bb9c36759f9c75f069acc2512a58ebc2f53b04b5c46a909e241055476e0"
+        },
+        {
+          "path": "docs/UI_MINIMAP_AUTHORING.md",
+          "needle": "# Minimap and illustrated world map",
+          "sha256": "f82237ff8d7063d509ed774fbcfa73c0b95f4d4308798f6a87fcbf375adfefac"
+        }
+      ],
+      "provenance": [
+        "Studio/src/ScreenEditorLibraryPalette.h",
+        "docs/UI_MINIMAP_AUTHORING.md"
+      ]
+    },
+    {
+      "id": "floor-footsteps-v1",
+      "label": "change footsteps for a floor",
+      "guide_id": "floor-footsteps-authoring",
+      "receipt_path": "Tools/assistant_knowledge/floor_footsteps_guide.json",
+      "acceptance_status": "source_checked_prior_owner_checkpoint_native_service_pass",
+      "native_checks": [
+        "Local player and package checks covered shared material footsteps and project overrides."
+      ],
+      "match": [
+        "\\b(?:change|set|choose|replace|override|assign|configure|add)\\b.{0,45}\\b(?:footsteps?|footstep sounds?)\\b"
+      ],
+      "exclude": [
+        "\\b(?:multiplayer|networked|unity|unreal|procedural code)\\b"
+      ],
+      "prerequisites": "Select a walkable floor object in the level.",
+      "steps": [
+        "In **Inspector > Surface > Footsteps**, choose the floor material. For a metal floor choose **Metal**.",
+        "To replace a sound, copy your WAV into the project at the same relative path and filename as the stock clip under **Content/Audio/Footsteps**. The metal clips are in **10 Metal**."
+      ],
+      "follow_up": "Save and use Test Game. Walk and sprint across the floor to hear both sets of clips.",
+      "limit": "A nearer child object's explicit footstep surface overrides its parent's selection.",
+      "evidence": [
+        {
+          "path": "Studio/src/Phase5Gate4MaterialInspector.cpp",
+          "needle": "objectFootstepSurface_.Create(\"Footstep surface\")",
+          "sha256": "d7a2ce6d125b866d7002768a2a73481dd2f685fd2d485ee8f8533319435868c9"
+        },
+        {
+          "path": "docs/FOOTSTEPS.md",
+          "needle": "# Player footsteps",
+          "sha256": "956088e55f506463556c094f00d4fe71261674ad6c358eecd2ab7910d60e0959"
+        }
+      ],
+      "provenance": [
+        "Studio/src/Phase5Gate4MaterialInspector.cpp",
+        "docs/FOOTSTEPS.md"
+      ]
+    },
+    {
+      "id": "meteor-strike-v1",
+      "label": "add a meteor strike to a level",
+      "guide_id": "meteor-strike-authoring",
+      "receipt_path": "Tools/assistant_knowledge/meteor_strike_guide.json",
+      "acceptance_status": "source_checked_prior_owner_checkpoint_native_service_pass",
+      "native_checks": [
+        "The private Meteor range and stock behaviour have recorded gameplay review."
+      ],
+      "match": [
+        "\\b(?:add|create|trigger|place|use|set up|make)\\b.{0,50}\\bmeteor(?: strike)?\\b"
+      ],
+      "exclude": [
+        "\\b(?:multiplayer|networked|unity|unreal|procedural code)\\b"
+      ],
+      "prerequisites": "Open a project with a playable level.",
+      "steps": [
+        "Open the **Script Library**, select **Meteor Strike** and adopt it into the project. Attach the project copy to an entity at the intended impact point.",
+        "Enable **Strike On Start** for a quick test. To fire it during play instead, turn that option off and send the entity the event **strike**."
+      ],
+      "follow_up": "Save and run Test Game. Adjust the approach offset and flight time to change the incoming path.",
+      "limit": "The entity marks the landing point. Shake strength and radius control the nearby response.",
+      "evidence": [
+        {
+          "path": "Library/Scripts/RenegadeAlphaActions/MeteorStrike.lua",
+          "needle": "label = \"Strike On Start\"",
+          "sha256": "fb2d6f3f35923d888d7aff934a4772fb7e47bb0b7fd3a8f9cddc3dd010abdbea"
+        },
+        {
+          "path": "docs/ALPHA_GAMEPLAY_ACTIONS.md",
+          "needle": "# Renegade alpha gameplay scripts",
+          "sha256": "52c31868b72e5089510b5a3d7b7d502b879182af1f7a2f6c3c04f977137ed532"
+        }
+      ],
+      "provenance": [
+        "Library/Scripts/RenegadeAlphaActions/MeteorStrike.lua",
+        "docs/ALPHA_GAMEPLAY_ACTIONS.md"
+      ]
+    },
+    {
       "id": "stock-weapon-v1",
       "label": "add a stock weapon to your project",
       "guide_id": "alpha-combat-authoring",

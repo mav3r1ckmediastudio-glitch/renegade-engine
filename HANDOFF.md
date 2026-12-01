@@ -1,3 +1,7 @@
+# Assistant alpha coverage baseline | 1 December 2026
+
+The owner requires coverage of all 103 features across all 43 subsystems. Packaging is paused. See docs/ASSISTANT_ALPHA_COVERAGE.md for the complete question-by-feature baseline and exact reproduction command. Four new sourced workflows and package regressions cover grass, minimaps, surface footsteps and Meteor Strike. Both Release assistant CTests passed. The checkout bridge returned on-topic answers to 17 of the 103 probes after those changes. Installed dock acceptance and wider guidance remain open. Find this checkpoint with git log -1 -- docs/ASSISTANT_ALPHA_COVERAGE.md.
+
 # Internal alpha readiness audit and assistant workflows | 1 December 2026
 
 Reviewed the 103-entry feature matrix on the alpha packaging branch at bb8b743c and the private content ZIP identified in the NPC handoff. See docs/INTERNAL_ALPHA_READINESS_2026-12-01.md for the creator-facing assessment, release decision and outstanding checks. Existing starter screens plus four genre art/sound packs are the approved UI scope. Use git log -1 -- docs/INTERNAL_ALPHA_READINESS_2026-12-01.md to locate this checkpoint.

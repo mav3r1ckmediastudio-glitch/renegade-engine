@@ -72,6 +72,10 @@ def main():
         import workflow_answers
         registry=source/"Tools/assistant_knowledge/workflows.json"
         for question,needle in {
+            "How do I paint grass on terrain?":"Meadow - Open",
+            "How do I add a minimap to my HUD?":"Navigation settings",
+            "How do I change footsteps for a metal floor?":"10 Metal",
+            "How do I add a meteor strike to my level?":"Strike On Start",
             "How do I place a stock vehicle?":"Vehicle Prefab",
             "How do I rig a custom vehicle?":"Vehicle Setup Wizard",
             "How do I resume a saved campaign?":"Load/Save",
