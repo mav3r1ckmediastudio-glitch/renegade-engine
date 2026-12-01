@@ -113,6 +113,19 @@ class CreatorHelpTests(unittest.TestCase):
         self.assertIsNone(bridge_server.dialogue_guidance.scope_reply(
             "Can I show an editor grid without switching the whole scene to wireframe?"))
 
+    def test_unnamed_authoring_tool_cannot_fall_through_to_character_chat(self):
+        question = "A bell should sound as if it is at the tower, not everywhere. What source type do I add?"
+        with patch.object(creator_help, "select_topics", return_value=[]), \
+             patch.object(creator_help, "choose_evidence", return_value=[]), \
+             patch.object(creator_help, "expand_query", return_value=""):
+            result = bridge_server.process_chat({"messages":[{"role":"user","content":question}],
+                "lookup_only":True}, ROOT, DB, model_port=1)
+            self.assertIn("Add 3D Sound",result["answer"])
+            self.assertIn("[Source:",result["answer"])
+            social = bridge_server.process_chat({"messages":[{"role":"user","content":"Can I order a pizza?"}],
+                "lookup_only":True}, ROOT, DB, model_port=1)
+            self.assertEqual(social["route"], "no_engine_match")
+
     def test_off_topic_and_unshipped_targets(self):
         self.assertEqual(chat("Can I order a pizza?")["route"],"no_engine_match")
         self.assertNotIn("[Source:",chat("Can the engine deploy to PlayStation 8?")["answer"])

@@ -209,6 +209,18 @@ def process_chat(body: dict, repo: Path, database: Path,
             knowledge.creator_help.previous_entries(repo,database,context))):
         return {"answer": knowledge_reply(question, repo, database, model_port, context=context, topics=topics),
                 "route": "local_verified_knowledge", "editor_access": False}
+    if model_port:
+        # A creator can describe the desired effect without naming the tool.
+        # Only enter this fallback after ordinary verified lookup found no match.
+        ranked = knowledge.creator_help.ranked_guides(repo, database, question)
+        authoring = re.search(r"\b(?:add|assign|configure|edit|place|preview|render|bind|equip|attach|import|export|source type)\b",question,re.I)
+        if authoring and ranked and ranked[0][0]>=6 and (len(ranked)==1 or ranked[0][0]>1.3*ranked[1][0]):
+            reply = knowledge_reply(question, repo, database, model_port, topics=[ranked[0][1]])
+            return {"answer":reply, "route":"local_verified_knowledge", "editor_access":False}
+        expanded = knowledge.creator_help.expand_query(question, model_port)
+        if expanded or (authoring and ranked):
+            return {"answer":"Which tool or object are you working with? I could not verify instructions for that in the local guides.",
+                    "route":"local_verified_knowledge", "editor_access":False}
     if body.get("lookup_only") is True:
         return {"answer": "", "route": "no_engine_match", "editor_access": False}
     # Ordinary chat retains existing Qwen behaviour. This bridge must never
