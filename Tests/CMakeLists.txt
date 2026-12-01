@@ -231,6 +231,11 @@ if(Python3_Interpreter_FOUND)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/AssistantPackagedKnowledgeTests.py"
             --repo "${CMAKE_SOURCE_DIR}"
             --output "${CMAKE_CURRENT_BINARY_DIR}/assistant-packaged-qa")
+    if(WIN32)
+        add_test(NAME RenegadeAssistantLaunchRoots
+            COMMAND powershell.exe -NoProfile -ExecutionPolicy Bypass -File
+                "${CMAKE_CURRENT_SOURCE_DIR}/AssistantLaunchRoots.ps1" -Repo "${CMAKE_SOURCE_DIR}")
+    endif()
     add_test(NAME RenegadeRecoveryAlphaPackageTests
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/RecoveryAlphaPackageTests.py"
             --repo "${CMAKE_SOURCE_DIR}")

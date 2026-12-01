@@ -1,3 +1,11 @@
+# Combined alpha preflight | 1 December 2026
+
+The integration branch combines merged main 70e6079, Edit Hub activation 0fe86c7, the vehicle and player/NPC equipment wizards, alpha authoring changes and offline assistant 68822a9. The merge checkpoint is 43fa122. The startup feature now has a matching offline guide and readiness question. The Hub input guard leaves the Editable Examples action intact; its workflow proof is pinned to the integrated Hub source.
+
+Living Core is the Electron orb and chat. Studio invokes the same local launcher on its startup handshake and from the editor. Packaged builds read their own AssistantRuntime and KnowledgeSource. For a developer checkout with no bundled runtime, put the absolute path to an approved extracted AssistantRuntime directory in BUILD/assistant-runtime-path.txt. The development bridge reads the checkout and BUILD/assistant_knowledge.sqlite. Rebuild this database with python Tools/assistant_knowledge/knowledge.py build after changing revision. BUILD/assistant-launch.log records startup failures. No runtime binaries or local configuration belong in Git.
+
+Local receipts for this integration are in BUILD/alpha-launch-preflight. Verify the visible Studio launch, a sourced chat reply, the native startup test and assistant CTests before sending to hosted CI. Locate the launch implementation with git log -1 -- Studio/src/RenegadeLivingPresenceLaunch.h. The tester ZIP and independent-machine acceptance follow hosted checks.
+
 # Offline assistant workspace and control selection | 1 December 2026
 
 The previous local revision 27aa7746 fully met 967 of the frozen 1,000 questions. The creator index now ties specific control requests to their owning subject and action before using fuzzy recipe matches. Explicit two-part requests can return both source-checked guides. Implementation is in Tools/assistant_knowledge/{creator_help.py,creator_topics.json,bridge_server.py}, with regression tests in Tests/assistant_knowledge/test_creator_help.py. Locate the implementation revision with git log -1 -- Tools/assistant_knowledge/creator_help.py.

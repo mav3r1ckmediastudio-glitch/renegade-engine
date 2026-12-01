@@ -49,3 +49,14 @@ function Get-RenegadeVerifiedPortOwner {
  }
  return $owned
 }
+
+# Development checkouts may reuse an extracted runtime without copying model weights.
+# The distributed launcher always resolves its runtime inside the extracted package.
+function Get-RenegadeAssistantRuntime([string]$Root) {
+ $bundled=Join-Path $Root 'AssistantRuntime'
+ $setting=Join-Path $Root 'BUILD\assistant-runtime-path.txt'
+ if((Test-Path -LiteralPath $bundled) -or !(Test-Path -LiteralPath (Join-Path $Root '.git')) -or !(Test-Path -LiteralPath $setting)){return $bundled}
+ $configured=(Get-Content -LiteralPath $setting -Raw).Trim()
+ if(![IO.Path]::IsPathRooted($configured)){throw 'BUILD\assistant-runtime-path.txt must name an absolute AssistantRuntime directory.'}
+ return (Resolve-Path -LiteralPath $configured -ErrorAction Stop).Path
+}

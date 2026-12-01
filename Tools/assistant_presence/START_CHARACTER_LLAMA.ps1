@@ -12,7 +12,7 @@ $config=Get-Content $ConfigPath -Raw | ConvertFrom-Json
 foreach($file in @($config.server,$config.model,$config.lora,$config.manifest)){if(-not (Test-Path $file)){throw ('Missing local runtime dependency: '+$file)}}
 $ports=@(8384,18386);if($BackendOnly){$ports=@(18386)}
 foreach($port in $ports){if(Test-RenegadePortOccupied -Port $port){throw ('Local runtime port already occupied: '+$port)}}
-$node=Join-Path $repo 'AssistantRuntime\node\node.exe'
+$node=Join-Path (Get-RenegadeAssistantRuntime $repo) 'node\node.exe'
 if(-not(Test-Path $node)){$node=(Get-Command node.exe -ErrorAction Stop).Source}
 $directory=Split-Path $config.server -Parent
 Push-Location $directory
