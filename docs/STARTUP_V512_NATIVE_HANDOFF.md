@@ -43,13 +43,13 @@ Both existing Studio CI configurations run this preflight before the full engine
 
 Default coverage includes native windows, name normalization and save/reopen in an isolated profile, button gestures, capture cancellation, keyboard routing and repeat rejection, aspect-fitted resize, minimize/restore, missing assets, owner destruction, transition timing, exact initial pixels and exclusion of greeting text from moving iris pixels. The environment override is checked before preference access and restored afterwards. Window lookup is restricted to the test thread and owner.
 
-Real movie/audio playback is an explicit additional test on a capable desktop:
+Foreground activation and real movie/audio playback are explicit additional tests on an interactive, playback-capable desktop:
 
 ~~~powershell
 BUILD/startup-preflight/Release/RenegadeStartupHandshakeTests.exe Studio/assets/startup --media
 ~~~
 
-Missing playback capability fails that mode. CI runs the deterministic mode, which needs no audio endpoint. The existing startup-smoke mode constructs StudioApplication only; it is not full startup acceptance.
+Unavailable foreground setup or playback capability fails that mode. The activation fixture can use a genuine click confined to its own test window to establish foreground; the subsequent Enter Hub regression dispatches production button/key messages. It is not a full Studio renderer test. CI runs the deterministic mode, which needs no audio endpoint. The existing startup-smoke mode constructs StudioApplication only; it is not full startup acceptance.
 
 ## Review and evidence
 
@@ -58,6 +58,16 @@ The 1 December 2026 audit used independent media/transition, prompt/test and CI/
 Before those corrections, all 63 existing CMake source contracts, ProtectedImporterSourceContract, the 84-case AssistantWorkflowSuite and AssistantPackagedKnowledgeTests passed. Approved asset hashes matched. Evidence is under BUILD/startup-native-check/ci-*20261201.*. The earlier manual 38-check pass predates these corrections and does not validate them.
 
 Final commands, results and implementation identity are recorded in HANDOFF.md. Full local engine compilation previously stopped with compiler access violations. The owner confirmed an Intel CPU fault. Do not resume a full local build or treat partial object files as a release receipt.
+
+## Owner-review activation correction — 1 December 2026
+
+PR #209 passed all four hosted checks and merged as `70e60791f9d7e105b45d9a134f1bfe04c17de01e`. Its CI Release package uses synthetic merge `0efbc0223bd200d577ba216abfd6cd6cc8ee00b8`; both have tree `30d5262422a9a6b1f860cf1f9f8fe25f15e72644`. The owner liked the presentation but found that Enter Hub opened the iris onto black until an additional mouse click. This observation keeps full native-interaction acceptance open despite the CI pass.
+
+Local correction `727488de0375fa0048c632b61a1208ae8bcc1051` activates the Studio owner only on explicit welcome acceptance. A scoped rendering override supplies Hub frames before and during the iris and after the final swapchain rebind, with Hub input blocked until that last frame. The prior activity policy is restored after each call, including exceptions. This does not change the movies, permanently enable background rendering, or change the Wicked pin.
+
+The strict activation regression failed on the old source with 92 passes and the two mouse/keyboard owner-focus failures. The correction passes 65 deterministic checks plus the asset contract in both Debug and Release (2/2 CTests each), 100 explicit interactive/media checks, and the modified Studio entry translation unit's Release syntax check. An independent source review checked the protected flag access, activation failure and final swapchain rebind. Exact commands, source hashes and limits are in `docs/evidence/startup-activation-20261201/results.json`.
+
+This correction remains local for inclusion in the planned asset-integration PR. No separate push, PR or CI run was made. The full patched Studio binary has not been linked or visually accepted; use the combined Release package to verify one real Enter Hub click followed by no further input, including an initially inactive Studio and switching away during the iris.
 
 ## Remaining full Studio acceptance
 
