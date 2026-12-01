@@ -2,7 +2,7 @@
 
 Runs as a separate opt-in loopback-only service. No editor privileges,
 filesystem writing, cloud connection or model weights. Calls only the
-existing experimental Qwen service for *general conversation*.
+bundled Qwen on loopback to select documentation evidence when configured.
 
 Start:
   C:\\Python314\\python.exe Tools/assistant_knowledge/bridge_server.py
@@ -53,7 +53,7 @@ def is_renegade_question(question: str) -> bool:
     stock_request=bool(re.search(
         r"\b(?:set up|setup|make|create|add|attach|wire|connect|trigger)\b.{0,50}\b(?:sliding door|interactive door|door action|switch|trigger zone|pickup|relay|sound action|play sound action)\b",
         question,re.IGNORECASE))
-    return bool(stock_request or import_request or knowledge.CATALOGUE_REQUEST.search(question) or workflow_answers.is_workflow_question(question) or tokens & ENGINE_TERMS or
+    return bool(knowledge.creator_help.DOCUMENT_QUERY.match(question.strip()) or "engine" in tokens or stock_request or import_request or knowledge.CATALOGUE_REQUEST.search(question) or workflow_answers.is_workflow_question(question) or tokens & ENGINE_TERMS or
                 (tokens & CAPABILITY_TERMS and tokens & CAPABILITY_VERBS))
 
 
@@ -71,8 +71,8 @@ def last_user_question(body: dict) -> str:
     raise ValueError("No user question")
 
 
-def knowledge_reply(question: str, repo: Path, database: Path) -> str:
-    """Only verified source facts; never use historical docs as authority."""
+def knowledge_reply(question: str, repo: Path, database: Path, model_port=None) -> str:
+    """Prefer checked workflows and current creator guides. Label historical document searches."""
     try:
         result = knowledge.search(database, question, repo, limit=3, strict=True)
     except (OSError, ValueError, KeyError, sqlite3.Error):
@@ -81,18 +81,27 @@ def knowledge_reply(question: str, repo: Path, database: Path) -> str:
     if result.get("checkout_changed_since_index"):
         return ("Renegade's knowledge index was built against a different "
                 "revision. Rebuild it before relying on feature instructions.")
+    reference = knowledge.creator_help.reference_answer(question, repo, database)
+    if reference:
+        return reference
     catalogue = knowledge.catalogue_reply(question, repo, database)
     if catalogue:
         return catalogue
     # HOW-TO requests take a QA-backed ordered workflow before isolated facts.
-    # No model-generated instructions and no mixing unrelated retrieved facts.
+    # Returned controls and citations come from local evidence.
     recipe = workflow_answers.verified_workflow(question, repo, database)
     if recipe:
         return recipe
+    if workflow_answers.is_workflow_question(question, applicable_only=True):
+        return "The saved guide for that workflow could not be verified against this build. Rebuild its knowledge index before relying on the steps."
     how_to = bool(re.search(r"\b(?:how|steps|show me)\b",question,re.IGNORECASE))
     river_topic = bool(re.search(r"\b(?:river|rivers|riverbed|riverbeds|waterfall|waterfalls|tributary|tributaries)\b",
                                  question,re.IGNORECASE))
     facts = result["verified_facts"]
+    if not (river_topic and facts) and (how_to or not facts):
+        response = knowledge.creator_help.answer(repo, database, question, model_port)
+        if response:
+            return response
     if how_to and not (river_topic and facts):
         return ("I do not have verified step-by-step instructions for that specific task. "
                 "Tell me the editor panel and what you want to change; I will not "
@@ -108,7 +117,7 @@ def knowledge_reply(question: str, repo: Path, database: Path) -> str:
         requested_id = None
         if re.search(r"\bwaterfalls?\b", question, re.IGNORECASE):
             requested_id = "waterfall-current-controls"
-        elif re.search(r"\b(gap|gaps|fit|fitting|terrain|bank|banks|riverbed|riverbeds|link|linked)\b",
+        elif re.search(r"\b(gap|gaps|fit|fitting|bank|banks|riverbed|riverbeds|link|linked)\b",
                        question, re.IGNORECASE):
             requested_id = "river-v2-terrain-width"
         elif re.search(r"\b(draw|drawing|create|make|build)\b", question, re.IGNORECASE):
@@ -136,16 +145,42 @@ def knowledge_reply(question: str, repo: Path, database: Path) -> str:
 
 
 def process_chat(body: dict, repo: Path, database: Path,
-                 qwen_port: int = 8383, qwen_timeout: int = 45) -> dict:
+                 qwen_port: int = 8383, qwen_timeout: int = 45, model_port=None) -> dict:
     question = last_user_question(body)
+    messages = body.get("messages", [])
+    previous = next((m["content"] for m in reversed(messages[:-1]) if isinstance(m,dict) and
+                     m.get("role")=="user" and isinstance(m.get("content"),str) and
+                     not dialogue_guidance.is_followup(m["content"])), "")
+    follow = bool(re.fullmatch(r"(?:where (?:do i|should i) click(?: next)?|where is (?:that|it)|how do i open (?:that|it)|what about .{2,65})[?.! ]*",question,re.I))
+    if follow and previous and not dialogue_guidance.is_followup(question):
+        if is_renegade_question(previous) or knowledge.creator_help.candidates(repo,database,previous):
+            question = previous[:650] + " " + question
     bounded = (dialogue_guidance.scope_reply(question) or
                dialogue_guidance.clarification(question,repo,database) or
                dialogue_guidance.followup_reply(question,body.get("messages",[]),repo,database))
+    if previous and dialogue_guidance.is_followup(question) and (not bounded or bounded.startswith("I cannot verify a preceding")):
+        if knowledge.creator_help.candidates(repo,database,previous):
+            bounded = knowledge_reply(previous + " " + question, repo, database, model_port)
     if bounded:
         return {"answer": bounded, "route": "local_verified_knowledge", "editor_access": False}
-    if is_renegade_question(question):
-        return {"answer": knowledge_reply(question, repo, database),
+    if is_renegade_question(question) or knowledge.creator_help.candidates(repo, database, question):
+        return {"answer": knowledge_reply(question, repo, database, model_port),
                 "route": "local_verified_knowledge", "editor_access": False}
+    if body.get("lookup_only") is True:
+        if model_port:
+            revision = knowledge.source_revision(repo, database)
+            if revision != "unknown" and revision == knowledge.creator_help.indexed_revision(database):
+                expanded = knowledge.creator_help.expand_query(question, model_port)
+                if expanded:
+                    entries = knowledge.creator_help.candidates(repo, database, expanded, broad=True)
+                    selected = knowledge.creator_help.choose_evidence(question, entries, model_port, 8) if entries else []
+                    response = (knowledge.creator_help.format_entries(selected) or
+                                knowledge.creator_help.related_reference(question,expanded,repo,database,model_port))
+                    if response:
+                        return {"answer":response, "route":"local_verified_knowledge", "editor_access":False}
+                    return {"answer":"I could not find instructions for that in this build's local guides. Which tool or object are you working with?",
+                            "route":"local_verified_knowledge", "editor_access":False}
+        return {"answer": "", "route": "no_engine_match", "editor_access": False}
     # Ordinary chat retains existing Qwen behaviour. This bridge must never
     # inject tool calls, execute editor commands or change project files.
     original = json.dumps(body, ensure_ascii=False).encode("utf-8")
@@ -170,7 +205,7 @@ def process_chat(body: dict, repo: Path, database: Path,
                 "route": "qwen_unavailable", "editor_access": False}
 
 
-def handler_factory(repo: Path, database: Path, qwen_port: int):
+def handler_factory(repo: Path, database: Path, qwen_port: int, model_port=None):
     class KnowledgeBridgeHandler(BaseHTTPRequestHandler):
         server_version = "RenegadeLocalKnowledgeBridge/0.1"
 
@@ -198,7 +233,7 @@ def handler_factory(repo: Path, database: Path, qwen_port: int):
                 data = json.loads(self.rfile.read(length))
                 if not isinstance(data, dict):
                     raise ValueError("Expected JSON object")
-                reply = process_chat(data, repo, database, qwen_port=qwen_port)
+                reply = process_chat(data, repo, database, qwen_port=qwen_port, model_port=model_port)
                 self._respond(200, reply)
             except (ValueError, TypeError, UnicodeError):
                 self._respond(400, {"error": "Invalid local chat request"})
@@ -221,6 +256,7 @@ def main():
     parser.add_argument("--db", type=Path, default=None)
     parser.add_argument("--port", type=int, default=18384)
     parser.add_argument("--qwen-port", type=int, default=8383)
+    parser.add_argument("--evidence-model-port", type=int, help="Optional bundled llama.cpp evidence selector")
     args = parser.parse_args()
     if args.port == args.qwen_port:
         parser.error("Bridge and Qwen ports must differ")
@@ -229,7 +265,7 @@ def main():
     if not db.is_file():
         parser.error("No database; run knowledge.py build first")
     server = ThreadingHTTPServer(("127.0.0.1", args.port),
-                                 handler_factory(repo, db, args.qwen_port))
+                                 handler_factory(repo, db, args.qwen_port, args.evidence_model_port))
     print(f"Renegade read-only bridge active on 127.0.0.1:{args.port}; "
           f"Qwen fallback is 127.0.0.1:{args.qwen_port}", flush=True)
     try:

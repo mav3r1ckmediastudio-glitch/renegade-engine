@@ -17,6 +17,11 @@ import re
 import sqlite3
 import subprocess
 
+try:
+    from . import creator_help
+except ImportError:
+    import creator_help
+
 HERE = Path(__file__).resolve().parent
 DEFAULT_REPO = HERE.parent.parent
 STOP = set("a an and are as at be by can could did do does for from how i in is it me my of on or please should that the this to use was what when where who why will with you your".split())
@@ -234,7 +239,9 @@ def build(repo: Path, database: Path, facts_file: Path, legacy_file: Path | None
             db.execute("INSERT INTO legacy_fts VALUES (?,?,?)",
                        (guide["id"], guide["title"], tags))
             legacy_count += 1
-    documents = [repo / "README.md", *(repo / "docs").rglob("*.md")]
+    creator_counts = creator_help.index(repo, db, facts_file.parent / "creator_topics.json")
+    documents = creator_help.tracked_sources(repo, ["README.md", "docs/*.md", "docs/**/*.md",
+            "Examples/**/*.md", "Library/**/*.md", "Library/Scripts/**/*.lua", "docs/examples/**/*.lua"])
     document_count = 0
     chunk_count = 0
     for doc in sorted(documents):
@@ -261,7 +268,7 @@ def build(repo: Path, database: Path, facts_file: Path, legacy_file: Path | None
             "dirty_checkout": bool(dirty), "verified_facts": verified,
             "all_facts": len(definition["facts"]), "manual_guides": manual_count,
             "legacy_guides": legacy_count,
-            "reference_documents": document_count, "reference_passages": chunk_count}
+            "creator_content": creator_counts, "reference_documents": document_count, "reference_passages": chunk_count}
 
 
 CATALOGUE_REQUEST = re.compile(

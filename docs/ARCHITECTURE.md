@@ -1,5 +1,9 @@
 # Architecture
 
+## Offline assistant knowledge (1 December 2026)
+
+The release owns an indexed SQLite snapshot identified by its package commit and database digest. Source-checked procedures take precedence. Creator entries link to audited feature IDs, additional details, selected manual sections and stock Lua metadata. Historical documents remain searchable as labelled references. Local Qwen can reformulate a question and select evidence by ID. The bridge supplies the answer text and citations from SQLite. The companion asks the bridge about natural phrasing before falling back to ordinary conversation. The assistant needs no hosted repository connection at runtime.
+
 ## Campaign state and authored loot (30 November 2026)
 
 A project save identifies its Story Flow document, current level node and flow state. Runtime transfers the player backpack, equipped numbered slot, per-instance ammunition and health across level entries. Each scene retains its own container stock, dead characters, collected placements and remaining world drops. Title and in-game Load actions read the same project-scoped save slots.

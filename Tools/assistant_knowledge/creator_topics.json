@@ -1,0 +1,1513 @@
+[
+  {
+    "id": "REN-FLW-001",
+    "topics": [
+      "Story Flow connections",
+      "menu next level",
+      "connect menu",
+      "screen destination",
+      "route menu",
+      "journey graph"
+    ],
+    "answer": "In Story Flow, create or open the menu Screen and the destination Level. In the UI Designer select the button, choose its destination, and save the Screen. Check the connection in Story Flow and try the route in Test Game. The UI Designer Wizard can guide you through choosing a button and its destination.",
+    "sources": [
+      "docs/UI_DESIGNER_GUIDANCE_RELEASE_REQUIREMENTS.md"
+    ]
+  },
+  {
+    "id": "REN-CORE-001",
+    "topics": [
+      "Studio and Runtime",
+      "app edit",
+      "app plays",
+      "which executable",
+      "edit my game",
+      "play my game"
+    ],
+    "answer": "Open Renegade Studio to create or edit the project. Use Test Game to play it from Studio. A built Windows game launches through its own executable and uses Renegade Runtime.",
+    "sources": [
+      "README.md"
+    ]
+  },
+  {
+    "id": "REN-GFX-001",
+    "topics": [
+      "DirectX 12",
+      "DX12",
+      "Windows renderer"
+    ],
+    "answer": "The Windows x64 alpha targets DirectX 12 (DX12). Studio and Runtime use the graphics backend for rendering. Use the DX12 build for alpha testing.",
+    "sources": [
+      "docs/PHASE2_DISPLAY_GATE.md"
+    ]
+  },
+  {
+    "id": "REN-GFX-002",
+    "topics": [
+      "Vulkan",
+      "Vulkan distribution",
+      "distribute Vulkan"
+    ],
+    "answer": "The supported distribution target for this alpha is Windows x64 with DX12. Vulkan is available for Windows development checks. Distributing a Vulkan game is outside the supported alpha target.",
+    "sources": [
+      "docs/PHASE2_DISPLAY_GATE.md",
+      "docs/PROJECT_CHARTER.md"
+    ]
+  },
+  {
+    "id": "REN-GFX-003",
+    "topics": [
+      "Metal",
+      "Mac export",
+      "macOS",
+      "Apple Silicon"
+    ],
+    "answer": "The Metal renderer is deferred for Renegade. The alpha exports Windows x64 games. There is no supported Mac export workflow in this build.",
+    "sources": [
+      "docs/FEATURE_MATRIX.csv"
+    ]
+  },
+  {
+    "id": "REN-SCN-001",
+    "topics": [
+      "scene components",
+      "add component",
+      "attach component",
+      "specialist component"
+    ],
+    "answer": "Select the entity you want to modify. For the component types offered by the Specialist Inspector, select the type and use Add Component. For physics use the Physics Lab's rigid-body or collider controls. Which component you want determines which Inspector owns the settings.",
+    "sources": [
+      "Studio/src/Phase7Gate7ESpecialistInspector.cpp"
+    ]
+  },
+  {
+    "id": "REN-SCN-002",
+    "topics": [
+      "transform hierarchy",
+      "child object",
+      "parent transform",
+      "move child",
+      "translate object"
+    ],
+    "answer": "Select the child itself in the Hierarchy. Use the Move, Rotate or Scale gizmo, or edit its local transform in the Inspector. Moving the parent carries its children with it. When editing a grouped prefab, use Edit Pieces to select an individual member.",
+    "sources": [
+      "docs/PHASE3_EDITOR_USABILITY.md"
+    ]
+  },
+  {
+    "id": "REN-REN-001",
+    "topics": [
+      "material roughness",
+      "roughness",
+      "shiny material",
+      "glossy model",
+      "metalness",
+      "PBR maps",
+      "wet skin",
+      "glossy skin",
+      "shiny mesh",
+      "material slider"
+    ],
+    "answer": "In the Model Importer, select the model's material and adjust Roughness. Raise it for a less glossy surface. Check Metalness on cloth or skin, and use Separate maps or Packed surface map to match the texture's channel layout before judging the result in preview.",
+    "sources": [
+      "docs/manual/MODEL_IMPORTER.md"
+    ]
+  },
+  {
+    "id": "REN-REN-002",
+    "topics": [
+      "light shadows",
+      "cast shadow",
+      "shadow casting",
+      "place light",
+      "lighting"
+    ],
+    "answer": "Use the Level Editor Add menu to open the Light Picker. Choose the light type, colour, intensity and range, enable shadows, then place the light. Check the result on nearby geometry. Right-click ends repeated placement.",
+    "sources": [
+      "docs/LIGHT_PICKER_AND_BEHAVIOURS.md"
+    ]
+  },
+  {
+    "id": "REN-REN-003",
+    "topics": [
+      "path tracing",
+      "ray tracing",
+      "path tracer"
+    ],
+    "answer": "Open Render > Path Trace // Reference Preview and click Start Path Trace Preview. Adjust Target Samples and Raytrace Bounces, or Restart Accumulation after a change. Choose Return to Realtime when finished. This is a Studio reference preview. Real-time ray-traced shadows and reflections have separate hardware-dependent controls.",
+    "sources": [
+      "Studio/src/Phase5Gate7RayPathTracing.cpp",
+      "docs/PHASE5_GATE7_RAY_PATH_TRACING.md"
+    ]
+  },
+  {
+    "id": "REN-REN-004",
+    "topics": [
+      "viewport grid",
+      "show grid",
+      "hide grid",
+      "editor grid",
+      "grid lines"
+    ],
+    "answer": "In the Level Editor press G to toggle the editor grid. This is a viewport helper. NPC navigation uses its own grid and path controls.",
+    "sources": [
+      "docs/PHASE3_EDITOR_VISUAL_POLISH.md"
+    ]
+  },
+  {
+    "id": "REN-PRJ-002",
+    "topics": [
+      "window layout",
+      "remember layout",
+      "panel widths",
+      "workspace preferences"
+    ],
+    "answer": "Studio persists workspace preferences including Hierarchy and Inspector widths, drawer height, last drawer tab and grid state. Resize the workspace, close Studio normally and reopen it to check the restored layout.",
+    "sources": [
+      "docs/PHASE3_WORKSPACE_STABILIZATION_CORRECTION.md"
+    ]
+  },
+  {
+    "id": "REN-PHY-001",
+    "topics": [
+      "breakable objects",
+      "crate break",
+      "shatter crate",
+      "destructible",
+      "explode on break",
+      "break speed"
+    ],
+    "answer": "Prepare an intact static rigid-body root with 2 to 16 unskinned mesh pieces beneath it. Fit the intact collider, select the root and open Physics Lab > Breakables. Set a nonzero Break Speed for collision breakage, or configure weapon hit points for weapon hits. Set debris lifetime and test on the assembled object.",
+    "sources": [
+      "docs/JOLT_GAMEPLAY_COVERAGE.md"
+    ]
+  },
+  {
+    "id": "REN-ANI-001",
+    "topics": [
+      "retarget animation",
+      "another rig",
+      "different skeleton",
+      "retargeting",
+      "transfer motion"
+    ],
+    "answer": "Import the character that will receive the movement. Open Character > Retargeting > Open source rig and clips, then select the source clip. Check the bone mapping and reference poses, correct them with Edit Pose / IK, preview the result, then bake and assign the new clip in Actions.",
+    "sources": [
+      "docs/manual/MODEL_IMPORTER.md"
+    ]
+  },
+  {
+    "id": "REN-WLD-001",
+    "topics": [
+      "spline river",
+      "riverbed",
+      "terrain river",
+      "river waterfall"
+    ],
+    "answer": "In Terrain, use the Rivers controls to draw the spline, then Link / Update Bed to shape the terrain to it. Adjust points and width and update the bed. Waterfalls are separate placeable features in the river authoring area.",
+    "sources": [
+      "docs/CREATOR_GUIDE.md"
+    ]
+  },
+  {
+    "id": "REN-FX-001",
+    "topics": [
+      "particle effect",
+      "attach particles",
+      "place particles",
+      "layered effect"
+    ],
+    "answer": "Choose Add > Particle in the Level Editor. Select a preset or create layers and choose their textures in the Particle Picker. Preview the draft and choose Place. For an assembly, select the effect and the intended objects together and save a prefab if they need to be reused as a unit.",
+    "sources": [
+      "docs/CREATOR_GUIDE.md"
+    ]
+  },
+  {
+    "id": "REN-AUD-001",
+    "topics": [
+      "positional audio",
+      "3D sound",
+      "spatial audio",
+      "sound point",
+      "point sound"
+    ],
+    "answer": "Open the Audio tool and choose Add 3D Sound. Assign the sound asset, place the source at the desired position and check Spatial 3D, Volume, Loop and Play On Start. Use Preview Play/Stop to audition the asset and Test Game to listen from different positions.",
+    "sources": [
+      "docs/PHASE6_GATE3_SPATIAL_AUDIO.md"
+    ]
+  },
+  {
+    "id": "REN-INP-001",
+    "topics": [
+      "key bindings",
+      "keybinds",
+      "rebind keys",
+      "remap controls",
+      "input map",
+      "keyboard controls",
+      "jump controls",
+      "jump binding",
+      "controls file",
+      "remap jump"
+    ],
+    "answer": "Player controls are stored as named actions in Content/Data/GameplayInput.renegade-input inside the project. Test Level and packaged Runtime read the same map. Use the supported binding tokens and keep the required actions present. This is separate from Studio's viewport shortcuts. For example, Jump defaults to Space on the keyboard.",
+    "sources": [
+      "docs/PHASE6_GATE2_INPUT_LIFECYCLE.md"
+    ]
+  },
+  {
+    "id": "REN-SCR-001",
+    "topics": [
+      "meteor strike",
+      "meteor event",
+      "meteor impact"
+    ],
+    "answer": "Use the Meteor Strike library action. Attach it to the intended scene entity and configure its exposed properties in the Inspector. Use Strike On Start for an immediate test or drive the action with its event trigger.",
+    "sources": [
+      "Library/Scripts/RenegadeAlphaActions/MeteorStrike.lua"
+    ]
+  },
+  {
+    "id": "REN-SER-001",
+    "topics": [
+      "save scene",
+      "reopen scene",
+      "save level",
+      "open scene",
+      "WISCENE"
+    ],
+    "answer": "Use Ctrl+S to save the current Level. Save As writes a new scene, and Reopen reloads the saved scene. Use File > Open Scene to choose a .wiscene file. Resolve the Save/Discard/Cancel prompt before switching away from unsaved work.",
+    "sources": [
+      "docs/PHASE3_EDITOR_USABILITY.md"
+    ]
+  },
+  {
+    "id": "REN-IMP-001",
+    "topics": [
+      "OBJ import",
+      "static model",
+      "import FBX",
+      "mesh import"
+    ],
+    "answer": "Open Add > Import Model, select the static-model workflow and choose the file. Review the preview, material slots and project destination. Add the model to the library and drag its Asset Browser card into the level.",
+    "sources": [
+      "docs/manual/MODEL_IMPORTER.md"
+    ]
+  },
+  {
+    "id": "REN-EDT-001",
+    "topics": [
+      "Wicked Editor parity",
+      "original Wicked",
+      "every Wicked",
+      "Wicked tools"
+    ],
+    "answer": "Renegade exposes selected Wicked capabilities through its own Studio workflows. The upstream Wicked Editor is a reference for comparison. A control in the upstream editor does not guarantee that Renegade exposes it. Ask about the specific tool to find its current Renegade route.",
+    "sources": [
+      "docs/PROJECT_CHARTER.md"
+    ]
+  },
+  {
+    "id": "REN-PRJ-001",
+    "topics": [
+      "project hub",
+      "create project",
+      "new project",
+      "open project",
+      "recent projects"
+    ],
+    "answer": "Open the Project Hub in Studio. Create a project or open its .renegade descriptor. Once registered it appears in the recent-project list, where you can select it to return to your work.",
+    "sources": [
+      "docs/PHASE3_PROJECT_HUB.md"
+    ]
+  },
+  {
+    "id": "REN-ID-001",
+    "topics": [
+      "object IDs",
+      "entity identity",
+      "Save As identity",
+      "UUIDs",
+      "level identity"
+    ],
+    "answer": "A project Save As gives the new Level its own document identity and preserves the source. Entity references use persistent IDs in scene metadata. A new Level document and a duplicated scene entity are distinct identity operations.",
+    "sources": [
+      "docs/FEATURE_MATRIX.csv"
+    ]
+  },
+  {
+    "id": "REN-UI-001",
+    "topics": [
+      "Studio Inspector",
+      "find Inspector",
+      "properties panel",
+      "right panel",
+      "object properties"
+    ],
+    "answer": "In the Level Editor, select an object in the viewport or Hierarchy. Its Inspector is on the right side of the workspace. The available controls depend on the selection, so select the object whose properties you want to edit.",
+    "sources": [
+      "docs/PHASE3_PROJECT_HUB.md"
+    ]
+  },
+  {
+    "id": "REN-RUN-003",
+    "topics": [
+      "button action",
+      "menu button action",
+      "wire button",
+      "button destination",
+      "Resume button"
+    ],
+    "answer": "Open the Screen from Story Flow. Select its button in the UI Designer, choose its action or destination and save. Use Preview to check interaction and navigation, then Test Game to check gameplay-dependent actions such as Resume.",
+    "sources": [
+      "docs/UI_DESIGNER_GUIDANCE_RELEASE_REQUIREMENTS.md"
+    ]
+  },
+  {
+    "id": "REN-ID-002",
+    "topics": [
+      "document transaction",
+      "cannot finish saving",
+      "partial save",
+      "failed document save"
+    ],
+    "answer": "Project document changes use a transaction. A failure should preserve the previous committed document and report an error. Check the failing path and message before retrying. The transaction boundary applies to the governed operation, not every document in the project at once.",
+    "sources": [
+      "docs/LF02_PROJECT_DOCUMENT_TRANSACTIONS.md"
+    ]
+  },
+  {
+    "id": "REN-DEP-001",
+    "topics": [
+      "game dependencies",
+      "required assets",
+      "assets standalone needs",
+      "missing dependency",
+      "dependency closure"
+    ],
+    "answer": "Build Windows Game collects dependencies from the project and its referenced content. Check the build result and Output for unresolved required items. Fix the owning asset or document, then rebuild. Copying a loose file beside the executable does not register the dependency.",
+    "sources": [
+      "docs/LP05_REPRESENTATIVE_DEPENDENCY_EXTRACTION.md"
+    ]
+  },
+  {
+    "id": "REN-AST-001",
+    "topics": [
+      "asset registry",
+      "registered assets",
+      "asset catalogue",
+      "asset browser"
+    ],
+    "answer": "Browse the project's Content in Studio's Asset Browser to use registered assets. The registry associates each project-owned asset with a stable ID, project-relative path, content hash and dependency information. A loose source file and its imported product are different things.",
+    "sources": [
+      "docs/LC01_ASSET_IDENTITY_SOURCE_TRACKING.md"
+    ]
+  },
+  {
+    "id": "REN-AST-002",
+    "topics": [
+      "registry save",
+      "catalogue save fails",
+      "registry persistence",
+      "protect asset catalogue"
+    ],
+    "answer": "The asset registry is saved transactionally. A failed update should preserve the previous registry instead of exposing a partially written replacement. Check the reported error before retrying; keep the original project data available.",
+    "sources": [
+      "docs/LC01_ASSET_IDENTITY_SOURCE_TRACKING.md"
+    ]
+  },
+  {
+    "id": "REN-AST-003",
+    "topics": [
+      "asset provenance",
+      "original source",
+      "source imported model",
+      "import settings provenance"
+    ],
+    "answer": "The registry records the relationship between the source and the imported product, including identity, project-relative path and content hash. Use that provenance to distinguish a moved source from changed contents. The original artist file and the governed project product are separate records.",
+    "sources": [
+      "docs/LC01_ASSET_IDENTITY_SOURCE_TRACKING.md"
+    ]
+  },
+  {
+    "id": "REN-AST-004",
+    "topics": [
+      "relink asset",
+      "missing asset",
+      "moved project",
+      "recover moved source"
+    ],
+    "answer": "Keep the project descriptor and its Content tree together when moving a project. Reopen the project and check the missing-source report. A moved asset can retain its stable ID when its source is recovered; ambiguous or unavailable sources require explicit resolution. Do not silently substitute a same-named file.",
+    "sources": [
+      "docs/LC01_ASSET_IDENTITY_SOURCE_TRACKING.md"
+    ]
+  },
+  {
+    "id": "REN-AST-005",
+    "topics": [
+      "reimport model",
+      "update imported model",
+      "source update",
+      "reimport asset"
+    ],
+    "answer": "Use the governed import/reimport workflow for the existing project asset. Review the source, materials and destination, and preserve its project identity. Save, reopen and check affected placements. Build a fresh game and launch the named executable to verify the packaged product.",
+    "sources": [
+      "docs/MODEL_IMPORTER_REBUILD.md"
+    ]
+  },
+  {
+    "id": "REN-BLD-001",
+    "topics": [
+      "build Windows game",
+      "export game",
+      "standalone build",
+      "distribute game",
+      "package game"
+    ],
+    "answer": "In Release Studio choose Build > Build Windows Game. Save pending changes when prompted and follow the build result in Output. Use the promoted output path shown there. Launch the named executable from the output folder to test what another player will receive.",
+    "sources": [
+      "docs/SCENE_UI_GATE6_BUILD_GAME_RECOVERY.md"
+    ]
+  },
+  {
+    "id": "REN-AST-006",
+    "topics": [
+      "place two copies",
+      "duplicate library model",
+      "repeated placements",
+      "place library model"
+    ],
+    "answer": "Import the model once. Drag its project Asset Browser card into the scene for each placement and position each instance independently. For a saved assembly, use its Content/Prefabs card in the same way.",
+    "sources": [
+      "docs/CREATOR_GUIDE.md"
+    ]
+  },
+  {
+    "id": "REN-REN-005",
+    "topics": [
+      "global illumination",
+      "SSGI",
+      "GI boost",
+      "ambient occlusion",
+      "screen space reflections"
+    ],
+    "answer": "Open the Render workspace for the level. Use SSGI and GI Boost for screen-space global illumination. Ambient occlusion and SSR have separate controls. Compare the same camera view with SSGI enabled and disabled to judge the result.",
+    "sources": [
+      "docs/PHASE5_GATE6_AO_GI_REFLECTIONS.md"
+    ]
+  },
+  {
+    "id": "REN-PLY-001",
+    "topics": [
+      "player start",
+      "spawn point player",
+      "spawn marker"
+    ],
+    "answer": "Drag a player prefab from Content/Player into the level. Position its capsule and set its facing direction. There is one governed Player Start per level. Select the existing start to change settings or equipment, then use Test Game.",
+    "sources": [
+      "docs/CREATOR_GUIDE.md"
+    ]
+  },
+  {
+    "id": "REN-DIAG-001",
+    "topics": [
+      "runtime logs",
+      "game crash log",
+      "RuntimeBootstrap",
+      "WickedRuntime"
+    ],
+    "answer": "For a packaged game look in %LOCALAPPDATA%/RenegadeEngine/<save-data ID>/Logs. RuntimeBootstrap.log records startup and WickedRuntime.log is the engine log. Runtime uses the project ID if there is no separate save-data ID.",
+    "sources": [
+      "Runtime/src/main_Windows.cpp"
+    ]
+  },
+  {
+    "id": "REN-NAV-001",
+    "topics": [
+      "navigation grid",
+      "navmesh",
+      "nav grid",
+      "NPC pathfinding",
+      "agent destination"
+    ],
+    "answer": "Open the Navigation workspace. Fit the grid to the scene, position the agent and destination, then use Refresh Path. This rebakes the current terrain and rigid-body geometry before querying a route. The viewport's visual grid is unrelated.",
+    "sources": [
+      "docs/FEATURE_MATRIX.csv"
+    ]
+  },
+  {
+    "id": "REN-MED-001",
+    "topics": [
+      "scene video",
+      "video object",
+      "play MP4",
+      "video component"
+    ],
+    "answer": "Select the scene entity and use the Specialist Inspector's Video controls. Use Adopt MP4 so the video becomes a governed project asset. Preview with Play, Pause, Stop and Seek, and set Loop if needed. Save before checking Test Game or a standalone build.",
+    "sources": [
+      "docs/PHASE7_INTEGRATED_REPAIR_AUDIT.md"
+    ]
+  },
+  {
+    "id": "REN-REN-006",
+    "topics": [
+      "mesh blending",
+      "blend mesh",
+      "blend surface",
+      "mesh blend"
+    ],
+    "answer": "Enable mesh blending globally in the render path and configure the material's mesh-blend settings in the Specialist Inspector. Both the global setting and the participating material matter when checking a blended surface.",
+    "sources": [
+      "docs/FEATURE_MATRIX.csv"
+    ]
+  },
+  {
+    "id": "REN-AI-001",
+    "topics": [
+      "NPC wander",
+      "wandering",
+      "NPC patrol",
+      "character behaviour"
+    ],
+    "answer": "Select the prepared character, open its Character Inspector and choose the applicable movement behaviour. Check that a traversable navigation route exists before testing Wander or a patrol in Test Game.",
+    "sources": [
+      "docs/AI_IMPLEMENTATION_HANDOFF.md"
+    ]
+  },
+  {
+    "id": "REN-AI-006",
+    "topics": [
+      "assign gameplay actions",
+      "clip action",
+      "animation slots",
+      "assign clips"
+    ],
+    "answer": "In the Character Importer open Actions. Select a source clip and assign its gameplay role, such as Idle, Walk, Run, Attack, Reload, Hit or Death. Preview the assigned clip before adding the character to the library.",
+    "sources": [
+      "docs/manual/MODEL_IMPORTER.md"
+    ]
+  },
+  {
+    "id": "REN-AI-007",
+    "topics": [
+      "animation crossfade",
+      "blend transition",
+      "walk idle",
+      "blend clips"
+    ],
+    "answer": "Assign the character's clips to actions in the importer. Runtime crossfades between the assigned actions, including transitions to and from Idle. The audit records automatic crossfades rather than a separate per-transition blend editor.",
+    "sources": [
+      "docs/FEATURE_MATRIX.csv"
+    ]
+  },
+  {
+    "id": "REN-PLY-002",
+    "topics": [
+      "first person arms",
+      "choose arms",
+      "arms preset",
+      "player arms rig"
+    ],
+    "answer": "Open Add > Weapon Editor and choose an arms preset or open a saved setup. To use your own rig, choose Add > Import Model > Player Arms / Weapon, select the Player arms role, and use Use these arms in Weapon Editor. Check the fit and preview before publishing.",
+    "sources": [
+      "docs/manual/MODEL_IMPORTER.md"
+    ]
+  },
+  {
+    "id": "REN-EQP-001",
+    "topics": [
+      "starting equipment",
+      "initial loadout",
+      "start with rifle",
+      "equip at spawn"
+    ],
+    "answer": "Install or publish the weapon in the project. Select the Player Start and use Starting Equipment to assign the weapon. Test Game should start with the assigned equipment. A map pickup is a separate placement for collection during play.",
+    "sources": [
+      "docs/NPC_WEAPON_LOOT_AND_GIBS.md"
+    ]
+  },
+  {
+    "id": "REN-PRJTL-001",
+    "topics": [
+      "hitscan",
+      "physical projectile",
+      "instant ray"
+    ],
+    "answer": "Open the weapon's firing settings. Choose Hitscan for an immediate ray or the physical projectile path for a travelling shot. For hitscan configure its range, damage, named spawn point and firing time, then preview and test against an appropriate surface.",
+    "sources": [
+      "docs/P3_PROJECTILE_AUTHORING_UX.md"
+    ]
+  },
+  {
+    "id": "REN-REN-007",
+    "topics": [
+      "Milky Way",
+      "night sky",
+      "aurora",
+      "night atmosphere"
+    ],
+    "answer": "Open Environment and expand the night-sky groups. Use the Milky Way and night atmosphere controls independently of Stars and Aurora. Set a night-time sun position before judging visibility, then save and check the level in Test Game.",
+    "sources": [
+      "docs/NIGHT_SKY_OWNER_ACCEPTANCE.md"
+    ]
+  },
+  {
+    "id": "REN-EDITOR-PROBE-20261023",
+    "topics": [
+      "reflection probe",
+      "environment probe",
+      "capture probe"
+    ],
+    "answer": "Choose Add > Environment Probe in the Level Editor and position it where it should capture the surroundings. New probes use live capture by default. Select an existing probe to change its static/live policy in the Inspector.",
+    "sources": [
+      "docs/ENVIRONMENT_PROBE_VISIBILITY_2026-10-23.md"
+    ]
+  },
+  {
+    "id": "REN-REN-010",
+    "topics": [
+      "cloud formation",
+      "separate cloud",
+      "volumetric cloud"
+    ],
+    "answer": "In Environment expand Clouds and use the formation selector to author an independent volumetric formation. Select the intended formation before changing its settings, then check it from the level camera.",
+    "sources": [
+      "docs/CLOUD_FORMATION_GATE1_LIVE_REPLAY_2026-10-29.md"
+    ]
+  },
+  {
+    "id": "REN-REN-011",
+    "topics": [
+      "weather transition",
+      "weather preset",
+      "clear storm",
+      "change weather"
+    ],
+    "answer": "In Environment choose a weather preset such as Clear, Scattered, Overcast or Storm. Apply immediately for a direct switch or use the timed transition. Use the cancellation control if you need to stop the current transition.",
+    "sources": [
+      "docs/FEATURE_MATRIX.csv"
+    ]
+  },
+  {
+    "id": "REN-REN-012",
+    "topics": [
+      "lightning",
+      "thunder",
+      "rain snow",
+      "storm effects",
+      "grass wind"
+    ],
+    "answer": "Open Environment and choose the storm weather controls. Configure lightning and thunder alongside rain, snow and wind as needed. Preview the storm at the intended time of day and check the audio in Test Game.",
+    "sources": [
+      "docs/WEATHER_V2_GATE4_OWNER_SIGNOFF_2026-10-31.md"
+    ]
+  },
+  {
+    "id": "REN-INV-001",
+    "topics": [
+      "storage chest",
+      "store items",
+      "inventory chest",
+      "backpack transfer",
+      "deposit chest"
+    ],
+    "answer": "For a storage chest, give it its own container in the scene inventory alongside the player backpack. The transfer action needs withdraw access on the source and deposit access on the destination. Reverse the endpoints for depositing. The editable Inventory Screen controls the visible grid; a loot table defines generated contents separately.",
+    "sources": [
+      "docs/INVENTORY_CORE_G3B_CHECKPOINT.md"
+    ],
+    "details": [
+      {
+        "id": "inventory-grid",
+        "topics": [
+          "inventory layout",
+          "inventory capacity",
+          "backpack columns",
+          "inventory slots visible",
+          "inventory appearance"
+        ],
+        "answer": "Open the Inventory Screen from its Story Flow node. In the Inventory Inspector set Columns, Visible rows and Slot size, then Apply layout. Appearance & Spacing controls icon fitting, gaps and scrollbars. These dimensions describe the number of visible cells. They do not set item stack limits or carrying capacity.",
+        "sources": [
+          "docs/INVENTORY_G4B3C4_CREATOR_WORKFLOW.md"
+        ]
+      },
+      {
+        "id": "consumable",
+        "topics": [
+          "health potion",
+          "consumable",
+          "healing item",
+          "maximum stack",
+          "pickup quantity"
+        ],
+        "answer": "Select the placed object and open its pickup editor. Choose New Item, name it, select Consumable and set Item Use Effect to Restore Health. Enter a positive Health Restored value, choose its icon and Maximum per Stack, then Save Item. Under World Object enable Can be collected, set the pickup quantity and collection method, and choose Apply Pickup.",
+        "sources": [
+          "Studio/src/RenegadePickupEditor.cpp"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "REN-REN-VSYNC-001",
+    "topics": [
+      "VSync",
+      "vertical sync",
+      "frame synchronisation"
+    ],
+    "answer": "Open the Render workspace and use the VSync toggle near the top. The setting is saved. Compare the same scene with the toggle on and off when checking its effect.",
+    "sources": [
+      "docs/VSYNC_CONTROL_2026-11-05.md"
+    ]
+  },
+  {
+    "id": "REN-UX-TEST-001",
+    "topics": [
+      "preparation indicator",
+      "Test Game progress",
+      "preparing snapshot",
+      "loading bar Test Game"
+    ],
+    "answer": "When you choose Test Game, Studio captures the current scene and prepares the Runtime snapshot. The moving bar shows activity and the caption identifies the stage. It is indeterminate, so its position is not a percentage. Initial scene capture can pause briefly.",
+    "sources": [
+      "docs/CREATOR_GUIDE.md"
+    ]
+  },
+  {
+    "id": "REN-EDIT-SEL-001",
+    "topics": [
+      "multi selection",
+      "several objects",
+      "group selection",
+      "save assembly",
+      "box select"
+    ],
+    "answer": "Shift-click objects in the viewport or Hierarchy, or drag a selection box in empty viewport space. Choose Group, then Save Prefab and enter a unique name. Drag the saved Content/Prefabs card into a scene to place a new copy. Use Edit Pieces to modify individual group members.",
+    "sources": [
+      "docs/SCENE_ASSEMBLY_WORKFLOW.md"
+    ]
+  },
+  {
+    "id": "REN-REN-014",
+    "topics": [
+      "light colour preset",
+      "light color preset",
+      "saved light",
+      "lighting preset"
+    ],
+    "answer": "Open the Light Picker from an Add-menu light or an existing light. Set the colour and other light properties. Save a project colour for reuse or save a light preset to retain the configuration. Updating a preset does not silently change existing placed lights.",
+    "sources": [
+      "docs/LIGHT_PICKER_AND_BEHAVIOURS.md"
+    ]
+  },
+  {
+    "id": "REN-PFX-PICKER-001",
+    "topics": [
+      "looping fire",
+      "stationary sprite",
+      "fire effect",
+      "particle picker",
+      "brazier flame",
+      "looping flame"
+    ],
+    "answer": "Choose Add > Particle and use the Particle Picker. For fire that animates in place, choose a stationary looping sprite layer, assign its sheet, and set rows, columns, frames and FPS to match the artwork. Preview the draft, then Place.",
+    "sources": [
+      "docs/PARTICLE_PICKER_AND_LAYERED_EFFECTS.md"
+    ]
+  },
+  {
+    "id": "REN-PFX-FIELDS-001",
+    "topics": [
+      "vector field",
+      "movement field",
+      "particle influence"
+    ],
+    "answer": "In the Particle Picker open Fields to add and configure an effect-owned movement field. Select the intended particle layer and set its influence or variation. Preview motion on that layer before applying the effect.",
+    "sources": [
+      "docs/PARTICLE_PICKER_AND_LAYERED_EFFECTS.md"
+    ]
+  },
+  {
+    "id": "REN-PFX-TEXTURES-001",
+    "topics": [
+      "particle texture",
+      "flipbook sheet",
+      "stock particle art"
+    ],
+    "answer": "Select the layer in the Particle Picker and open its texture browser. Included shows stock textures and Project shows your project's textures. Choose the thumbnail and preview the layer. For a sheet, set the atlas dimensions and animation frames to match.",
+    "sources": [
+      "docs/PARTICLE_TEXTURE_LIBRARY.md"
+    ]
+  },
+  {
+    "id": "REN-PFX-LUA-001",
+    "topics": [
+      "Lua particle",
+      "script particle",
+      "stop effect",
+      "start effect",
+      "particles API"
+    ],
+    "answer": "Save a named effect in the Particle Picker. In governed Lua use renegade.particles.spawn(preset, position) and keep the returned handle. pause and resume freeze or continue it; stop stops new emission, restart starts it again, and destroy removes the instance. Placed instances and the saved preset are independent.",
+    "sources": [
+      "docs/PARTICLE_LUA_API.md"
+    ]
+  },
+  {
+    "id": "REN-PFX-LIFE-001",
+    "topics": [
+      "particle fade",
+      "particle ages",
+      "lifetime curve",
+      "opacity curve",
+      "particle lifetime"
+    ],
+    "answer": "Select a layer in the Particle Picker, open Lifetime and enable lifetime editing. Set opacity high at the start and low at the end for a fade as particles age. Add intermediate points to shape the curve and preview the result.",
+    "sources": [
+      "docs/PARTICLE_LIFETIME_CONTROLS.md"
+    ]
+  },
+  {
+    "id": "REN-PFX-SHAPE-TIME-001",
+    "topics": [
+      "emitter shape",
+      "emitter timing",
+      "effect timing",
+      "emission shape"
+    ],
+    "answer": "Select a particle layer and open Shapes to choose Point, Box, Sphere, Cone, Disc, Ring or Cylinder. For sequence timing choose Timing beside Whole Effect, enable it and set duration, delay, burst and Loop or Play once. Stationary looping sprites do not use emission shapes.",
+    "sources": [
+      "docs/PARTICLE_SHAPES_TIMING.md"
+    ]
+  },
+  {
+    "id": "REN-PREFAB-FUNCTIONAL-001",
+    "topics": [
+      "functional prefab",
+      "prefab behaviour",
+      "prefab scripts",
+      "group scripts"
+    ],
+    "answer": "Group the objects that own the behaviour and its targets, then choose Save Prefab. References used by attached scripts must point inside the selection or be cleared. Place a fresh instance from Content/Prefabs and check that its scripts act on its own objects.",
+    "sources": [
+      "docs/SCENE_ASSEMBLY_WORKFLOW.md"
+    ]
+  },
+  {
+    "id": "REN-DIALOGUE-001",
+    "topics": [
+      "NPC conversation",
+      "dialogue editor",
+      "talk NPC",
+      "start dialogue"
+    ],
+    "answer": "Open Add > Dialogue Editor. Write the opening line, add player replies and link their responses. Try the replies in preview, select the NPC under Attach to an NPC and choose Save & attach. In Test Game approach within three metres and press Interact (E by default).",
+    "sources": [
+      "docs/DIALOGUE_EDITOR.md"
+    ]
+  },
+  {
+    "id": "REN-UI-COHESION-001",
+    "topics": [
+      "add objects",
+      "place object",
+      "level Add menu",
+      "insert scene object"
+    ],
+    "answer": "Open the Level Editor's Add menu and choose the type of object you want to place. Some entries open a picker, such as Light or Particle. Imported library models can be dragged from the Asset Browser. Select the placed object to edit its properties in the Inspector.",
+    "sources": [
+      "docs/UI_COHESION_PASS1.md"
+    ]
+  },
+  {
+    "id": "REN-UI-ICON-001",
+    "topics": [
+      "toolbar icons",
+      "toolbar buttons",
+      "icon tooltips",
+      "meaning icons"
+    ],
+    "answer": "Hover over a Studio toolbar icon to see its title tooltip. Controls vary by workspace and selection. For the transform tools in the Level Editor, W selects Move, E selects Rotate and R selects Scale.",
+    "sources": [
+      "docs/UI_ICON_INTEGRATION.md"
+    ]
+  },
+  {
+    "id": "REN-UI-WIREFRAME-001",
+    "topics": [
+      "wireframe",
+      "shaded edges",
+      "wire overlay"
+    ],
+    "answer": "Open Show > View Mode and choose Shaded plus Wireframe to see edges over the shaded level. Use Wireframe for edges alone, or Shaded to return. The editor grid has its own toggle.",
+    "sources": [
+      "docs/FEATURE_MATRIX.csv"
+    ]
+  },
+  {
+    "id": "REN-TER-PROP-001",
+    "topics": [
+      "scatter boulders",
+      "scatter rocks",
+      "terrain props",
+      "paint props",
+      "tree scatter"
+    ],
+    "answer": "Import the static models, then open Terrain > Terrain Props. Pick a model and choose Add Model to Mix. Set density for each entry, minimum spacing and seed. Generate and apply the mix for a scatter, or paint strokes. Save Mix retains the recipe on that layer.",
+    "sources": [
+      "docs/TERRAIN_PROP_P2.md"
+    ]
+  },
+  {
+    "id": "REN-TER-PROP-P3-001",
+    "topics": [
+      "trunk collision",
+      "tree trunks collision",
+      "rock collider",
+      "leaves collision",
+      "tree canopy collision",
+      "trunk blocks",
+      "trunk capsule"
+    ],
+    "answer": "In Terrain Props open Collision / Scale on the tree's mix row. Choose trunk capsule and fit its centre and dimensions around the trunk using the orange preview. Use rock box for boulders or None for decoration. Apply settings and test movement past the trunk and canopy. Fit the solid capsule only to the trunk so that the leaves and canopy stay passable.",
+    "sources": [
+      "docs/TERRAIN_PROP_P3.md"
+    ]
+  },
+  {
+    "id": "REN-TEX-T1-001",
+    "topics": [
+      "texture residency",
+      "resident mip",
+      "mip streaming",
+      "repeated prop textures"
+    ],
+    "answer": "Texture residency is measured using native resident mip counts and bytes. The T1 proof requests different resolutions on repeated prop placements and checks shared resources, mip I/O and GPU residency. This is a diagnostic proof. A creator-facing per-prop residency meter is not documented.",
+    "sources": [
+      "docs/TEXTURE_PRODUCTS_T1.md"
+    ]
+  },
+  {
+    "id": "REN-TER-PROP-P4-001",
+    "topics": [
+      "prop draw distance",
+      "draw distance terrain",
+      "prop visibility distance"
+    ],
+    "answer": "In Terrain Props open Prop Settings and set draw distance in metres. Compare a fixed camera view before and after the change. Draw distance affects visible props, while collision configuration is separate.",
+    "sources": [
+      "docs/FEATURE_MATRIX.csv"
+    ]
+  },
+  {
+    "id": "REN-VEG-001",
+    "topics": [
+      "paint grass",
+      "grass brush",
+      "terrain vegetation"
+    ],
+    "answer": "Open Terrain > Vegetation, select a grass preset, then Paint on the terrain. Stock choices add to the existing vegetation. Delete removes vegetation under the brush. Undo restores the affected species.",
+    "sources": [
+      "docs/MEADOW_GRASS_PRESETS.md"
+    ]
+  },
+  {
+    "id": "REN-TRN-GROUND-001",
+    "topics": [
+      "steep terrain",
+      "terrain rock material",
+      "ground paint",
+      "slope rock",
+      "paint ground"
+    ],
+    "answer": "Open Vegetation / Terrain Painting. Pick a stock or custom ground material and use Paint, Erase or Soften with radius, strength and softness. For rock on steep ground use the automatic rock controls; ordinary brush strokes are available for local corrections.",
+    "sources": [
+      "docs/FEATURE_MATRIX.csv"
+    ]
+  },
+  {
+    "id": "REN-VEG-002",
+    "topics": [
+      "meadow grass preset",
+      "meadow preset",
+      "which meadow",
+      "open grass"
+    ],
+    "answer": "In Terrain > Vegetation start with Meadow - Open for the open meadow appearance. Compare Meadow - Full and Meadow - Very Full for other coverage. Paint a small patch first. Each stock choice has its own settings.",
+    "sources": [
+      "docs/MEADOW_GRASS_PRESETS.md"
+    ]
+  },
+  {
+    "id": "REN-VEG-003",
+    "topics": [
+      "clover",
+      "wildflowers",
+      "mix grasses",
+      "mixed grass",
+      "additive vegetation"
+    ],
+    "answer": "Paint Low clover and Small wildflowers in separate stock strokes on the same ground. Stock strokes add their species alongside existing plants and each species retains its settings. Custom mix strokes replace vegetation within their footprint.",
+    "sources": [
+      "docs/MEADOW_GRASS_PRESETS.md"
+    ]
+  },
+  {
+    "id": "REN-UI-BASIC-PAUSE-001",
+    "topics": [
+      "pause menu button",
+      "button appearance",
+      "button hover image",
+      "button colour states"
+    ],
+    "answer": "Open the Pause Screen in the UI Designer, select its button and use the Basic Inspector to edit its state colours or images. Check normal, hover and pressed appearance in Preview. Leave the action/destination set to the intended pause-menu behaviour.",
+    "sources": [
+      "docs/FEATURE_MATRIX.csv"
+    ]
+  },
+  {
+    "id": "REN-UI-PALETTE-001",
+    "topics": [
+      "custom colour",
+      "custom color",
+      "save swatch",
+      "UI palette"
+    ],
+    "answer": "Select the widget and state in the UI Designer, open its colour picker, choose the colour and save a reusable swatch. Check the state preview before applying it to other controls.",
+    "sources": [
+      "docs/FEATURE_MATRIX.csv"
+    ]
+  },
+  {
+    "id": "REN-UI-BUTTON-AUDIO-001",
+    "topics": [
+      "default click sound",
+      "button audio",
+      "hover sound",
+      "button SFX"
+    ],
+    "answer": "Select a button in the UI Designer's Basic Inspector, choose or import the click or hover sound and preview it. Promote the sound to the project default to reuse it on buttons. Individual controls can use an override or silence.",
+    "sources": [
+      "docs/FEATURE_MATRIX.csv"
+    ]
+  },
+  {
+    "id": "REN-UI-BACKGROUND-001",
+    "topics": [
+      "menu backgrounds",
+      "background menus",
+      "shared background",
+      "screen background"
+    ],
+    "answer": "Edit the background in the Basic UI Designer Inspector. Use the destination checklist to choose the other project Screens that should receive it, then apply. Open a destination Screen and preview it to check the result.",
+    "sources": [
+      "docs/FEATURE_MATRIX.csv"
+    ]
+  },
+  {
+    "id": "REN-UI-PREVIEW-001",
+    "topics": [
+      "menu preview",
+      "try menu buttons",
+      "preview buttons",
+      "interactive preview"
+    ],
+    "answer": "Open the Screen and choose Preview in the UI Designer toolbar. Hover and click buttons to test their states and routes. Close preview or press Escape to return to editing. Use Test Game for gameplay-dependent actions such as Resume.",
+    "sources": [
+      "docs/UI_DESIGNER_GUIDANCE_RELEASE_REQUIREMENTS.md"
+    ]
+  },
+  {
+    "id": "REN-UI-CAMERA-001",
+    "topics": [
+      "live camera",
+      "menu camera",
+      "camera background",
+      "camera behind menu"
+    ],
+    "answer": "Select the menu background in the Basic Inspector, choose a source level and a named camera for the live view. Configure slow pan if wanted and use the destination selection to copy the setup to other Screens.",
+    "sources": [
+      "docs/FEATURE_MATRIX.csv"
+    ]
+  },
+  {
+    "id": "REN-UI-LOADING-MEDIA",
+    "topics": [
+      "loading hints",
+      "rotating hints",
+      "loading tips",
+      "loading video",
+      "rotating text hints"
+    ],
+    "answer": "Open the Loading Screen in the UI Designer and edit its Hint list for rotating text. Use the Background controls to add a video if desired, and Preview it. If each tip must stay paired with one picture, use a Carousel and enter a caption on each image instead.",
+    "sources": [
+      "docs/FEATURE_MATRIX.csv"
+    ]
+  },
+  {
+    "id": "REN-UI-CAROUSEL-001",
+    "topics": [
+      "carousel",
+      "caption picture",
+      "tip paired picture",
+      "image caption",
+      "loading tip picture",
+      "shuffle picture",
+      "shuffle loading images"
+    ],
+    "answer": "Choose Elements > Basic > Carousel, select the layer and open Edit carousel. Add each image and enter its optional caption on that entry. Reorder or shuffle entries as pairs. Set Seconds per image, save and use Preview to check playback.",
+    "sources": [
+      "docs/SCREEN_CAROUSEL.md"
+    ]
+  },
+  {
+    "id": "REN-UI-LIQUID-001",
+    "topics": [
+      "health vial",
+      "animated bottle",
+      "liquid fill",
+      "draining gauge"
+    ],
+    "answer": "On the gameplay HUD insert Animated vial, expand it in Layers, select Liquid and open Fill settings. Choose Health, save and test with a possessed player. Preview fill tests the appearance without changing health. The frame is a separate Image layer.",
+    "sources": [
+      "docs/SCREEN_LIQUID_FILL_AUTHORING.md"
+    ]
+  },
+  {
+    "id": "REN-UI-GEOMETRY-001",
+    "topics": [
+      "automatic layout",
+      "resize widget",
+      "manual geometry",
+      "corner handles"
+    ],
+    "answer": "Select the individual widget. Drag a corner or change its numeric geometry in Basic. A geometry edit switches that child to manual parent-relative positioning while retaining its layout slot. Advanced exposes Manual mode; Undo restores the previous layout.",
+    "sources": [
+      "docs/SCREEN_MANUAL_GEOMETRY.md"
+    ]
+  },
+  {
+    "id": "REN-UI-GUIDANCE-001",
+    "topics": [
+      "UI Designer wizard",
+      "screen wizard",
+      "guided screen",
+      "interface wizard"
+    ],
+    "answer": "In the UI Designer click Wizard beside Search or press F1. Choose the current Screen, another project Screen or a starter template. Follow the spotlight on the live controls. Back revisits a step and Escape dismisses the picker.",
+    "sources": [
+      "docs/UI_DESIGNER_GUIDANCE_RELEASE_REQUIREMENTS.md"
+    ]
+  },
+  {
+    "id": "REN-UI-NAV-001",
+    "topics": [
+      "compass bar",
+      "world navigation",
+      "HUD compass",
+      "navigation bar"
+    ],
+    "answer": "Open the Player HUD, choose Elements and search for World navigation. Insert it and open Navigation settings to choose the heading source, visible compass span, distance, icons and category filters. Move or resize its Image layer in the Inspector.",
+    "sources": [
+      "docs/UI_WORLD_NAVIGATION_AUTHORING.md"
+    ]
+  },
+  {
+    "id": "REN-UI-LOCATION-ZONE-001",
+    "topics": [
+      "town name",
+      "location name",
+      "location zone",
+      "announce location"
+    ],
+    "answer": "Choose Add > Location Zone in the Level Editor and place it. In the Inspector give it a name, type and optional icon. Enable Show location name nearby, set Announce range and Total display time, then enter its range in Test Game.",
+    "sources": [
+      "docs/UI_LOCATION_ZONE_AUTHORING.md"
+    ]
+  },
+  {
+    "id": "REN-ZON-001",
+    "topics": [
+      "trigger zone",
+      "player trigger",
+      "zone entry",
+      "gameplay zones"
+    ],
+    "answer": "Open the Scene Zones group and place the appropriate preset. Move or resize the invisible gameplay box using its faces and Inspector. Configure the attached action or project Lua enter/exit behaviour, then walk the player across the boundary in Test Game.",
+    "sources": [
+      "docs/ARCHITECTURE.md"
+    ]
+  },
+  {
+    "id": "REN-WPN-001",
+    "topics": [
+      "muzzle point",
+      "muzzle marker",
+      "barrel marker",
+      "weapon PSP",
+      "projectile spawn point",
+      "muzzle",
+      "barrel PSP"
+    ],
+    "answer": "In the Level Editor choose Add > Weapon Editor. Select Weapon only and open the first-person weapon model. Place a projectile spawn point (PSP) at the muzzle of each barrel. Drag on the model surface to preview the marker and release to place it. Check that the marker points out of the barrel before saving the setup. The casing ejection marker is separate.",
+    "sources": [
+      "docs/manual/MODEL_IMPORTER.md"
+    ]
+  },
+  {
+    "id": "REN-UI-AMMO-001",
+    "topics": [
+      "ammo counter",
+      "ammunition readout",
+      "ammo HUD"
+    ],
+    "answer": "On the gameplay HUD choose Elements > Basic > Ammo counter, or Gameplay > Combat > Ammo counter - equipped weapon. It follows the current slot automatically. Its name, loaded rounds, magazine capacity and slot are editable layers. Use Test Game with an equipped firearm to see live values.",
+    "sources": [
+      "docs/UI_AMMO_COUNTER.md"
+    ]
+  },
+  {
+    "id": "REN-UI-MINIMAP-001",
+    "topics": [
+      "minimap",
+      "mini map",
+      "map HUD"
+    ],
+    "answer": "Open the gameplay HUD and use Wizard > Current screen > Set up a minimap. Choose or add the layer. Use Navigation settings for the live view range or supply artwork and its world bounds. Configure category icons and test with a possessed player.",
+    "sources": [
+      "docs/UI_MINIMAP_AUTHORING.md"
+    ]
+  },
+  {
+    "id": "REN-UI-HURT-001",
+    "topics": [
+      "hurt overlay",
+      "damage overlay",
+      "player takes damage",
+      "hurt feedback",
+      "damage vignette"
+    ],
+    "answer": "In the UI Designer add Player hurt feedback to the gameplay HUD from Basic or Combat. Open its settings to choose overlay art, tints, timings and sounds. Use the sample to preview and take damage in Test Game to check coverage and timing.",
+    "sources": [
+      "docs/UI_PLAYER_HURT_FEEDBACK.md"
+    ]
+  },
+  {
+    "id": "REN-AUD-FOOTSTEPS",
+    "topics": [
+      "footsteps",
+      "footstep sound",
+      "metal floor"
+    ],
+    "answer": "Select the floor object in the Level Editor and choose its footstep surface in the Inspector. Assign Metal for a metal floor. Test by walking the player across it. Footstep surface is distinct from weapon hit effects.",
+    "sources": [
+      "docs/FOOTSTEPS.md"
+    ]
+  },
+  {
+    "id": "REN-NPC-WPN-001",
+    "topics": [
+      "NPC rifle",
+      "NPC weapon",
+      "arm enemy",
+      "give enemy gun",
+      "fit soldier weapon"
+    ],
+    "answer": "Place and select the prepared character, then open Character Inspector > Combat > Open Weapon Setup. Choose Wizard or Add Weapon from Library and select a published player weapon with a separate world model. Check the fit and clips, set the cues, and save or publish the equipped prefab.",
+    "sources": [
+      "docs/NPC_WEAPON_LOOT_AND_GIBS.md"
+    ],
+    "details": [
+      {
+        "id": "missing-texture",
+        "topics": [
+          "missing NPC textures",
+          "character missing texture",
+          "texture after moving",
+          "untextured devil",
+          "lost texture"
+        ],
+        "answer": "Publish the fitted character and save the level while its assigned images are available. The prefab and its world weapon keep their native texture images. If an old level already lost the only image, use the Character Importer to relink the reported missing map and save it again. Check the saved prefab in a relocated project.",
+        "sources": [
+          "docs/NPC_WEAPON_LOOT_AND_GIBS.md"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "REN-NPC-LOOT-001",
+    "topics": [
+      "NPC drops",
+      "enemy drops rifle",
+      "collect NPC rifle",
+      "dead NPC weapon"
+    ],
+    "answer": "A fitted NPC drops the separate world model of its published weapon on death. Walk up and press E, then select the numbered slot or choose Equip in inventory. The player uses the published first-person setup and the weapon's ammunition state.",
+    "sources": [
+      "docs/NPC_WEAPON_LOOT_AND_GIBS.md"
+    ]
+  },
+  {
+    "id": "REN-NPC-GIB-001",
+    "topics": [
+      "gibs",
+      "gib meshes",
+      "death fragments",
+      "custom death pieces"
+    ],
+    "answer": "Enable Use gibs in Character Inspector. In the collection menu add a registered model or import a local mesh. Set Scatter from 0 (gravity only) to 10, and choose the lifetime in seconds. Save a named collection for reuse.",
+    "sources": [
+      "docs/NPC_WEAPON_LOOT_AND_GIBS.md"
+    ]
+  },
+  {
+    "id": "REN-CAMPAIGN-SAVE-001",
+    "topics": [
+      "campaign save",
+      "resume campaign",
+      "between levels",
+      "load progress",
+      "inventory carry over"
+    ],
+    "answer": "Use the project's SaveGame and Load screens. A campaign slot retains the Story Flow position, backpack, equipped slot, individual ammunition and health. Chests, dead NPCs and pickups are stored for their own level. The title Load screen resumes the saved node after a restart.",
+    "sources": [
+      "docs/ARCHITECTURE.md"
+    ],
+    "details": [
+      {
+        "id": "persistent-loot",
+        "topics": [
+          "loot reroll",
+          "rolled drops",
+          "duplicate drops",
+          "keep loot",
+          "chest restock"
+        ],
+        "answer": "The first roll creates a scene-local inventory container, including when it rolls nothing. Successful world spawns withdraw from that container. The level saves its remaining stock, uncollected drops, collected placements and dead NPCs together. Returning or loading should restore the result without rolling it a second time.",
+        "sources": [
+          "docs/ARCHITECTURE.md"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "REN-LOOT-002",
+    "topics": [
+      "loot table",
+      "quest items",
+      "container loot",
+      "spawned loot",
+      "loot rolls",
+      "reroll loot",
+      "loot reroll",
+      "loot comes back"
+    ],
+    "answer": "Select the NPC, container or spawn point and open Loot Table in pickup settings. Choose the source type, add catalogue items and set chance and quantity bounds. Apply loot table. Containers roll on search, NPCs on death and spawns on level entry. Rolled sources and remaining drops persist on revisit.",
+    "sources": [
+      "docs/NPC_WEAPON_LOOT_AND_GIBS.md"
+    ],
+    "details": [
+      {
+        "id": "collect-on-touch",
+        "topics": [
+          "weapon pickup",
+          "walk over gun",
+          "touch weapon",
+          "collect on touch",
+          "walk over pickup",
+          "pickup exchange",
+          "full slots",
+          "swap equipped gun",
+          "on contact",
+          "weapon on floor",
+          "drop gun on map"
+        ],
+        "answer": "Publish the player weapon with its separate world model. Drag its Pickup from Content/Prefabs into the level, select the placement and choose Collect on touch or Press E to collect in pickup settings. Collection uses the lowest free slot 1-9. If full, Y swaps the current weapon and its remaining ammo into the world; N leaves both weapons intact. For a touch pickup, step away and return to prompt again.",
+        "sources": [
+          "docs/NPC_WEAPON_LOOT_AND_GIBS.md"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "REN-WPN-STOCK-001",
+    "topics": [
+      "stock pistol",
+      "stock rifle",
+      "stock knife",
+      "stock weapons",
+      "Beretta M9",
+      "SG553"
+    ],
+    "answer": "Open the Weapon Editor toolbar menu > Add stock weapon to project. Choose Knife, Beretta M9 or SG553. Studio installs the editable setup, fitted arms and world model. Assign it at Player Start > Starting Equipment or drag its Pickup from Content/Prefabs into the level.",
+    "sources": [
+      "docs/NPC_WEAPON_LOOT_AND_GIBS.md"
+    ]
+  },
+  {
+    "id": "REN-WPN-WIZ-001",
+    "topics": [
+      "player weapon",
+      "weapon wizard",
+      "player gun",
+      "FPS weapon",
+      "weapon setup",
+      "fit gun to hands",
+      "set up a gun for my character",
+      "fit a gun in first person",
+      "first person rifle wizard",
+      "guided gun fitting",
+      "FPS fitting"
+    ],
+    "answer": "In the Level Editor open Add > Weapon Editor. Choose an arms preset or open a saved setup, then click Wizard beside Back to Studio. Choose Firearm for a rifle or pistol, or Melee for a knife. Follow the grip, fitting and animation preview steps; set the firing or contact time, then save the editable setup and publish the weapon. To give it to the player at spawn, assign it under Player Start > Starting Equipment.",
+    "sources": [
+      "docs/NPC_WEAPON_LOOT_AND_GIBS.md",
+      "docs/manual/MODEL_IMPORTER.md"
+    ]
+  },
+  {
+    "id": "REN-VEH-WIZ-001",
+    "topics": [
+      "vehicle wizard",
+      "rig vehicle",
+      "custom vehicle",
+      "vehicle setup",
+      "rig van"
+    ],
+    "answer": "Open Physics Lab > Vehicle > Vehicle Setup Wizard. Select the vehicle type, bring in the model and follow the live steps for its chassis, required moving parts and preview. Check alignment and orientation before publishing the vehicle prefab and testing it in a level.",
+    "sources": [
+      "Examples/Vehicles/VEHICLE_TEMPLATE_LIBRARY.md"
+    ],
+    "details": [
+      {
+        "id": "vehicle-controls",
+        "topics": [
+          "vehicle controls",
+          "board vehicle",
+          "drive Workshop Van",
+          "fly Kestrel",
+          "fly Vesper",
+          "drive Bastion",
+          "fly Oriole",
+          "fly Merlin",
+          "VTOL thrusters"
+        ],
+        "answer": "Press E to board and Tab to cycle cameras. The Workshop Van uses W/S to drive, A/D to steer and Space to brake. Kestrel uses W/S for power and the mouse for flight. Vesper is the VTOL with two optional underside exhaust markers. In Bastion use the mouse to aim and LMB to fire. Merlin uses W/S cyclic, A/D yaw and Space/C collective. Oriole adds Z/X strafe and Space/C vertical translation.",
+        "sources": [
+          "Examples/Vehicles/VEHICLE_TEMPLATE_LIBRARY.md"
+        ]
+      },
+      {
+        "id": "cockpit",
+        "topics": [
+          "cockpit camera",
+          "driver view",
+          "pilot seat",
+          "camera in van"
+        ],
+        "answer": "Select the vehicle chassis or a visual part and expand Cockpit Camera in the Scene Inspector. Enable Preview Cockpit and adjust position, orientation and vertical FOV. To use a view you have positioned, leave preview and choose Set From View. Board and press Tab in Test Game to verify it.",
+        "sources": [
+          "Examples/Vehicles/VEHICLE_TEMPLATE_LIBRARY.md"
+        ]
+      }
+    ]
+  }
+]

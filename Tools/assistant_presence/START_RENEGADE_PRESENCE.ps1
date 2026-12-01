@@ -27,7 +27,7 @@ if($knowledge){
 }
 if(-not $knowledge){
  if(Test-RenegadePortOccupied -Port 18384){throw 'Knowledge service port is occupied by another service.'}
- $proc=Start-Process $python -ArgumentList @('-u',('"'+$bridge+'"'),'--repo',('"'+(Join-Path $repo 'KnowledgeSource')+'"'),'--db',('"'+(Join-Path $repo 'BUILD\assistant_knowledge.sqlite')+'"')) -WorkingDirectory $repo -WindowStyle Hidden -RedirectStandardOutput "$repo\BUILD\knowledge-out.log" -RedirectStandardError "$repo\BUILD\knowledge-err.log" -PassThru
+ $proc=Start-Process $python -ArgumentList @('-u',('"'+$bridge+'"'),'--repo',('"'+(Join-Path $repo 'KnowledgeSource')+'"'),'--db',('"'+(Join-Path $repo 'BUILD\assistant_knowledge.sqlite')+'"'),'--evidence-model-port','18386') -WorkingDirectory $repo -WindowStyle Hidden -RedirectStandardOutput "$repo\BUILD\knowledge-out.log" -RedirectStandardError "$repo\BUILD\knowledge-err.log" -PassThru
  for($i=0;$i -lt 60;$i++){if(Healthy 18384){break};if($proc.HasExited){throw 'Knowledge service failed to start.'};Start-Sleep -Milliseconds 250}
  if(-not(Healthy 18384)){throw 'Knowledge service did not become ready.'}
 }

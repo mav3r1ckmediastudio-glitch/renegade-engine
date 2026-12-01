@@ -2,6 +2,23 @@
 
 1 December 2026. This baseline asks one creator question for each feature in the readiness matrix. The 103 questions span 43 subsystems. An on-topic response here establishes coverage of that question only. It does not establish coverage of a whole feature, related questions or the installed Studio dock.
 
+## Current offline creator coverage
+
+The December creator index contains one authored entry for each of the 103 audit IDs in 43 subsystems. It includes additional details, selected creator-manual passages and the declared controls of all 68 stock Lua scripts. The tracked reference library can be searched offline, including earlier PR documents.
+
+On DESIGN, a fresh Git-free staging directory ran the normal companion chat function, packaged Python bridge, bundled Node, llama.cpp, Qwen 4B and its character adapter. All 103 feature questions and 15 additional creator questions returned cited answers containing an expected term. The weapon, NPC, roughness, pickup, garage door, trunk collision and rendering answers were also inspected for relevance. This test exercises chat services. Clicking through the procedures in Studio and independent clean-machine acceptance are separate tests.
+
+Use a local approved AssistantRuntime directory with free companion ports.
+
+~~~powershell
+python Tools/assistant_knowledge/knowledge.py build
+python Tests/AssistantOfflineCreatorAcceptance.py --database BUILD/assistant_knowledge.sqlite --runtime <AssistantRuntime-directory> --output BUILD/creator-offline-acceptance
+~~~
+
+The receipt records each question, complete answer, sources and latency. The normal assistant workflow CTest also exercises the 103 topics with the model disabled.
+
+## Historical baseline
+
 ## Results
 
 17 questions received an on-topic sourced answer. Six received a source-backed answer about a different task, 36 received no cited answer, and 44 missed the engine-help route. The four previous misses for meteor strikes, grass, the minimap and footstep sounds now have source-pinned walkthroughs and Git-free package regression cases.

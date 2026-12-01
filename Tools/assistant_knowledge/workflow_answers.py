@@ -20,12 +20,14 @@ except ImportError:
 HERE=Path(__file__).resolve().parent
 WORKFLOWS=HERE/"workflows.json"
 
-def is_workflow_question(question: str) -> bool:
+def is_workflow_question(question: str, *, applicable_only=False) -> bool:
     # Route a recognised request to the verifier even when its evidence is stale.
     try:
         tasks = json.loads(WORKFLOWS.read_text(encoding="utf-8"))["workflows"]
         return any(re.search(pattern, question, re.IGNORECASE)
-                   for task in tasks for pattern in task["match"])
+                   for task in tasks if not applicable_only or not any(
+                       re.search(p,question,re.IGNORECASE) for p in task.get("exclude",[]))
+                   for pattern in task["match"])
     except (OSError, ValueError, KeyError, TypeError, re.error):
         return False
 

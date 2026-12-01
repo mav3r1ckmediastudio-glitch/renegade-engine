@@ -2,6 +2,14 @@
 
 The internal alpha uses the SQLite knowledge build for feature catalogue entries, curated facts, workflow recipes, guide evidence and reference passages. Edit the maintained source definitions, rebuild the database for the intended revision and run the package and workflow tests. The companion uses the workflow patterns to route questions; the bridge retrieves the indexed recipe and checks its evidence. See [the coverage audit](../../docs/ASSISTANT_ALPHA_COVERAGE.md) for the creator questions and gaps.
 
+## Offline creator answers
+
+Run `python Tools/assistant_knowledge/knowledge.py build`. The release packager stages the database at `BUILD/assistant_knowledge.sqlite` and pins its SHA-256 to the source revision. The assistant reads it on the tester's PC.
+
+The entries in `creator_topics.json` cover the readiness matrix. Each has source references, search topics and a creator answer. The builder also extracts selected manual sections and the names, descriptions and properties declared by stock Lua scripts. It checks feature IDs and section names during compilation. Update the entry when its workflow changes. Ask "Search the local docs for ..." to see labelled reference excerpts, including historical records.
+
+Source-checked workflows retain precedence. For other creator questions, the local model can expand unfamiliar wording and select one or two passages. The companion displays the selected local text and source identifiers. When the model is unavailable the bridge can use direct search results. See the coverage audit for the portable acceptance command.
+
 **Current integrated baseline:** main 618b231, 10 November 2026.
 The knowledge/assistant source is integrated, including packaging and Studio
 transport work consolidated through #184 and later recovery. The RA-01 prototype

@@ -1,0 +1,315 @@
+{
+  "REN-FLW-001": [
+    "Story Flow"
+  ],
+  "REN-CORE-001": [
+    "Studio"
+  ],
+  "REN-GFX-001": [
+    "DX12"
+  ],
+  "REN-GFX-002": [
+    "Vulkan"
+  ],
+  "REN-GFX-003": [
+    "Windows"
+  ],
+  "REN-SCN-001": [
+    "component"
+  ],
+  "REN-SCN-002": [
+    "child"
+  ],
+  "REN-REN-001": [
+    "roughness"
+  ],
+  "REN-REN-002": [
+    "Light Picker"
+  ],
+  "REN-REN-003": [
+    "Path Trace"
+  ],
+  "REN-REN-004": [
+    "grid"
+  ],
+  "REN-PRJ-002": [
+    "layout",
+    "width"
+  ],
+  "REN-PHY-001": [
+    "Break Speed",
+    "Breakables"
+  ],
+  "REN-ANI-001": [
+    "Retarget"
+  ],
+  "REN-WLD-001": [
+    "DRAW RIVER"
+  ],
+  "REN-FX-001": [
+    "Particle"
+  ],
+  "REN-AUD-001": [
+    "3D Sound"
+  ],
+  "REN-INP-001": [
+    "GameplayInput.renegade-input"
+  ],
+  "REN-SCR-001": [
+    "Meteor"
+  ],
+  "REN-SER-001": [
+    "Ctrl+S",
+    "Save As"
+  ],
+  "REN-IMP-001": [
+    "OBJ"
+  ],
+  "REN-EDT-001": [
+    "Wicked Editor"
+  ],
+  "REN-PRJ-001": [
+    "Project Hub"
+  ],
+  "REN-ID-001": [
+    "identity"
+  ],
+  "REN-UI-001": [
+    "right"
+  ],
+  "REN-RUN-003": [
+    "button"
+  ],
+  "REN-ID-002": [
+    "transaction"
+  ],
+  "REN-DEP-001": [
+    "dependenc"
+  ],
+  "REN-AST-001": [
+    "Asset Browser"
+  ],
+  "REN-AST-002": [
+    "registry"
+  ],
+  "REN-AST-003": [
+    "source"
+  ],
+  "REN-AST-004": [
+    "source"
+  ],
+  "REN-AST-005": [
+    "reimport"
+  ],
+  "REN-BLD-001": [
+    "Build Windows Game"
+  ],
+  "REN-AST-006": [
+    "Asset Browser"
+  ],
+  "REN-REN-005": [
+    "SSGI"
+  ],
+  "REN-PLY-001": [
+    "Content/Player"
+  ],
+  "REN-DIAG-001": [
+    "RuntimeBootstrap.log"
+  ],
+  "REN-NAV-001": [
+    "Refresh Path"
+  ],
+  "REN-MED-001": [
+    "Adopt MP4"
+  ],
+  "REN-REN-006": [
+    "blend"
+  ],
+  "REN-AI-001": [
+    "wander"
+  ],
+  "REN-AI-006": [
+    "Actions"
+  ],
+  "REN-AI-007": [
+    "crossfade"
+  ],
+  "REN-PLY-002": [
+    "arms"
+  ],
+  "REN-EQP-001": [
+    "Starting Equipment"
+  ],
+  "REN-PRJTL-001": [
+    "Hitscan"
+  ],
+  "REN-REN-007": [
+    "Milky Way"
+  ],
+  "REN-EDITOR-PROBE-20261023": [
+    "Environment Probe"
+  ],
+  "REN-REN-010": [
+    "formation"
+  ],
+  "REN-REN-011": [
+    "Storm"
+  ],
+  "REN-REN-012": [
+    "thunder"
+  ],
+  "REN-INV-001": [
+    "container"
+  ],
+  "REN-REN-VSYNC-001": [
+    "VSync"
+  ],
+  "REN-UX-TEST-001": [
+    "snapshot"
+  ],
+  "REN-EDIT-SEL-001": [
+    "Group"
+  ],
+  "REN-REN-014": [
+    "preset"
+  ],
+  "REN-PFX-PICKER-001": [
+    "stationary"
+  ],
+  "REN-PFX-FIELDS-001": [
+    "field"
+  ],
+  "REN-PFX-TEXTURES-001": [
+    "Included"
+  ],
+  "REN-PFX-LUA-001": [
+    "renegade.particles"
+  ],
+  "REN-PFX-LIFE-001": [
+    "Lifetime"
+  ],
+  "REN-PFX-SHAPE-TIME-001": [
+    "Shapes"
+  ],
+  "REN-PREFAB-FUNCTIONAL-001": [
+    "prefab"
+  ],
+  "REN-DIALOGUE-001": [
+    "Save & attach"
+  ],
+  "REN-UI-COHESION-001": [
+    "Add menu"
+  ],
+  "REN-UI-ICON-001": [
+    "tooltip"
+  ],
+  "REN-UI-WIREFRAME-001": [
+    "Wireframe"
+  ],
+  "REN-TER-PROP-001": [
+    "mix"
+  ],
+  "REN-TER-PROP-P3-001": [
+    "capsule"
+  ],
+  "REN-TEX-T1-001": [
+    "resident"
+  ],
+  "REN-TER-PROP-P4-001": [
+    "draw distance"
+  ],
+  "REN-VEG-001": [
+    "Meadow"
+  ],
+  "REN-TRN-GROUND-001": [
+    "rock"
+  ],
+  "REN-VEG-002": [
+    "Meadow"
+  ],
+  "REN-VEG-003": [
+    "clover"
+  ],
+  "REN-UI-BASIC-PAUSE-001": [
+    "button"
+  ],
+  "REN-UI-PALETTE-001": [
+    "swatch"
+  ],
+  "REN-UI-BUTTON-AUDIO-001": [
+    "default"
+  ],
+  "REN-UI-BACKGROUND-001": [
+    "background"
+  ],
+  "REN-UI-PREVIEW-001": [
+    "Preview"
+  ],
+  "REN-UI-CAMERA-001": [
+    "camera"
+  ],
+  "REN-UI-LOADING-MEDIA": [
+    "Hint"
+  ],
+  "REN-UI-CAROUSEL-001": [
+    "caption"
+  ],
+  "REN-UI-LIQUID-001": [
+    "Liquid"
+  ],
+  "REN-UI-GEOMETRY-001": [
+    "manual"
+  ],
+  "REN-UI-GUIDANCE-001": [
+    "F1"
+  ],
+  "REN-UI-NAV-001": [
+    "World navigation"
+  ],
+  "REN-UI-LOCATION-ZONE-001": [
+    "Show location name nearby"
+  ],
+  "REN-ZON-001": [
+    "zone"
+  ],
+  "REN-WPN-001": [
+    "PSP"
+  ],
+  "REN-UI-AMMO-001": [
+    "Ammo counter"
+  ],
+  "REN-UI-MINIMAP-001": [
+    "minimap"
+  ],
+  "REN-UI-HURT-001": [
+    "hurt feedback"
+  ],
+  "REN-AUD-FOOTSTEPS": [
+    "metal"
+  ],
+  "REN-NPC-WPN-001": [
+    "Open Weapon Setup"
+  ],
+  "REN-NPC-LOOT-001": [
+    "Equip"
+  ],
+  "REN-NPC-GIB-001": [
+    "gibs"
+  ],
+  "REN-CAMPAIGN-SAVE-001": [
+    "Load"
+  ],
+  "REN-LOOT-002": [
+    "loot table"
+  ],
+  "REN-WPN-STOCK-001": [
+    "stock weapon"
+  ],
+  "REN-WPN-WIZ-001": [
+    "Back to Studio",
+    "Weapon Editor"
+  ],
+  "REN-VEH-WIZ-001": [
+    "Vehicle Setup Wizard"
+  ]
+}

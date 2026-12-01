@@ -70,11 +70,11 @@
       "sources": [
         {
           "path": "EngineBridge/include/renegade/bridge/SelectionService.h",
-          "needle": "bool HasSelection() const noexcept;"
+          "needle": "bool HasSelection() const noexcept { return !entities_.empty(); }"
         },
         {
           "path": "EngineBridge/include/renegade/bridge/SelectionService.h",
-          "needle": "SelectedEntity() const noexcept;"
+          "needle": "SelectedEntity() const noexcept { return entities_.empty()?wi::ecs::INVALID_ENTITY:entities_.back(); }"
         }
       ],
       "topic_pattern": "\\b(my selection|(?:selected|current) (?:object|entity|selection)|see my scene)\\b"
@@ -241,11 +241,11 @@
         "single",
         "multiple"
       ],
-      "answer": "A newly authored weapon binding with one launch point automatically selects that point. The Firing policy dropdown is normally hidden when only one point is available; when there are multiple authored points it exposes Selected spawn point, Alternate between two and Both together. If a saved multi-point policy needs repair, the dropdown may remain visible.",
+      "answer": "A newly authored weapon binding with one launch point automatically selects that point. The Firing policy dropdown is normally hidden when only one point is available; for a non-storm binding with multiple authored points it exposes Selected spawn point, Alternate between two and Both together. If a saved multi-point policy needs repair, the dropdown may remain visible.",
       "sources": [
         {
           "path": "Studio/src/PlayerProjectileEditor.cpp",
-          "needle": "const bool multiple=projectileAvailableSocketCount_>1;"
+          "needle": "const bool multiple=projectileAvailableSocketCount_>1 && !storm;"
         },
         {
           "path": "Studio/src/PlayerProjectileEditor.cpp",

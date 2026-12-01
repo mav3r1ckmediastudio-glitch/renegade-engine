@@ -1,3 +1,9 @@
+# Offline assistant for the full readiness audit | 1 December 2026
+
+Locate the implementation with `git log -1 -- Tools/assistant_knowledge/creator_help.py`. The previous checkpoint was 17b3904ce61376ae456af2f0a8a93b0516fd322e. The creator compiler, topic registry, bridge, companion and portable launcher now serve 103 audited features, 43 subsystems, 68 stock scripts and selected manual sections. Current Studio source corrected the older path-tracing audit. Two stale fact checks were refreshed against their implementations.
+
+Build with `python Tools/assistant_knowledge/knowledge.py build`. Run `ctest --test-dir BUILD/release -C Release -j 1 -R "Renegade(RA02AssistantSourceContract|AssistantRiverKnowledgeTests|AssistantPackagedKnowledgeTests|RecoveryAlphaPackageTests|AssistantWorkflowSuite|AssistantClientRecoveryRouting)$" --output-on-failure`. Follow docs/ASSISTANT_ALPHA_COVERAGE.md to run the real-model test. Its 118-question receipt is BUILD/creator-offline-acceptance/assistant-creator-model-smoke.json. Tests use the real companion chat entry point in a fresh Git-free stage on DESIGN. Final Studio package and independent clean-machine acceptance remain open. Alpha packaging and hosted CI remain paused. Private model files and test fixtures stay local.
+
 # Assistant knowledge database | 1 December 2026
 
 The normal database build now stores 103 audited features across 43 subsystems and 43 authored workflows. The bridge uses indexed recipes and checks the source registry, guide, receipt and code evidence. The catalogue supports subsystem discovery and lookup by feature ID. Its audit records are reference material. See docs/ASSISTANT_ALPHA_COVERAGE.md for the remaining natural-language coverage gaps.

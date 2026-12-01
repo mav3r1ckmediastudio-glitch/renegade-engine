@@ -1,0 +1,69 @@
+"""Offline guide retrieval through the same bridge shipped with the companion."""
+import json
+import os
+import sqlite3
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "Tools/assistant_knowledge"))
+import bridge_server
+import creator_help
+
+DB = Path(os.environ.get("RENEGADE_KNOWLEDGE_TEST_DB", ROOT / "BUILD/assistant_knowledge.sqlite"))
+
+
+def chat(*questions):
+    return bridge_server.process_chat(
+        {"messages": [{"role": "user", "content": q} for q in questions], "lookup_only": True},
+        ROOT, DB, qwen_port=1,
+    )
+
+
+class CreatorHelpTests(unittest.TestCase):
+    def test_full_feature_register_has_usable_answers(self):
+        with sqlite3.connect(DB) as db:
+            expected = set(db.execute("SELECT id FROM audited_features"))
+            actual = set(db.execute("SELECT key FROM creator_entries WHERE kind='guide'"))
+            self.assertEqual(actual, expected)
+        folder = Path(__file__).parent
+        questions = json.loads((folder / "readiness_questions.json").read_text())
+        checks = json.loads((folder / "readiness_answer_terms.json").read_text())
+        self.assertEqual(set(checks), set(questions))
+        for feature, question in questions.items():
+            with self.subTest(feature=feature):
+                response = chat(question)
+                self.assertEqual(response["route"], "local_verified_knowledge")
+                answer = response["answer"].lower()
+                self.assertIn("[source:", answer)
+                self.assertTrue(any(term.lower() in answer.split("[source:")[0] for term in checks[feature]), answer)
+
+    def test_player_setup_and_followup(self):
+        q = "how do i setup a weapon for the player?"
+        for response in (chat(q), chat(q,"Where do I click?")):
+            self.assertIn("Back to Studio",response["answer"])
+            self.assertIn("Add > Weapon Editor",response["answer"])
+
+    def test_stock_script_uses_real_property_labels(self):
+        answer = chat("What properties does the Rising Garage Door script expose?")["answer"]
+        for term in ("Height","Beam Start","Beam End","GarageDoor.lua"):
+            self.assertIn(term,answer)
+
+    def test_off_topic_and_unshipped_targets(self):
+        self.assertEqual(chat("Can I order a pizza?")["route"],"no_engine_match")
+        self.assertNotIn("[Source:",chat("Can the engine deploy to PlayStation 8?")["answer"])
+
+    def test_invalid_model_selection_cannot_create_controls_or_citations(self):
+        entries = [creator_help.Entry("one","guide","a","Known text",["guide.md"],True)]
+        for value in (["invented answer"],[0],[1,999],{"id":1},[True]):
+            with self.subTest(value=value), patch.object(creator_help,"model_json",return_value=value):
+                self.assertIsNone(creator_help.choose_evidence("question",entries,1,1))
+        with patch.object(creator_help,"model_json",return_value=[1]):
+            self.assertEqual(creator_help.choose_evidence("question",entries,1,1),entries)
+
+    def test_reference_search_is_labelled(self):
+        answer=chat("Search the local docs for vegetation presets")["answer"]
+        self.assertIn("reference excerpts",answer)
+        self.assertIn("[Source:",answer)

@@ -24,7 +24,7 @@ async function askQwenStream(history,{signal,onDelta=()=>{},onMeta=()=>{},maxTok
  const knowledge=await answerVerified(turns,{signal});
  if(knowledge){
   onDelta(knowledge.answer);
-  return {...knowledge,adapter:'renegade-verified',verified:true,streaming:false};
+  return {...knowledge,adapter:'renegade-verified',verified:knowledge.policy==='source-verified',streaming:false};
  }
  const started=performance.now();
  const request=Buffer.from(JSON.stringify({messages:turns,personality:instructionsFor(history),max_tokens:Math.max(64,Math.min(320,maxTokens))}),'utf8');
