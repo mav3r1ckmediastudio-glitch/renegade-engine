@@ -6,7 +6,7 @@
 
 The December creator index contains one authored entry for each of the 103 audit IDs in 43 subsystems. It includes additional details, selected creator-manual passages and the declared controls of all 68 stock Lua scripts. The tracked reference library can be searched offline, including earlier PR documents.
 
-On DESIGN, a fresh Git-free staging directory ran the normal companion chat function, packaged Python bridge, bundled Node, llama.cpp, Qwen 4B and its character adapter. All 103 feature questions and 15 additional creator questions returned cited answers containing an expected term. The weapon, NPC, roughness, pickup, garage door, trunk collision and rendering answers were also inspected for relevance. This test exercises chat services. Clicking through the procedures in Studio and independent clean-machine acceptance are separate tests.
+On DESIGN, a fresh Git-free staging directory ran the normal companion chat function, packaged Python bridge, bundled Node, llama.cpp, Qwen 4B and its character adapter. The initial 103 feature questions and 15 additional creator questions returned cited answers containing an expected term at eaf32ed7. The suite also probes carrying items into another level and giving a guard a gun, for 120 questions in total. The weapon, NPC, roughness, pickup, garage door, trunk collision and rendering answers were also inspected for relevance. This test exercises chat services. Clicking through the procedures in Studio and independent clean-machine acceptance are separate tests.
 
 Use a local approved AssistantRuntime directory with free companion ports.
 

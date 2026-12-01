@@ -94,6 +94,8 @@ with tempfile.TemporaryDirectory(prefix='creator-offline-',dir=out) as tmp, Exit
     for feature, question in questions.items():
         sample.append((question,expected[feature]))
     sample.extend([
+      ("What do I choose to keep my item when I move to another level?", ["carry over", "travel with"]),
+      ("How do I give a guard a gun?", ["Open Weapon Setup"]),
       ("How do I make a health potion?", ["Restore Health"]),
       ("How do I preview a whole day of sunlight?", ["PLAY DAY"]),
       ("Search the local docs for grass presets", ["reference excerpts"]),

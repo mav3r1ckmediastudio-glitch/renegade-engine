@@ -46,6 +46,10 @@ class CreatorHelpTests(unittest.TestCase):
             self.assertIn("Back to Studio",response["answer"])
             self.assertIn("Add > Weapon Editor",response["answer"])
 
+    def test_player_state_and_npc_equipment_have_distinct_owners(self):
+        self.assertIn("carry over", chat("What do I choose to keep my item when I move to another level?")["answer"])
+        self.assertIn("Open Weapon Setup", chat("How do I give a guard a gun?")["answer"])
+
     def test_stock_script_uses_real_property_labels(self):
         answer = chat("What properties does the Rising Garage Door script expose?")["answer"]
         for term in ("Height","Beam Start","Beam End","GarageDoor.lua"):

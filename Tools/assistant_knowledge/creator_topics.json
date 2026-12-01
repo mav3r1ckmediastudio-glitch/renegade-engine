@@ -1309,7 +1309,9 @@
       "NPC weapon",
       "arm enemy",
       "give enemy gun",
-      "fit soldier weapon"
+      "fit soldier weapon",
+      "NPC gun fit",
+      "guard rifle fit"
     ],
     "answer": "Place and select the prepared character, then open Character Inspector > Combat > Open Weapon Setup. Choose Wizard or Add Weapon from Library and select a published player weapon with a separate world model. Check the fit and clips, set the cues, and save or publish the equipped prefab.",
     "sources": [
@@ -1365,9 +1367,12 @@
       "resume campaign",
       "between levels",
       "load progress",
-      "inventory carry over"
+      "inventory carry over",
+      "item next level",
+      "keep inventory between levels",
+      "carry ammunition across levels"
     ],
-    "answer": "Use the project's SaveGame and Load screens. A campaign slot retains the Story Flow position, backpack, equipped slot, individual ammunition and health. Chests, dead NPCs and pickups are stored for their own level. The title Load screen resumes the saved node after a restart.",
+    "answer": "When Story Flow takes the player into another level, their backpack, numbered gear slots, equipped weapon, individual ammunition and health carry over automatically. Each level keeps its own chests, dead NPCs, collected pickups and remaining drops. SaveGame writes the campaign slot. Load from the title or in-game Load screen to resume that Story Flow position after a restart.",
     "sources": [
       "docs/ARCHITECTURE.md"
     ],

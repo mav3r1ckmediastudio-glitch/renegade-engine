@@ -54,11 +54,13 @@ current engine renegade studio alpha game level""".split())
 SYNONYMS = {"setup":"fit", "gun":"weapon", "firearm":"weapon", "guns":"weapon",
             "colours":"colour", "colors":"colour", "color":"colour", "keybind":"binding",
             "settings":"setting", "configure":"fit", "configuring":"fit", "armour":"armor",
-            "characters":"character", "enemies":"enemy", "mob":"npc", "enemy":"npc",
-            "avatar":"player", "guided":"wizard", "wizardry":"wizard", "rerolling":"reroll", "jumping":"jump", "bindings":"binding", "textures":"texture", "shutter":"garage", "stalks":"trunk", "gunplay":"weapon", "shuffling":"shuffle", "firstperson":"fps",
+            "characters":"character", "guard":"npc", "soldier":"npc", "enemies":"enemy", "mob":"npc", "enemy":"npc",
+            "avatar":"player", "guided":"wizard", "wizardry":"wizard", "rerolling":"reroll", "jumping":"jump", "bindings":"binding", "textures":"texture", "shutter":"garage", "faster":"speed", "slower":"speed", "stalks":"trunk", "gunplay":"weapon", "shuffling":"shuffle", "firstperson":"fps",
             "grasses":"grass", "children":"child", "meshes":"mesh"}
 
 def terms(text):
+    text = re.sub(r"\b(?:another|next|different|between|across) (?:story flow )?levels?\b",
+                  " leveltransition ", text, flags=re.I)
     text = re.sub(r"\bfirst[ -]person\b", "fps", text, flags=re.I)
     text = re.sub(r"\b(?:walk(?:ing)? (?:over|across)|run(?:ning)? over)\b", "touch", text, flags=re.I)
     tokens = []
@@ -210,6 +212,10 @@ def candidates(repo, database, question, *, broad=False):
         overlap = words & set(terms(row["answer"]))
         title_hits = max(len(words & a) for a in aliases)
         if row["kind"] == "passage":
+            generic = {"open","move","another","keep","select","set","choose","object","item","change",
+                       "click","tool","edit","enable","save","place","use","show","control","option"}
+            if not broad and not overlap - generic:
+                continue
             # Generic UI words alone are poor evidence for a manual paragraph.
             if not broad and (len(overlap)<2 or (len(overlap)/len(words)<0.4 and len(overlap)<3)):
                 continue
