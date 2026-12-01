@@ -1,532 +1,186 @@
 #pragma once
-
-#include <Windows.h>
+#include "StartupPresentation.h"
 #include <windowsx.h>
-
-#include <algorithm>
 #include <chrono>
-#include <string>
 #include <utility>
 
 namespace renegade::studio
 {
-    // Gate 2C final interactive identity screen.
-    //
-    // The generated motion plate remains purely visual. Once playback finishes,
-    // this Renegade-owned window draws an exact extracted final frame and all
-    // user-facing identity text/button natively so names and status copy are
-    // deterministic and sharp at the current window resolution.
     class StartupIdentityHandshake final
     {
+        using Clock=std::chrono::steady_clock;
     public:
-        StartupIdentityHandshake() = default;
-        ~StartupIdentityHandshake()
+        StartupIdentityHandshake()=default;
+        ~StartupIdentityHandshake(){Shutdown();}
+        StartupIdentityHandshake(const StartupIdentityHandshake&)=delete;
+        StartupIdentityHandshake& operator=(const StartupIdentityHandshake&)=delete;
+
+        [[nodiscard]] bool Start(HWND parent,const std::wstring& path,std::wstring name)
         {
             Shutdown();
-        }
-
-        StartupIdentityHandshake(const StartupIdentityHandshake&) = delete;
-        StartupIdentityHandshake& operator=(const StartupIdentityHandshake&) = delete;
-
-        [[nodiscard]] bool Start(
-            HWND parentWindow,
-            const std::wstring& backgroundBitmapPath,
-            std::wstring developerIdentity)
-        {
-            Shutdown();
-
-            if (parentWindow == nullptr || !IsWindow(parentWindow) ||
-                developerIdentity.empty() || !EnsureWindowClass())
-            {
-                return false;
-            }
-
-            parentWindow_ = parentWindow;
-            identity_ = std::move(developerIdentity);
-            backgroundBitmap_ = static_cast<HBITMAP>(LoadImageW(
-                nullptr,
-                backgroundBitmapPath.c_str(),
-                IMAGE_BITMAP,
-                0,
-                0,
-                LR_LOADFROMFILE | LR_CREATEDIBSECTION));
-
-            if (backgroundBitmap_ != nullptr)
-            {
-                BITMAP bitmap = {};
-                if (GetObjectW(backgroundBitmap_, sizeof(bitmap), &bitmap) == sizeof(bitmap))
-                {
-                    bitmapWidth_ = std::max(1, static_cast<int>(bitmap.bmWidth));
-                    bitmapHeight_ = std::max(1, static_cast<int>(bitmap.bmHeight));
-                }
-            }
-
-            window_ = CreateWindowExW(
-                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-                WindowClassName,
-                L"",
-                WS_POPUP,
-                0,
-                0,
-                1,
-                1,
-                parentWindow_,
-                nullptr,
-                GetModuleHandleW(nullptr),
-                this);
-            if (window_ == nullptr)
-            {
-                Shutdown();
-                return false;
-            }
-
-            startedAt_ = std::chrono::steady_clock::now();
-            active_ = true;
-            completed_ = false;
-            handoff_ = false;
-            hoverButton_ = false;
-            buttonEnabled_ = false;
-
+            if(!IsWindow(parent)||name.empty()||!Register())return false;
+            parent_=parent;identity_=std::move(name);(void)plate_.Load(path);
+            window_=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,ClassName,L"",WS_POPUP,
+                0,0,1,1,parent_,nullptr,GetModuleHandleW(nullptr),this);
+            if(!window_){Shutdown();return false;}
+            start_=Clock::now();active_=true;completed_=false;
             Resize();
-            ShowWindow(window_, SW_SHOWNOACTIVATE);
-            SetWindowPos(
-                window_,
-                HWND_TOP,
-                0,
-                0,
-                0,
-                0,
-                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            InvalidateRect(window_, nullptr, FALSE);
-            UpdateWindow(window_);
+            InvalidateRect(window_,nullptr,FALSE);UpdateWindow(window_);
             return true;
         }
-
         void Pump()
         {
-            if (!active_ || window_ == nullptr)
+            if(!active_||!window_)return;
+            if(!IsWindow(parent_))
+            {
+                active_=false;completed_=false;enabled_=hover_=pressed_=false;
                 return;
-
-            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now() - startedAt_);
-            const bool shouldEnable = elapsed.count() >= 850;
-            if (shouldEnable != buttonEnabled_)
-            {
-                buttonEnabled_ = shouldEnable;
-                InvalidateRect(window_, nullptr, FALSE);
             }
-            else if (elapsed.count() < 1200)
+            Resize();
+            const auto now=Clock::now();
+            if(!enabled_&&now-start_>=std::chrono::milliseconds(360)&&!completed_)
             {
-                // Animate the staged reveal of the native text/button without
-                // introducing a second rendering backend.
-                InvalidateRect(window_, nullptr, FALSE);
+                enabled_=true;InvalidateRect(window_,nullptr,FALSE);
             }
+            if(now-start_<std::chrono::milliseconds(420)&&now-lastPaint_>=std::chrono::milliseconds(15))
+                InvalidateRect(window_,nullptr,FALSE);
         }
-
         void Resize()
         {
-            if (window_ == nullptr || parentWindow_ == nullptr)
-                return;
-
-            RECT client = {};
-            if (!GetClientRect(parentWindow_, &client))
-                return;
-
-            POINT topLeft = { client.left, client.top };
-            POINT bottomRight = { client.right, client.bottom };
-            if (!ClientToScreen(parentWindow_, &topLeft) ||
-                !ClientToScreen(parentWindow_, &bottomRight))
+            if(!window_||!parent_)return;
+            RECT c{};POINT p{};
+            if(!GetClientRect(parent_,&c)||!ClientToScreen(parent_,&p))return;
+            if(IsIconic(parent_)||c.right<=0||c.bottom<=0){ShowWindow(window_,SW_HIDE);return;}
+            RECT r{};GetWindowRect(window_,&r);
+            if(r.left!=p.x||r.top!=p.y||r.right-r.left!=c.right||r.bottom-r.top!=c.bottom||!IsWindowVisible(window_))
             {
-                return;
+                SetWindowPos(window_,HWND_TOP,p.x,p.y,c.right,c.bottom,SWP_NOACTIVATE|SWP_SHOWWINDOW);
+                InvalidateRect(window_,nullptr,FALSE);
             }
-
-            const int width = std::max(1, static_cast<int>(bottomRight.x - topLeft.x));
-            const int height = std::max(1, static_cast<int>(bottomRight.y - topLeft.y));
-            SetWindowPos(
-                window_,
-                HWND_TOP,
-                topLeft.x,
-                topLeft.y,
-                width,
-                height,
-                SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            InvalidateRect(window_, nullptr, FALSE);
         }
-
         void BeginHandoff()
         {
-            if (!active_ || window_ == nullptr)
-                return;
-            handoff_ = true;
-            buttonEnabled_ = false;
-            hoverButton_ = false;
-            InvalidateRect(window_, nullptr, FALSE);
-            UpdateWindow(window_);
+            completed_=true;enabled_=false;pressed_=hover_=false;
+            // Keep the last welcome frame opaque; the iris transition takes over.
         }
-
+        [[nodiscard]] bool ActivateByKeyboard()
+        {
+            if(!active_||!enabled_||completed_)return false;
+            Accept();return true;
+        }
         void Shutdown()
         {
-            active_ = false;
-            buttonEnabled_ = false;
-            hoverButton_ = false;
-
-            if (window_ != nullptr)
-            {
-                DestroyWindow(window_);
-                window_ = nullptr;
-            }
-            if (backgroundBitmap_ != nullptr)
-            {
-                DeleteObject(backgroundBitmap_);
-                backgroundBitmap_ = nullptr;
-            }
-
-            parentWindow_ = nullptr;
-            identity_.clear();
-            bitmapWidth_ = 0;
-            bitmapHeight_ = 0;
-            buttonRect_ = {};
+            active_=false;enabled_=hover_=pressed_=false;
+            if(window_&&GetCapture()==window_)ReleaseCapture();
+            if(window_)DestroyWindow(window_);
+            window_=parent_=nullptr;plate_.Reset();base_.Reset();frame_.Reset();identity_.clear();
+            button_={};fit_={};completed_=false;
         }
-
-        [[nodiscard]] bool IsActive() const noexcept { return active_; }
-        [[nodiscard]] bool IsCompleted() const noexcept { return completed_; }
-        [[nodiscard]] bool HasBackgroundBitmap() const noexcept
-        {
-            return backgroundBitmap_ != nullptr;
-        }
-
+        [[nodiscard]] bool IsActive() const noexcept{return active_;}
+        [[nodiscard]] bool IsCompleted() const noexcept{return completed_;}
+        [[nodiscard]] bool IsInputReady() const noexcept{return active_&&enabled_&&!completed_;}
+        [[nodiscard]] bool HasBackgroundBitmap() const noexcept{return plate_.bitmap!=nullptr;}
     private:
-        static constexpr wchar_t WindowClassName[] = L"RenegadeStartupIdentityHandshake";
-
-        static bool EnsureWindowClass() noexcept
+        static constexpr wchar_t ClassName[]=L"RenegadeStartupIdentityHandshakeV512";
+        static bool Register()
         {
-            static const bool registered = []() {
-                WNDCLASSEXW windowClass = {};
-                windowClass.cbSize = sizeof(windowClass);
-                windowClass.style = CS_HREDRAW | CS_VREDRAW;
-                windowClass.lpfnWndProc = WindowProc;
-                windowClass.hInstance = GetModuleHandleW(nullptr);
-                windowClass.hCursor = LoadCursor(nullptr, IDC_ARROW);
-                windowClass.hbrBackground =
-                    reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
-                windowClass.lpszClassName = WindowClassName;
-
-                if (RegisterClassExW(&windowClass) != 0)
-                    return true;
-                return GetLastError() == ERROR_CLASS_ALREADY_EXISTS;
-            }();
-            return registered;
+            static const bool ready=[]{
+                WNDCLASSEXW wc{};wc.cbSize=sizeof(wc);wc.hInstance=GetModuleHandleW(nullptr);
+                wc.lpfnWndProc=Proc;wc.lpszClassName=ClassName;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);
+                return RegisterClassExW(&wc)!=0||GetLastError()==ERROR_CLASS_ALREADY_EXISTS;
+            }();return ready;
         }
-
-        static LRESULT CALLBACK WindowProc(
-            HWND window,
-            UINT message,
-            WPARAM wParam,
-            LPARAM lParam)
+        void Accept()
         {
-            StartupIdentityHandshake* self = reinterpret_cast<StartupIdentityHandshake*>(
-                GetWindowLongPtrW(window, GWLP_USERDATA));
-
-            if (message == WM_NCCREATE)
+            if(completed_||!enabled_)return;
+            completed_=true;enabled_=false;pressed_=hover_=false;
+            if(GetCapture()==window_)ReleaseCapture();
+            // Do not replace the accepted screen with a black handoff.
+            InvalidateRect(window_,nullptr,FALSE);UpdateWindow(window_);
+        }
+        static LRESULT CALLBACK Proc(HWND w,UINT msg,WPARAM wp,LPARAM lp)
+        {
+            auto self=reinterpret_cast<StartupIdentityHandshake*>(GetWindowLongPtrW(w,GWLP_USERDATA));
+            if(msg==WM_NCCREATE)
             {
-                const auto* create = reinterpret_cast<const CREATESTRUCTW*>(lParam);
-                self = static_cast<StartupIdentityHandshake*>(create->lpCreateParams);
-                SetWindowLongPtrW(
-                    window,
-                    GWLP_USERDATA,
-                    reinterpret_cast<LONG_PTR>(self));
+                self=static_cast<StartupIdentityHandshake*>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams);
+                SetWindowLongPtrW(w,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(self));
             }
-
-            if (self == nullptr)
-                return DefWindowProcW(window, message, wParam, lParam);
-
-            switch (message)
+            if(!self)return DefWindowProcW(w,msg,wp,lp);
+            switch(msg)
             {
-            case WM_PAINT:
-                self->Paint();
-                return 0;
-
-            case WM_ERASEBKGND:
-                return 1;
-
-            case WM_NCHITTEST:
-            {
-                if (!self->buttonEnabled_ || self->handoff_)
-                    return HTTRANSPARENT;
-                POINT point = {
-                    GET_X_LPARAM(lParam),
-                    GET_Y_LPARAM(lParam)
-                };
-                ScreenToClient(window, &point);
-                return PtInRect(&self->buttonRect_, point) ? HTCLIENT : HTTRANSPARENT;
-            }
-
+            case WM_PAINT:self->Paint();return 0;
+            case WM_ERASEBKGND:return 1;
+            case WM_NCHITTEST:return HTCLIENT;
+            case WM_MOUSEACTIVATE:return MA_NOACTIVATE;
             case WM_MOUSEMOVE:
             {
-                POINT point = {
-                    GET_X_LPARAM(lParam),
-                    GET_Y_LPARAM(lParam)
-                };
-                const bool hovering =
-                    self->buttonEnabled_ && PtInRect(&self->buttonRect_, point);
-                if (hovering != self->hoverButton_)
-                {
-                    self->hoverButton_ = hovering;
-                    InvalidateRect(window, &self->buttonRect_, FALSE);
-                }
-                TRACKMOUSEEVENT track = {};
-                track.cbSize = sizeof(track);
-                track.dwFlags = TME_LEAVE;
-                track.hwndTrack = window;
-                TrackMouseEvent(&track);
-                return 0;
+                POINT p{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
+                bool hover=self->enabled_&&PtInRect(&self->button_,p);
+                if(hover!=self->hover_){self->hover_=hover;InvalidateRect(w,&self->button_,FALSE);}
+                TRACKMOUSEEVENT t{sizeof(t),TME_LEAVE,w,0};TrackMouseEvent(&t);return 0;
             }
-
-            case WM_MOUSELEAVE:
-                if (self->hoverButton_)
-                {
-                    self->hoverButton_ = false;
-                    InvalidateRect(window, &self->buttonRect_, FALSE);
-                }
-                return 0;
-
+            case WM_MOUSELEAVE:self->hover_=false;InvalidateRect(w,&self->button_,FALSE);return 0;
+            case WM_LBUTTONDOWN:
+            {
+                POINT p{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
+                self->pressed_=self->enabled_&&PtInRect(&self->button_,p);
+                if(self->pressed_)SetCapture(w);
+                InvalidateRect(w,&self->button_,FALSE);return 0;
+            }
             case WM_LBUTTONUP:
             {
-                if (!self->buttonEnabled_ || self->handoff_)
-                    return 0;
-                POINT point = {
-                    GET_X_LPARAM(lParam),
-                    GET_Y_LPARAM(lParam)
-                };
-                if (PtInRect(&self->buttonRect_, point))
-                    self->completed_ = true;
+                POINT p{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
+                const bool activate=self->pressed_&&self->enabled_&&PtInRect(&self->button_,p);
+                self->pressed_=false;if(GetCapture()==w)ReleaseCapture();
+                if(activate)self->Accept();else InvalidateRect(w,&self->button_,FALSE);
                 return 0;
             }
-
+            case WM_CAPTURECHANGED:case WM_CANCELMODE:self->pressed_=false;InvalidateRect(w,&self->button_,FALSE);return 0;
             case WM_SETCURSOR:
-                if (self->hoverButton_ && self->buttonEnabled_)
+                SetCursor(LoadCursorW(nullptr,self->hover_&&self->enabled_?IDC_HAND:IDC_ARROW));return TRUE;
+            case WM_KEYDOWN:
+                if(wp==VK_RETURN&&!(lp&(1LL<<30))){(void)self->ActivateByKeyboard();return 0;}
+                break;
+            case WM_NCDESTROY:
+                SetWindowLongPtrW(w,GWLP_USERDATA,0);
+                if(self->window_==w)
                 {
-                    SetCursor(LoadCursor(nullptr, IDC_HAND));
-                    return TRUE;
+                    self->window_=nullptr;
+                    self->active_=self->completed_=self->enabled_=false;
+                    self->hover_=self->pressed_=false;
                 }
-                break;
-
-            default:
-                break;
+                return DefWindowProcW(w,msg,wp,lp);
+            default:break;
             }
-
-            return DefWindowProcW(window, message, wParam, lParam);
+            return DefWindowProcW(w,msg,wp,lp);
         }
-
-        static HFONT CreateUiFont(int pixelHeight, int weight)
-        {
-            return CreateFontW(
-                -std::max(10, pixelHeight),
-                0,
-                0,
-                0,
-                weight,
-                FALSE,
-                FALSE,
-                FALSE,
-                DEFAULT_CHARSET,
-                OUT_DEFAULT_PRECIS,
-                CLIP_DEFAULT_PRECIS,
-                CLEARTYPE_QUALITY,
-                FF_DONTCARE,
-                L"Segoe UI");
-        }
-
         void Paint()
         {
-            if (window_ == nullptr)
-                return;
-
-            PAINTSTRUCT paint = {};
-            HDC target = BeginPaint(window_, &paint);
-            if (target == nullptr)
-                return;
-
-            RECT client = {};
-            GetClientRect(window_, &client);
-            const int clientWidth = std::max(1, static_cast<int>(client.right - client.left));
-            const int clientHeight = std::max(1, static_cast<int>(client.bottom - client.top));
-
-            HBRUSH blackBrush = CreateSolidBrush(RGB(2, 3, 4));
-            FillRect(target, &client, blackBrush);
-            DeleteObject(blackBrush);
-
-            if (handoff_)
+            PAINTSTRUCT ps{};HDC dc=BeginPaint(window_,&ps);if(!dc)return;
+            RECT c{};GetClientRect(window_,&c);
+            const int w=std::max(1,int(c.right)),h=std::max(1,int(c.bottom));
+            if(base_.w!=w||base_.h!=h)
             {
-                EndPaint(window_, &paint);
-                return;
+                if(base_.Ensure(w,h))fit_=plate_.Draw(base_);
             }
-
-            RECT imageRect = client;
-            if (backgroundBitmap_ != nullptr && bitmapWidth_ > 0 && bitmapHeight_ > 0)
+            if(base_.pixels&&frame_.Ensure(w,h))
             {
-                const double scale = std::min(
-                    static_cast<double>(clientWidth) / static_cast<double>(bitmapWidth_),
-                    static_cast<double>(clientHeight) / static_cast<double>(bitmapHeight_));
-                const int width = std::max(1, static_cast<int>(bitmapWidth_ * scale));
-                const int height = std::max(1, static_cast<int>(bitmapHeight_ * scale));
-                imageRect.left = (clientWidth - width) / 2;
-                imageRect.top = (clientHeight - height) / 2;
-                imageRect.right = imageRect.left + width;
-                imageRect.bottom = imageRect.top + height;
-
-                HDC source = CreateCompatibleDC(target);
-                HGDIOBJ previousBitmap = SelectObject(source, backgroundBitmap_);
-                const int previousMode = SetStretchBltMode(target, HALFTONE);
-                StretchBlt(
-                    target,
-                    imageRect.left,
-                    imageRect.top,
-                    width,
-                    height,
-                    source,
-                    0,
-                    0,
-                    bitmapWidth_,
-                    bitmapHeight_,
-                    SRCCOPY);
-                SetStretchBltMode(target, previousMode);
-                SelectObject(source, previousBitmap);
-                DeleteDC(source);
+                frame_.CopyFrom(base_);button_=startup::EnterButton(fit_);
+                lastPaint_=Clock::now();
+                const double t=completed_?1.0:std::chrono::duration<double,std::milli>(lastPaint_-start_).count()/360.0;
+                startup::DrawWelcome(frame_,fit_,identity_,t,hover_,pressed_,enabled_||completed_);
+                BitBlt(dc,0,0,w,h,frame_.dc,0,0,SRCCOPY);
             }
-
-            const int imageWidth = std::max(1, static_cast<int>(imageRect.right - imageRect.left));
-            const int imageHeight = std::max(1, static_cast<int>(imageRect.bottom - imageRect.top));
-
-            // Hide the generated plate's non-authoritative bottom progress copy.
-            // All meaningful identity/status copy below is Renegade-rendered.
-            RECT identityPanel = {
-                imageRect.left + static_cast<int>(imageWidth * 0.235),
-                imageRect.top + static_cast<int>(imageHeight * 0.720),
-                imageRect.left + static_cast<int>(imageWidth * 0.765),
-                imageRect.top + static_cast<int>(imageHeight * 0.975)
-            };
-            HBRUSH panelBrush = CreateSolidBrush(RGB(5, 7, 9));
-            FillRect(target, &identityPanel, panelBrush);
-            DeleteObject(panelBrush);
-
-            HPEN accentPen = CreatePen(PS_SOLID, std::max(1, clientHeight / 720), RGB(210, 28, 38));
-            HGDIOBJ oldPen = SelectObject(target, accentPen);
-            MoveToEx(target, identityPanel.left + 24, identityPanel.top + 1, nullptr);
-            LineTo(target, identityPanel.right - 24, identityPanel.top + 1);
-            SelectObject(target, oldPen);
-            DeleteObject(accentPen);
-
-            const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-                std::chrono::steady_clock::now() - startedAt_).count();
-
-            SetBkMode(target, TRANSPARENT);
-            SetTextColor(target, RGB(238, 241, 244));
-
-            if (elapsed >= 180)
-            {
-                HFONT welcomeFont = CreateUiFont(std::max(24, clientHeight / 17), FW_SEMIBOLD);
-                HGDIOBJ oldFont = SelectObject(target, welcomeFont);
-                RECT welcomeRect = identityPanel;
-                welcomeRect.top += std::max(10, imageHeight / 42);
-                welcomeRect.bottom = welcomeRect.top + std::max(38, imageHeight / 10);
-                const std::wstring welcome = L"WELCOME, " + identity_;
-                DrawTextW(
-                    target,
-                    welcome.c_str(),
-                    static_cast<int>(welcome.size()),
-                    &welcomeRect,
-                    DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-                SelectObject(target, oldFont);
-                DeleteObject(welcomeFont);
-            }
-
-            if (elapsed >= 430)
-            {
-                HFONT statusFont = CreateUiFont(std::max(14, clientHeight / 38), FW_MEDIUM);
-                HGDIOBJ oldFont = SelectObject(target, statusFont);
-                SetTextColor(target, RGB(211, 34, 44));
-                RECT statusRect = identityPanel;
-                statusRect.top += std::max(54, imageHeight / 11);
-                statusRect.bottom = statusRect.top + std::max(26, imageHeight / 20);
-                const std::wstring status = L"RENEGADE  //  IDENTITY ACCEPTED";
-                DrawTextW(
-                    target,
-                    status.c_str(),
-                    static_cast<int>(status.size()),
-                    &statusRect,
-                    DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-                SelectObject(target, oldFont);
-                DeleteObject(statusFont);
-            }
-
-            const int buttonWidth = std::max(260, static_cast<int>(imageWidth * 0.30));
-            const int buttonHeight = std::max(52, static_cast<int>(imageHeight * 0.075));
-            const int buttonLeft = (clientWidth - buttonWidth) / 2;
-            const int buttonTop = identityPanel.bottom - buttonHeight - std::max(12, imageHeight / 34);
-            buttonRect_ = {
-                buttonLeft,
-                buttonTop,
-                buttonLeft + buttonWidth,
-                buttonTop + buttonHeight
-            };
-
-            if (elapsed >= 700)
-            {
-                const COLORREF fill = hoverButton_
-                    ? RGB(28, 8, 11)
-                    : RGB(9, 11, 14);
-                HBRUSH buttonBrush = CreateSolidBrush(fill);
-                FillRect(target, &buttonRect_, buttonBrush);
-                DeleteObject(buttonBrush);
-
-                HPEN buttonPen = CreatePen(
-                    PS_SOLID,
-                    std::max(1, clientHeight / 480),
-                    buttonEnabled_ ? RGB(226, 35, 47) : RGB(105, 31, 37));
-                oldPen = SelectObject(target, buttonPen);
-                HGDIOBJ oldBrush = SelectObject(target, GetStockObject(NULL_BRUSH));
-                Rectangle(
-                    target,
-                    buttonRect_.left,
-                    buttonRect_.top,
-                    buttonRect_.right,
-                    buttonRect_.bottom);
-                SelectObject(target, oldBrush);
-                SelectObject(target, oldPen);
-                DeleteObject(buttonPen);
-
-                HFONT buttonFont = CreateUiFont(std::max(16, clientHeight / 32), FW_MEDIUM);
-                HGDIOBJ oldFont = SelectObject(target, buttonFont);
-                SetTextColor(
-                    target,
-                    buttonEnabled_ ? RGB(244, 246, 248) : RGB(128, 132, 136));
-                const std::wstring buttonText = L"ENTER HUB";
-                DrawTextW(
-                    target,
-                    buttonText.c_str(),
-                    static_cast<int>(buttonText.size()),
-                    &buttonRect_,
-                    DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-                SelectObject(target, oldFont);
-                DeleteObject(buttonFont);
-            }
-
-            EndPaint(window_, &paint);
+            else FillRect(dc,&c,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+            EndPaint(window_,&ps);
         }
-
-        HWND parentWindow_ = nullptr;
-        HWND window_ = nullptr;
-        HBITMAP backgroundBitmap_ = nullptr;
+        HWND parent_=nullptr,window_=nullptr;
+        startup::Plate plate_;
+        startup::Surface base_,frame_;
+        RECT button_{},fit_{};
         std::wstring identity_;
-        int bitmapWidth_ = 0;
-        int bitmapHeight_ = 0;
-        RECT buttonRect_ = {};
-        bool active_ = false;
-        bool completed_ = false;
-        bool handoff_ = false;
-        bool hoverButton_ = false;
-        bool buttonEnabled_ = false;
-        std::chrono::steady_clock::time_point startedAt_{};
+        bool active_=false,completed_=false,enabled_=false,hover_=false,pressed_=false;
+        Clock::time_point start_{},lastPaint_{};
     };
 }

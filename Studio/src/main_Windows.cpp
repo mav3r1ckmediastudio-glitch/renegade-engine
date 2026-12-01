@@ -5,6 +5,7 @@
 #include "StartupIrisTransition.h"
 #include "StartupIdentityPrompt.h"
 #include "StartupMediaFoundationPlayer.h"
+#include "StartupInputRoute.h"
 #include "StudioUserPreferences.h"
 #include "RenegadeLivingPresenceLaunch.h"
 
@@ -182,6 +183,8 @@ namespace
             if (startupIrisTransitionActive && startupIrisTransition != nullptr)
             {
                 startupIrisTransition->Resize();
+                if (application != nullptr && !IsIconic(window))
+                    (void)renegade::bridge::TryBindDrawableNativeWindow(window, *application);
             }
             else if (startupHandshakeActive && startupIdentityHandshake != nullptr)
             {
@@ -216,6 +219,8 @@ namespace
             if (startupIrisTransitionActive && startupIrisTransition != nullptr)
             {
                 startupIrisTransition->Resize();
+                if (application != nullptr && !IsIconic(window))
+                    (void)renegade::bridge::TryBindDrawableNativeWindow(window, *application);
             }
             else if (startupHandshakeActive && startupIdentityHandshake != nullptr)
             {
@@ -256,8 +261,24 @@ namespace
             }
             break;
 
+        case WM_KEYDOWN:
+            if (startupMediaActive && startupPlayer)
+            {
+                if (renegade::studio::StartupMediaFoundationPlayer::IsSkipKey(wParam,lParam))
+                    (void)startupPlayer->RequestSkip();
+                return 0;
+            }
+            if (startupHandshakeActive || startupIrisTransitionActive)
+            {
+                if (startupHandshakeActive && startupIdentityHandshake &&
+                    wParam == VK_RETURN && !(lParam & (1LL << 30)))
+                    (void)startupIdentityHandshake->ActivateByKeyboard();
+                return 0;
+            }
+            break;
+
         case WM_CHAR:
-            if (startupIdentityActive || startupHandshakeActive ||
+            if (startupMediaActive || startupIdentityActive || startupHandshakeActive ||
                 startupIrisTransitionActive)
             {
                 return 0;
@@ -274,9 +295,11 @@ namespace
             return 0;
 
         case WM_MOUSEWHEEL:
+            if (startupMediaActive || startupHandshakeActive || startupIrisTransitionActive) return 0;
             if(renegade::studio::weapons::Wheel(window,wParam,lParam))return 0;
             return DefWindowProcW(window,message,wParam,lParam);
         case WM_INPUT:
+            if (startupMediaActive || startupHandshakeActive || startupIrisTransitionActive) return DefWindowProcW(window, message, wParam, lParam);
             wi::input::rawinput::ParseMessage(reinterpret_cast<void*>(lParam));
             return 0;
 
@@ -455,8 +478,11 @@ int APIENTRY wWinMain(
         {
             if (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
             {
-                TranslateMessage(&message);
-                DispatchMessageW(&message);
+                if (!renegade::studio::RouteStartupMediaInput(message, reveal))
+                {
+                    TranslateMessage(&message);
+                    DispatchMessageW(&message);
+                }
             }
             else
             {
@@ -466,10 +492,14 @@ int APIENTRY wWinMain(
         }
 
         startupMediaActive = false;
-        revealAcceptedHandoff = reveal.IsFinished() && !reveal.HasFailed();
+        revealAcceptedHandoff = (reveal.IsFinished() || reveal.IsSkipped()) && !reveal.HasFailed();
         if (reveal.HasFailed())
         {
             LogGate2A("MEDIA_FOUNDATION_REVEAL_FAILED // " + reveal.FailureReason());
+        }
+        else if (reveal.IsSkipped())
+        {
+            LogGate2A("MEDIA_FOUNDATION_REVEAL_SKIPPED");
         }
         else if (revealAcceptedHandoff)
         {
@@ -496,7 +526,7 @@ int APIENTRY wWinMain(
     renegade::studio::StartupIdentityPrompt identityPrompt;
     bool identityPromptHeld = false;
 
-    if (message.message != WM_QUIT && !developerIdentity.has_value())
+    if (renegade::studio::StartupWindowIsAlive(message, window) && !developerIdentity.has_value())
     {
         startupIdentityPrompt = &identityPrompt;
         if (identityPrompt.Start(window))
@@ -529,7 +559,7 @@ int APIENTRY wWinMain(
             startupIdentityActive = false;
             windowReadyForWicked = true;
 
-            if (message.message != WM_QUIT && identityPrompt.IsCompleted())
+            if (renegade::studio::StartupWindowIsAlive(message, window) && identityPrompt.IsCompleted())
             {
                 developerIdentity = identityPrompt.Identity();
                 identityPromptHeld = true;
@@ -561,7 +591,10 @@ int APIENTRY wWinMain(
 
     bool firstStudioFrameReady = false;
 
-    if (message.message != WM_QUIT && developerIdentity.has_value())
+    if (developerIdentity.has_value())
+        application->SetStartupDeveloperIdentity(std::filesystem::path(*developerIdentity).u8string());
+
+    if (renegade::studio::StartupWindowIsAlive(message, window) && developerIdentity.has_value())
     {
         const std::filesystem::path handshakeVideoPath =
             executableDirectory / L"Content" / L"startup" / L"renegade_identity_handshake_v1.mp4";
@@ -575,7 +608,7 @@ int APIENTRY wWinMain(
         startupPlayer = &handshakeVideo;
         LogGate2C("HANDSHAKE_MOTION_BEGIN");
         const bool handshakeVideoStarted =
-            handshakeVideo.Start(window, handshakeVideoPath.wstring());
+            handshakeVideo.Start(window, handshakeVideoPath.wstring(), false);
 
         bool handshakeMotionSucceeded = false;
         if (handshakeVideoStarted)
@@ -593,8 +626,11 @@ int APIENTRY wWinMain(
             {
                 if (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
                 {
-                    TranslateMessage(&message);
-                    DispatchMessageW(&message);
+                    if (!renegade::studio::RouteStartupMediaInput(message, handshakeVideo))
+                    {
+                        TranslateMessage(&message);
+                        DispatchMessageW(&message);
+                    }
                 }
                 else
                 {
@@ -603,11 +639,12 @@ int APIENTRY wWinMain(
                 }
             }
 
-            if (message.message != WM_QUIT && handshakeVideo.HasVideo())
+            if (message.message != WM_QUIT && handshakeVideo.HasVideo() && !handshakeVideo.IsSkipped())
             {
                 if (identityPromptHeld)
                 {
                     identityPrompt.Shutdown();
+                    renegade::studio::RestoreStartupKeyboardFocus(window);
                     identityPromptHeld = false;
                     LogGate2B("IDENTITY_PROMPT_RELEASED_TO_GATE2C");
                 }
@@ -620,8 +657,11 @@ int APIENTRY wWinMain(
             {
                 if (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
                 {
-                    TranslateMessage(&message);
-                    DispatchMessageW(&message);
+                    if (!renegade::studio::RouteStartupMediaInput(message, handshakeVideo))
+                    {
+                        TranslateMessage(&message);
+                        DispatchMessageW(&message);
+                    }
                 }
                 else
                 {
@@ -632,19 +672,22 @@ int APIENTRY wWinMain(
 
             startupMediaActive = false;
             handshakeMotionSucceeded =
-                handshakeVideo.IsFinished() && !handshakeVideo.HasFailed();
+                (handshakeVideo.IsFinished() || handshakeVideo.IsSkipped()) && !handshakeVideo.HasFailed();
             if (handshakeVideo.HasFailed())
             {
                 LogGate2C("HANDSHAKE_MOTION_FAILED // " + handshakeVideo.FailureReason());
+            }
+            else if (handshakeVideo.IsSkipped())
+            {
+                LogGate2C("HANDSHAKE_MOTION_SKIPPED");
             }
             else if (handshakeMotionSucceeded)
             {
                 LogGate2C("HANDSHAKE_MOTION_FINISHED");
             }
 
-            // Keep the player's final-black fade overlay until the exact final
-            // still + native Renegade UI is fully painted on top of it.
-            handshakeVideo.Shutdown(handshakeMotionSucceeded);
+            // Keep the final decoded frame alive until the native welcome surface
+            // has been painted; the handshake intentionally has no end fade.
         }
         else
         {
@@ -657,10 +700,12 @@ int APIENTRY wWinMain(
 
         renegade::studio::StartupIdentityHandshake handshakeUi;
         startupIdentityHandshake = &handshakeUi;
-        const bool handshakeUiStarted = handshakeUi.Start(
+        const bool handshakeUiStarted = renegade::studio::StartupWindowIsAlive(message, window) && handshakeUi.Start(
             window,
             handshakeFinalFramePath.wstring(),
             *developerIdentity);
+        // The welcome surface now covers the EVR before media teardown.
+        handshakeVideo.Shutdown(false);
 
         if (handshakeUiStarted)
         {
@@ -687,12 +732,16 @@ int APIENTRY wWinMain(
             if (revealAcceptedHandoff)
                 reveal.ReleaseFadeOverlay();
 
-            while (message.message != WM_QUIT && !handshakeUi.IsCompleted())
+            renegade::studio::RestoreStartupKeyboardFocus(window);
+            while (message.message != WM_QUIT && handshakeUi.IsActive() && !handshakeUi.IsCompleted())
             {
                 if (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
                 {
-                    TranslateMessage(&message);
-                    DispatchMessageW(&message);
+                    if (!renegade::studio::RouteStartupHandshakeInput(message, handshakeUi))
+                    {
+                        TranslateMessage(&message);
+                        DispatchMessageW(&message);
+                    }
                 }
                 else
                 {
@@ -701,11 +750,12 @@ int APIENTRY wWinMain(
                 }
             }
 
-            if (message.message != WM_QUIT && handshakeUi.IsCompleted())
+            if (renegade::studio::StartupWindowIsAlive(message, window) && handshakeUi.IsCompleted())
             {
                 LogGate2C("ENTER_HUB_ACCEPTED");
                 LogGate2D("ENTER_HUB_TRANSITION_REQUESTED");
 
+                application->SetStartupHubInputBlocked(true);
                 // Render the actual live Project Hub while Gate 2C still fully
                 // covers the client area. Gate 2D never transitions to a fake
                 // Hub image: the real Studio surface is already underneath.
@@ -718,7 +768,7 @@ int APIENTRY wWinMain(
                 startupIrisTransition = &irisTransition;
                 const bool irisTransitionStarted = irisTransition.Start(
                     window,
-                    handshakeFinalFramePath.wstring());
+                    handshakeFinalFramePath.wstring(), *developerIdentity);
 
                 if (irisTransitionStarted)
                 {
@@ -774,11 +824,16 @@ int APIENTRY wWinMain(
                     startupHandshakeActive = false;
                 }
 
-                windowReadyForWicked = true;
-                (void)renegade::bridge::TryBindDrawableNativeWindow(window, *application);
-                application->Run();
-                LogGate2D("HANDOFF_TO_LIVE_HUB");
-                LogGate2C("HANDOFF_TO_STUDIO");
+                application->SetStartupHubInputBlocked(false);
+                if (renegade::studio::StartupWindowIsAlive(message, window))
+                {
+                    renegade::studio::RestoreStartupKeyboardFocus(window);
+                    windowReadyForWicked = true;
+                    (void)renegade::bridge::TryBindDrawableNativeWindow(window, *application);
+                    application->Run();
+                    LogGate2D("HANDOFF_TO_LIVE_HUB");
+                    LogGate2C("HANDOFF_TO_STUDIO");
+                }
             }
             else if (message.message == WM_QUIT)
             {
@@ -802,20 +857,23 @@ int APIENTRY wWinMain(
             handshakeVideo.ReleaseFadeOverlay();
     }
 
-    if (message.message != WM_QUIT && identityPromptHeld)
+    if (renegade::studio::StartupWindowIsAlive(message, window) && identityPromptHeld)
     {
         // Gate 2C could not establish an owner surface. Keep the old Gate 2B
         // fail-open contract: render Studio first, then remove the opaque prompt.
+        renegade::studio::RestoreStartupKeyboardFocus(window);
         (void)renegade::bridge::TryBindDrawableNativeWindow(window, *application);
         application->Run();
         firstStudioFrameReady = true;
         identityPrompt.Shutdown();
+        renegade::studio::RestoreStartupKeyboardFocus(window);
         identityPromptHeld = false;
         LogGate2B("FIRST_STUDIO_FRAME_READY_BEHIND_PROMPT // Gate2C_fail_open=1");
     }
 
-    if (message.message != WM_QUIT && !firstStudioFrameReady)
+    if (renegade::studio::StartupWindowIsAlive(message, window) && !firstStudioFrameReady)
     {
+        renegade::studio::RestoreStartupKeyboardFocus(window);
         (void)renegade::bridge::TryBindDrawableNativeWindow(window, *application);
         application->Run();
         firstStudioFrameReady = true;

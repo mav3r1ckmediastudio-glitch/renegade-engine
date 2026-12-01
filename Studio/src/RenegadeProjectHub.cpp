@@ -576,6 +576,12 @@ namespace renegade::studio
             return;
         }
 
+        if (startupInputBlocked_)
+        {
+            hovered_ = HoverTarget::None;
+            actionGesture_.Cancel();
+            return;
+        }
         const XMFLOAT4 pointer = wi::input::GetPointer();
         const XMFLOAT2 basePointer = ToBase(pointer.x, pointer.y);
         hovered_ = !newProjectMode_ && ContainsBase(basePointer,LeftExit)

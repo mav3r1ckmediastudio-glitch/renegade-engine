@@ -81,6 +81,10 @@ namespace renegade::studio
         void OpenDialogueEditor()
         { if(session_) dialogueEditor_.Open(*session_,*this); }
         void SetLevelWorkspaceActive(bool active) noexcept { levelWorkspaceActive_ = active; }
+        void SetStartupHubInputBlocked(bool blocked) noexcept
+        { projectHubChrome_.SetStartupInputBlocked(blocked); }
+        void SetStartupDeveloperIdentity(const std::string& identity)
+        { projectHubChrome_.SetDeveloperIdentity(identity); }
         [[nodiscard]] bool SceneOverlaysVisible() const noexcept
         {
             return !cockpitPreviewCamera_ && CurrentSceneOverlayState().Visible();
@@ -2000,6 +2004,10 @@ namespace renegade::studio
     {
     public:
         void SetStartupScene(std::string filePath);
+        void SetStartupHubInputBlocked(bool blocked) noexcept
+        { renderer_.SetStartupHubInputBlocked(blocked); }
+        void SetStartupDeveloperIdentity(const std::string& identity)
+        { renderer_.SetStartupDeveloperIdentity(identity); }
         void DropScreenVideo(const std::string& file,float x,float y)
         {
             if (GetActivePath()==&screenEditorRenderer_) screenEditorRenderer_.DropVideo(file,x,y);
