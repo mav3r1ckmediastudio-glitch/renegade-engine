@@ -95,6 +95,21 @@ namespace renegade::studio
             if(completed_||!enabled_)return;
             completed_=true;enabled_=false;pressed_=hover_=false;
             if(GetCapture()==window_)ReleaseCapture();
+            // Enter Hub is an explicit user activation of Studio. The welcome
+            // itself deliberately does not activate on mouse-down; without
+            // focusing its owner here Wicked can skip every Hub render while
+            // the independent GDI iris opens over an untouched swapchain.
+            // Passive playback, resize and teardown must not do this.
+            if(IsWindow(parent_)&&IsWindowVisible(parent_)&&!IsIconic(parent_))
+            {
+                (void)SetForegroundWindow(parent_);
+                const HWND foreground=GetForegroundWindow();
+                if(foreground&&GetAncestor(foreground,GA_ROOTOWNER)==parent_)
+                {
+                    (void)SetActiveWindow(parent_);
+                    (void)SetFocus(parent_);
+                }
+            }
             // Do not replace the accepted screen with a black handoff.
             InvalidateRect(window_,nullptr,FALSE);UpdateWindow(window_);
         }

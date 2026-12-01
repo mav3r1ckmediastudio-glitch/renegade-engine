@@ -2,6 +2,7 @@
 #include <functional>
 #include "renegade/bridge/ModelImportCandidateService.h"
 #pragma once
+#include "StartupFrameActivity.h"
 #include "DialogueEditorWindow.h"
 #include "StudioUiPolicy.h"
 #include "renegade/bridge/ZoneService.h"
@@ -2032,6 +2033,13 @@ namespace renegade::studio
             UpdateCloudBodySelfTest();
             renderer_.UpdateLiveDiagnostics(GetActivePath() == &storyFlowRenderer_ ? "story_flow" :
                 GetActivePath() == &screenEditorRenderer_ ? "screen_editor" : "level_editor");
+        }
+
+        // Called only while a native startup cover blocks Hub input.
+        // Focus ownership remains independent of rendering the covered frame.
+        void RunCoveredStartupFrame()
+        {
+            startup::RunCoveredFrame(alwaysactive, [this] { Run(); });
         }
 
     private:
