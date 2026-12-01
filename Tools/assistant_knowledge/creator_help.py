@@ -261,6 +261,28 @@ def search_request(context, question):
         {"role": m["role"], "content": m["content"][:540]} for m in context["preceding"][-3:]]}
 
 
+def requested_wizard(question, repo, database):
+    words = set(terms(question))
+    if not words.intersection({"wizard","tour","walkthrough"}):
+        return None
+    weapon = bool(words.intersection({"weapon","pistol","rifle","knife","handgun","melee"}))
+    npc = bool(words.intersection({"npc","hostile","villain"}))
+    player = bool(words.intersection({"player","fps","firstperson"}))
+    owners = []
+    if weapon and not (player and npc):
+        owners.append("REN-NPC-WPN-001" if npc else "REN-WPN-WIZ-001")
+    if words.intersection({"vehicle","van","aircraft","car","chassis","truck"}):
+        owners.append("REN-VEH-WIZ-001")
+    if words.intersection({"hud","interface","minimap","carousel"}) or "ui designer" in question.lower():
+        owners.append("REN-UI-GUIDANCE-001")
+    if len(owners)!=1:
+        return None
+    for row in directory(repo,database,("guide",)):
+        if row["key"]==owners[0]:
+            return checked_entry(repo,row,True)
+    return None
+
+
 def previous_entries(repo, database, context):
     if not context:
         return []

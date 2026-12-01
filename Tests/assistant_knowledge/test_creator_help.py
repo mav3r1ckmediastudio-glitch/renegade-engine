@@ -126,6 +126,17 @@ class CreatorHelpTests(unittest.TestCase):
                 "lookup_only":True}, ROOT, DB, model_port=1)
             self.assertEqual(social["route"], "no_engine_match")
 
+    def test_generic_screen_language_does_not_change_wizard_owner(self):
+        for question,control in [
+            ("How do I get the guided setup for my player gun on screen?", "Wizard beside Back to Studio"),
+            ("Where is the wizard for fitting an NPC rifle?", "Open Weapon Setup"),
+            ("Which wizard sets up the chassis on my van?", "Vehicle Setup Wizard"),
+        ]:
+            with self.subTest(question=question):
+                result=chat(question)["answer"]
+                self.assertIn(control,result)
+                self.assertNotIn("Wizard beside Search",result)
+
     def test_off_topic_and_unshipped_targets(self):
         self.assertEqual(chat("Can I order a pizza?")["route"],"no_engine_match")
         self.assertNotIn("[Source:",chat("Can the engine deploy to PlayStation 8?")["answer"])

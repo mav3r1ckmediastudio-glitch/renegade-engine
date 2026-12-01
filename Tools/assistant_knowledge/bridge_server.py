@@ -105,6 +105,11 @@ def knowledge_reply(question: str, repo: Path, database: Path, model_port=None, 
         outside = re.sub(re.escape(label), "", question, flags=re.I)
         if outside != question and not re.search(r"\b(?:and|also|as well as|while|plus|versus)\b",outside,re.I):
             return recipe
+    # Each wizard belongs to a particular workspace. A generic word like
+    # "screen" must not redirect an explicit equipment request to UI Designer.
+    wizard = knowledge.creator_help.requested_wizard(question,repo,database)
+    if wizard and not re.search(r"\b(?:also|as well as|another task)\b",question,re.I):
+        return knowledge.creator_help.format_entries([wizard])
     # Keep routing prompts small while retaining whole prior replies for local provenance matching.
     request = knowledge.creator_help.search_request(context, question)
     multipart = bool(re.search(r"\b(?:and|plus|also|both|as well as|while|instead of|differ\w*|versus)\b", question, re.I))
