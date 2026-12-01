@@ -1,3 +1,4 @@
+#include "renegade/bridge/CharacterTextureArchive.h"
 #include <set>
 #include <unordered_set>
 #include "renegade/bridge/TerrainPropCollisionWorld.h"
@@ -179,6 +180,7 @@ namespace renegade::runtime
         const auto afterWaterfall=std::chrono::steady_clock::now();
         if(scenes_)riverFlow_.Prepare(*scene,scenes_->Revision(),paused_?0.f:dt);
         const auto afterRiver=std::chrono::steady_clock::now();
+        bridge::CaptureCharacterReviewFrame(GetRenderResult3D());
         if(const char* screenshot=std::getenv("RENEGADE_G13E14_PLAYER_CAPTURE")){
             static int frame=0;
             if(++frame==60){

@@ -1,3 +1,4 @@
+#include "renegade/bridge/CharacterTextureArchive.h"
 #include "WeaponWorkspace.h"
 #include "renegade/bridge/CharacterPrefabService.h"
 #include "renegade/bridge/WeaponCombatService.h"

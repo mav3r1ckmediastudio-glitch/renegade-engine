@@ -1,3 +1,4 @@
+#include "renegade/bridge/CharacterTextureArchive.h"
 #include "StudioApplication.h"
 #include "MarkerIconOverlay.h"
 
@@ -100,6 +101,13 @@ namespace renegade::studio
             terrainWorkspaceActive_ ? (vegetationWorkspace_ ? "vegetation" : "terrain") : environmentWorkspaceActive_ ? "environment" :
             renderWorkspaceActive_ ? "render" : "scene";
         const bool projectOpen = session_ && session_->Projects().HasProject();
+        if (projectOpen && levelEditor && std::getenv("RENEGADE_TRACE_CHARACTER_TEXTURES") &&
+            textureEvidenceRevision_ != session_->Scenes().Revision()) {
+            textureEvidenceRevision_=session_->Scenes().Revision();
+            bridge::RecordCharacterTextureEvidence(diagnosticService_, session_->Scenes().GetScene());
+        }
+        if (projectOpen && levelEditor && !projectHubVisible_)
+            bridge::CaptureCharacterReviewFrame(GetRenderResult3D());
         const auto selected = session_ ? session_->Selection().SelectedEntity() : wi::ecs::INVALID_ENTITY;
         const bool selectedValid = session_ && selected != wi::ecs::INVALID_ENTITY;
         // Direct component lookups only: ContainsEntity performs a full-scene scan.

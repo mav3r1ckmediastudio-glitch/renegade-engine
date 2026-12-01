@@ -243,6 +243,7 @@ add_library(RenegadeEngineBridge STATIC
     src/ReusableAssetDependencyService.cpp
     src/ReusableAssetRuntimeService.cpp
     src/CharacterPrefabService.cpp
+    src/CharacterTextureArchive.cpp
     src/CharacterPrefabPlacementTemplate.cpp
     src/MaterialService.cpp
     src/MaterialTextureAssetService.cpp

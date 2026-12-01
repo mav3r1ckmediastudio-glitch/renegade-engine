@@ -1,3 +1,4 @@
+#include "renegade/bridge/CharacterTextureArchive.h"
 #include "renegade/bridge/TerrainPropCollisionWorld.h"
 #include "RuntimeApplication.h"
 #include "RuntimeCharacterCollision.h"
@@ -40,6 +41,8 @@ namespace renegade::runtime
             characterSceneAttempted_ = true;
             characterSceneSyncFailed_ = false;
 
+            if (std::getenv("RENEGADE_TRACE_CHARACTER_TEXTURES"))
+                bridge::RecordCharacterTextureEvidence(diagnosticService_, scenes_.GetScene());
             PrepareRuntimeCharacterCollisionScene(scenes_.GetScene());
 
             bridge::CharacterRuntimeState discoveredCharacters;

@@ -8,6 +8,18 @@
 4. Use **Action cues** for clip-specific events. Each cue has a time in seconds relative to the start of that clip. A cue can identify a hand, weapon part or PSP for a gameplay script.
 5. Choose **Save...** to keep an editable fit or publish an equipped character prefab. Place the published prefab from the project library. Each placed character owns a separate weapon instance.
 
+## Taking a fitted character to another machine
+
+Publish the character prefab and save its level while its assigned textures are available. The character and its world weapon retain their native texture images in the saved data. A fitted character opens in its authored Idle pose when one is assigned. Materials assigned from the project catalogue continue to use their texture asset IDs. If a legacy level has already lost the only copy of an image, relink that map in the Character Importer and save again. Studio reports the missing texture path if it cannot preserve an assigned image.
+
+Release verification uses the historical CombatCreature and a published SG553. The regular Windows CTest `RenegadeCharacterTextureArchiveTests` generates its own images. It covers different textures with the same filename, build dependency validation, and a failed save preserving the last good level. To run the desktop regression, build Release Studio, Runtime and `RenegadeCharacterTextureRelocationProof`. Run the command below on a Windows DX12 desktop with Python 3.11 or later. Supply the private source project and weapon locally.
+
+```powershell
+python Tests/RunNpcTextureRelocation.py --project "<original project descriptor>" --character "Content/Characters/combatcreature.rasset" --weapon "<SG553.weaponprefab>" --studio "<Release Studio folder>" --work "<new evidence directory>"
+```
+
+Studio and standalone Runtime each start in a fresh process. The test compares the character and weapon material slots with the original images and checks that the GPU textures are live. The relocated Studio and prefab checks run after the copied artist inputs have been removed. For Build Windows Game, the test briefly restores the managed model file for import provenance verification. Its loose textures stay absent. The final cold launch uses the standalone package with the authoring project moved offline. A separate check then imports the character again with its authored material relinks and verifies the new library asset.
+
 ## Guided weapon setup
 
 In the internal alpha, open the Weapon Editor toolbar menu and choose **Add stock weapon to project**. Choose **Knife**, **Beretta M9** or **SG553**. Studio installs that weapon's editable setup, fitted arms and world model in the project. Assign it through **Player Start > Starting Equipment**, or drag its **Pickup** from **Content/Prefabs** onto a map. The pickup inspector offers Press E and walk-over collection. Selecting the same installed stock weapon again preserves local edits.

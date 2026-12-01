@@ -982,6 +982,7 @@ namespace renegade::studio
         static const char* DiagnosticActionName(EditorAction action);
         bridge::DiagnosticState CaptureVegetationDiagnostics() const;
         bridge::DiagnosticService diagnosticService_;
+        std::uint64_t textureEvidenceRevision_ = ~std::uint64_t{0};
         std::uint64_t lastDiagnosticSampleMs_ = 0;
         std::uint64_t diagnosticActionSequence_ = 0;
         wi::Application::InfoDisplayer* diagnostics_ = nullptr;

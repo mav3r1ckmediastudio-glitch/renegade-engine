@@ -99,6 +99,14 @@ void Preview::bakePrefab(Scene& baked,json& recipe){
         for(size_t i=0;i<arms.animations.GetCount();++i)arms.animations[i].Stop();
         baked.Merge(arms);return;
     }
+    // Sampling every clip leaves the detached rig on the last frame (often a
+    // death pose). Keep a placement pose independent of the ordering of clips.
+    std::vector<TransformComponent> placementPose;
+    if (character) {
+        placementPose.reserve(nodes.size());
+        for (const auto node : nodes) placementPose.push_back(*arms.transforms.GetComponent(node));
+    }
+    bool hasPlacementIdle = false;
     std::vector<std::pair<std::string,AnimationComponent>> tracks;
     for(const auto& entry:preset.at("clips")){
         const std::string name=entry.at("source");int index=-1;
@@ -112,6 +120,10 @@ void Preview::bakePrefab(Scene& baked,json& recipe){
             auto& ch=track.channels.emplace_back();ch.target=node;ch.path=path;ch.samplerIndex=int(track.samplers.size());
             auto& sampler=track.samplers.emplace_back();sampler.data=wi::ecs::CreateEntity();arms.animation_datas.Create(sampler.data);
         }
+        const auto* clipMetadata = arms.metadatas.GetComponent(arms.animations.GetEntity(index));
+        const bool placementIdle = character && !hasPlacementIdle && clipMetadata &&
+            clipMetadata->string_values.has(bridge::CreatorCharacterAnimationActionMetadataKey) &&
+            clipMetadata->string_values.get(bridge::CreatorCharacterAnimationActionMetadataKey) == "Idle";
         int steps=std::max(1,int(std::ceil(length*60.f)));
         for(int frame=0;frame<=steps;++frame){
             float t=length*frame/steps;fingerFit.restoreBase();armFit.restoreBase();
@@ -121,6 +133,7 @@ void Preview::bakePrefab(Scene& baked,json& recipe){
             updateMagazineAttachment(a.timer);armFit.hierarchy();
             for(size_t n=0;n<nodes.size();++n){
                 auto& tr=*arms.transforms.GetComponent(nodes[n]);auto transform=tr.GetLocalMatrix();
+                if (placementIdle && frame == 0) placementPose[n] = tr;
                 if(nodes[n]==magazineBone && magazineHeld && parents[n])
                     transform=tr.GetWorldMatrix()*XMMatrixInverse(nullptr,arms.transforms.GetComponent(parents[n])->GetWorldMatrix());
                 XMVECTOR sv,qv,pv;requirePublish(XMMatrixDecompose(&sv,&qv,&pv,transform),"Cannot bake non-decomposable weapon pose.");
@@ -154,6 +167,7 @@ void Preview::bakePrefab(Scene& baked,json& recipe){
         }
         if(!semantic.empty())recipe["actions"][semantic]=name;
         if(melee)for(size_t slot=0;slot<extraMeleeClips.size();++slot)if(extraMeleeClips[slot]==name)recipe["actions"][meleeRoles[slot]]=name;
+        hasPlacementIdle |= placementIdle;
         tracks.emplace_back(name,std::move(track));
     }
     if(melee){
@@ -180,6 +194,14 @@ void Preview::bakePrefab(Scene& baked,json& recipe){
         arms.animations.Create(id)=std::move(t.second);
     }
     for(size_t i=arms.animation_datas.GetCount();i-->0;){auto id=arms.animation_datas.GetEntity(i);if(!retained.count(id))arms.animation_datas.Remove(id);}
+    if (character) {
+        for (size_t i = 0; i < nodes.size(); ++i) {
+            auto* transform = arms.transforms.GetComponent(nodes[i]);
+            *transform = placementPose[i];
+            transform->SetDirty();
+        }
+        armFit.hierarchy();
+    }
     baked.Merge(arms);
 }
 
@@ -227,7 +249,11 @@ void Preview::bakeCharacterFit(const fs::path& destination)
         if (!baked.hierarchy.Contains(clip)) baked.Component_Attach(clip, payload, true);
     }
     requirePublish(bridge::MarkCharacterAssetTemplate(baked), "Character template has no transform root.");
-    saveNativePart(baked, destination);
+    wi::Archive archive(destination.u8string(), false, false);
+    archive.SetCompressionEnabled(true);
+    std::string error;
+    requirePublish(bridge::SerializeCharacterTextures(baked, archive, true, error), error);
+    requirePublish(archive.SaveFile(destination.u8string()), "Cannot save fitted character.");
 }
 
 void Preview::saveCharacterMenu()
