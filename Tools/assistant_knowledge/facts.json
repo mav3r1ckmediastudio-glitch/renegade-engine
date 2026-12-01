@@ -18,7 +18,8 @@
           "path": "README.md",
           "needle": "Renegade is a Windows-first game engine and creator environment"
         }
-      ]
+      ],
+      "topic_pattern": "\\b(?:what (?:exactly )?is renegade(?: studio| engine)?[?.! ]*$|what is renegade (?:built|based) on|about renegade[?.! ]*$)"
     },
     {
       "id": "surface-type",
@@ -49,7 +50,8 @@
           "path": "docs/ARCHITECTURE.md",
           "needle": "Creator steps: select an object; choose Surface Type directly in its Inspector."
         }
-      ]
+      ],
+      "topic_pattern": "\\b(surface type|impact|ricochet|hit effects?)\\b"
     },
     {
       "id": "selected-entity-access",
@@ -74,7 +76,8 @@
           "path": "EngineBridge/include/renegade/bridge/SelectionService.h",
           "needle": "SelectedEntity() const noexcept;"
         }
-      ]
+      ],
+      "topic_pattern": "\\b(my selection|(?:selected|current) (?:object|entity|selection)|see my scene)\\b"
     },
     {
       "id": "command-undo",
@@ -103,7 +106,8 @@
           "path": "EngineBridge/include/renegade/bridge/CommandService.h",
           "needle": "bool Redo();"
         }
-      ]
+      ],
+      "topic_pattern": "\\b(undo|redo|command service|commandservice)\\b"
     },
     {
       "id": "projectile-spawn",
@@ -128,7 +132,8 @@
           "path": "Studio/src/PlayerProjectileEditor.cpp",
           "needle": "\"Selected spawn point\""
         }
-      ]
+      ],
+      "topic_pattern": "\\b(projectile|spawn point|psp|muzzle|launch socket)\\b"
     },
     {
       "id": "projectile-fire-modes",
@@ -152,7 +157,8 @@
           "path": "Studio/src/PlayerProjectileEditor.cpp",
           "needle": "projectileFireMode_.AddItem(\"Hitscan / instant ray\")"
         }
-      ]
+      ],
+      "topic_pattern": "\\b(hitscan|fire mode|firing mode|travelling projectile)\\b"
     },
     {
       "id": "projectile-create-copy",
@@ -189,7 +195,8 @@
           "path": "Studio/src/PlayerProjectileEditor.cpp",
           "needle": "button(projectileSave_,\"SAVE AS NEW\""
         }
-      ]
+      ],
+      "topic_pattern": "\\b(projectile|bullet preset)\\b"
     },
     {
       "id": "arrow-preset-values",
@@ -217,7 +224,8 @@
           "path": "Studio/src/PlayerProjectileEditor.cpp",
           "needle": "projectilePreset_.AddItem(bridge::ProjectilePresetName"
         }
-      ]
+      ],
+      "topic_pattern": "\\b(arrow|bow)\\b"
     },
     {
       "id": "single-launch-point-ui",
@@ -251,7 +259,8 @@
           "path": "Studio/src/PlayerProjectileEditor.cpp",
           "needle": "projectileSocketPolicy_.AddItem(\"Both together\")"
         }
-      ]
+      ],
+      "topic_pattern": "\\b(launch point|spawn point|sockets?|psp)\\b"
     },
     {
       "id": "projectile-animation-fire-time",
@@ -292,7 +301,8 @@
           "path": "Studio/src/PlayerProjectileEditor.cpp",
           "needle": "This action has no animation to preview. Use the numeric delay."
         }
-      ]
+      ],
+      "topic_pattern": "\\b(firing|fire|release marker)\\b"
     },
     {
       "id": "projectile-apply-player",
@@ -326,7 +336,8 @@
           "path": "Studio/src/PlayerProjectileEditor.cpp",
           "needle": "SAVE LEVEL to retain."
         }
-      ]
+      ],
+      "topic_pattern": "\\b(projectile|bullet preset|arrow preset)\\b"
     },
     {
       "id": "projectile-stick-requires-mesh",
@@ -355,7 +366,8 @@
           "path": "Studio/src/PlayerProjectileEditor.cpp",
           "needle": "projectileImpactMode_.AddItem(\"Stick into the object\")"
         }
-      ]
+      ],
+      "topic_pattern": "\\b(stick|embed|arrow)\\b"
     },
     {
       "id": "river-v2-current-controls",
@@ -390,7 +402,8 @@
           "path": "Studio/src/RiverFlowStudioIntegration.cpp",
           "needle": "\"DRAW TRIBUTARY FROM THIS NODE\""
         }
-      ]
+      ],
+      "topic_pattern": "\\b(rivers?|riverbeds?|tributar(?:y|ies))\\b"
     },
     {
       "id": "river-v2-terrain-width",
@@ -427,7 +440,8 @@
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "terrainRiverCarveButton_.SetText(\"LINK / UPDATE BED\");"
         }
-      ]
+      ],
+      "topic_pattern": "\\b(rivers?|riverbeds?|tributar(?:y|ies))\\b"
     },
     {
       "id": "waterfall-current-controls",
@@ -458,7 +472,8 @@
           "path": "Studio/src/WaterfallStudioIntegration.cpp",
           "needle": "\"IMPACT SPRAY\""
         }
-      ]
+      ],
+      "topic_pattern": "\\bwaterfalls?\\b"
     },
     {
       "id": "river-v2-draw-and-link",
@@ -504,7 +519,8 @@
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "\"Riverbank Width\", \"BANK WIDTH\""
         }
-      ]
+      ],
+      "topic_pattern": "\\b(rivers?|riverbeds?|tributar(?:y|ies))\\b"
     }
   ]
 }

@@ -6,6 +6,12 @@
 
 17 questions received an on-topic sourced answer. Six received a source-backed answer about a different task, 36 received no cited answer, and 44 missed the engine-help route. The four previous misses for meteor strikes, grass, the minimap and footstep sounds now have source-pinned walkthroughs and Git-free package regression cases.
 
+## Database checkpoint
+
+The offline knowledge build now indexes every matrix row by feature ID and subsystem, alongside the authored walkthroughs in their routing order. The local chat can list subsystems, list features in a subsystem and retrieve an audit entry by ID. Audit entries carry recorded scope and limitations. Each procedural answer still requires its own source and verification evidence. A changed workflow registry or matrix invalidates the corresponding answer until the index is rebuilt.
+
+The same 103 questions after the database and relevance changes returned 17 cited answers, 42 without a cited answer and 44 that missed the engine route. All six earlier wrong-topic responses are now withheld. Those six features still need usable answers. The table below preserves the earlier baseline.
+
 ## Alpha acceptance
 
 Every matrix row needs an accurate description of availability. For creator-facing features, verify common setup questions, prerequisites, the expected result, troubleshooting and follow-ups under natural wording. For internal, deferred or platform-limited features, verify the assistant accurately explains that boundary. Include off-topic and ambiguous questions. Exercise the answers from the installed Studio assistant in a fresh project. A citation to a neighbouring feature is a failure.

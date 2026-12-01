@@ -53,7 +53,7 @@ def is_renegade_question(question: str) -> bool:
     stock_request=bool(re.search(
         r"\b(?:set up|setup|make|create|add|attach|wire|connect|trigger)\b.{0,50}\b(?:sliding door|interactive door|door action|switch|trigger zone|pickup|relay|sound action|play sound action)\b",
         question,re.IGNORECASE))
-    return bool(stock_request or import_request or workflow_answers.is_workflow_question(question) or tokens & ENGINE_TERMS or
+    return bool(stock_request or import_request or knowledge.CATALOGUE_REQUEST.search(question) or workflow_answers.is_workflow_question(question) or tokens & ENGINE_TERMS or
                 (tokens & CAPABILITY_TERMS and tokens & CAPABILITY_VERBS))
 
 
@@ -81,6 +81,9 @@ def knowledge_reply(question: str, repo: Path, database: Path) -> str:
     if result.get("checkout_changed_since_index"):
         return ("Renegade's knowledge index was built against a different "
                 "revision. Rebuild it before relying on feature instructions.")
+    catalogue = knowledge.catalogue_reply(question, repo, database)
+    if catalogue:
+        return catalogue
     # HOW-TO requests take a QA-backed ordered workflow before isolated facts.
     # No model-generated instructions and no mixing unrelated retrieved facts.
     recipe = workflow_answers.verified_workflow(question, repo, database)

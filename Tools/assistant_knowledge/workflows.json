@@ -1688,7 +1688,8 @@
         "\\b(?:entire|whole)\\s+(?:game|world|level|scene)\\b",
         "\\b(?:automatically|autonomous world|prompt.to.game)\\b",
         "\\b(?:import|animation|animations|script|equipment|projectile|prefab|patrol|wander)\\b",
-        "\\bspawn\\b"
+        "\\bspawn\\b",
+        "\\b(?:nav(?:igation)?\\s*(?:grid|mesh)|pathfinding)\\b"
       ],
       "prerequisites": "A placed imported Character/model that the CHARACTER section can promote, a saved level and a Player Start for player interaction testing. Movement also needs suitable floor collision/navigation and matching animation actions.",
       "steps": [

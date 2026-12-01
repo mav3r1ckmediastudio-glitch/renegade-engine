@@ -34,7 +34,8 @@ function isEngineQuestion(question){
  const words=new Set(String(question).toLowerCase().match(/[a-z0-9_]+/g)||[]);
  const importRequest=/\b(?:import|load|bring in)\b.{0,55}\b(?:mesh|glb|fbx|obj|3d object)s?\b/i.test(String(question));
  const stockRequest=/\b(?:set up|setup|make|create|add|attach|wire|connect|trigger)\b.{0,50}\b(?:sliding door|interactive door|door action|switch|trigger zone|pickup|relay|sound action|play sound action)\b/i.test(String(question));
- return stockRequest || importRequest || workflowPatterns.some(pattern => pattern.test(question)) || [...words].some(w=>KEYWORDS.has(w)) ||
+ const catalogueRequest=/\b(?:feature (?:catalogue|catalog|matrix)|subsystems?|ren-[a-z0-9-]+)\b|\b(?:which|what|list|show)\b.{0,50}\bfeatures\b/i.test(question);
+ return catalogueRequest || stockRequest || importRequest || workflowPatterns.some(pattern => pattern.test(question)) || [...words].some(w=>KEYWORDS.has(w)) ||
   ([...words].some(w=>CAPABILITY.has(w)) && [...words].some(w=>VERBS.has(w)));
 }
 // Source references remain available on demand, but must not pollute the

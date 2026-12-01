@@ -6,6 +6,7 @@ Uncurated repository documents are reference material, never verified instructio
 from __future__ import annotations
 
 import argparse
+import csv
 import datetime as dt
 import hashlib
 import json
@@ -117,7 +118,7 @@ def build(repo: Path, database: Path, facts_file: Path, legacy_file: Path | None
         CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE facts (
             id TEXT PRIMARY KEY, title TEXT NOT NULL, answer TEXT NOT NULL,
-            tags TEXT NOT NULL, authority TEXT NOT NULL,
+            tags TEXT NOT NULL, topic_pattern TEXT NOT NULL, authority TEXT NOT NULL,
             evidence TEXT NOT NULL, failure TEXT NOT NULL
         );
         CREATE VIRTUAL TABLE facts_fts USING fts5(id, title, tags, answer);
@@ -149,6 +150,27 @@ def build(repo: Path, database: Path, facts_file: Path, legacy_file: Path | None
         "sources": "local checkout, no internet; Markdown is reference-only",
     }
     db.executemany("INSERT INTO metadata VALUES (?, ?)", metadata.items())
+    db.execute("CREATE TABLE audited_features (id TEXT PRIMARY KEY, subsystem TEXT NOT NULL, "
+               "feature TEXT NOT NULL, documentation TEXT NOT NULL, limitations TEXT NOT NULL)")
+    matrix = repo / "docs/FEATURE_MATRIX.csv"
+    if matrix.is_file():
+        with matrix.open(encoding="utf-8-sig", newline="") as stream:
+            rows = [(r["feature_id"], r["subsystem"], r["feature"], r["documentation"],
+                     r["supported_platforms_and_limitations"]) for r in csv.DictReader(stream)]
+        db.executemany("INSERT INTO audited_features VALUES (?,?,?,?,?)", rows)
+        db.execute("INSERT INTO metadata VALUES ('feature_matrix_sha256',?)", (sha(matrix),))
+
+    db.execute("CREATE TABLE workflows (id TEXT PRIMARY KEY, priority INTEGER UNIQUE, recipe TEXT NOT NULL)")
+    registry = facts_file.parent / "workflows.json"
+    if registry.is_file():
+        definitions = json.loads(registry.read_text(encoding="utf-8"))
+        if definitions["schema"] != 1:
+            raise ValueError("Unknown assistant workflow schema")
+        db.executemany("INSERT INTO workflows VALUES (?,?,?)",
+                       [(w["id"], i, json.dumps(w)) for i, w in enumerate(definitions["workflows"])])
+        db.executemany("INSERT INTO metadata VALUES (?,?)",
+                       [("workflow_registry_sha256", sha(registry)),
+                        ("workflow_hash_format", definitions.get("source_hash_format", "raw-sha256"))])
     verified = 0
     for fact in definition["facts"]:
         evidence = []
@@ -166,9 +188,9 @@ def build(repo: Path, database: Path, facts_file: Path, legacy_file: Path | None
         status = "source_verified" if not errors else "requires_review"
         verified += int(status == "source_verified")
         tags = " ".join(fact["tags"])
-        db.execute("INSERT INTO facts VALUES (?,?,?,?,?,?,?)",
+        db.execute("INSERT INTO facts VALUES (?,?,?,?,?,?,?,?)",
                    (fact["id"], fact["title"], fact["answer"], tags,
-                    status, json.dumps(evidence), "; ".join(errors)))
+                    fact.get("topic_pattern", ""), status, json.dumps(evidence), "; ".join(errors)))
         db.execute("INSERT INTO facts_fts(id,title,tags,answer) VALUES (?,?,?,?)",
                    (fact["id"], fact["title"], tags, fact["answer"]))
     manual_count = 0
@@ -242,6 +264,44 @@ def build(repo: Path, database: Path, facts_file: Path, legacy_file: Path | None
             "reference_documents": document_count, "reference_passages": chunk_count}
 
 
+CATALOGUE_REQUEST = re.compile(
+    r"\b(?:feature (?:catalogue|catalog|matrix)|subsystems?|ren-[a-z0-9-]+)\b|"
+    r"\b(?:which|what|list|show)\b.{0,50}\bfeatures\b", re.I)
+
+
+def catalogue_reply(question: str, repo: Path, database: Path) -> str | None:
+    if not CATALOGUE_REQUEST.search(question):
+        return None
+    with closing(sqlite3.connect(f"file:{database.resolve().as_posix()}?mode=ro", uri=True)) as db:
+        metadata = dict(db.execute("SELECT key,value FROM metadata"))
+        digest = metadata.get("feature_matrix_sha256")
+        if not digest:
+            return None
+        matrix = repo / "docs/FEATURE_MATRIX.csv"
+        if not matrix.is_file() or sha(matrix) != digest:
+            return "The feature catalogue has changed. Rebuild the local knowledge database."
+        labels = [row[0] for row in db.execute("SELECT DISTINCT subsystem FROM audited_features ORDER BY subsystem")]
+        feature_id = re.search(r"\bren-[a-z0-9-]+\b", question, re.I)
+        if feature_id:
+            row = db.execute("SELECT feature, subsystem, limitations FROM audited_features WHERE id=?",
+                             (feature_id.group().upper(),)).fetchone()
+            if row is None:
+                return "That feature ID is missing from this build's catalogue."
+            answer = f"{feature_id.group().upper()} belongs to {row[1]}: {row[0]}.\nRecorded audit scope: {row[2]}"
+        else:
+            matches = [s for s in labels if re.search(r"\b" + re.escape(s) + r"\b", question, re.I)]
+            if matches:
+                entries = db.execute("SELECT feature FROM audited_features WHERE subsystem=? ORDER BY id",
+                                     (max(matches, key=len),))
+                answer = "Features recorded under " + max(matches, key=len) + ":\n" + "\n".join(
+                    "- " + row[0] for row in entries)
+            else:
+                count = db.execute("SELECT COUNT(*) FROM audited_features").fetchone()[0]
+                answer = (f"The audit records {count} features in {len(labels)} subsystems. "
+                          "Ask for features in one of these subsystems:\n" + ", ".join(labels))
+        return answer + "\n[Source: docs/FEATURE_MATRIX.csv]"
+
+
 def match_expression(question: str) -> str:
     tokens = [word for word in re.findall(r"[a-z0-9_]+", question.lower())
               if len(word) > 1 and word not in STOP]
@@ -269,6 +329,9 @@ def search(database: Path, question: str, repo: Path, limit: int = 4, strict: bo
         if not (query_terms & tags_and_title):
             continue
         if meaningful_terms and not (meaningful_terms & tags_and_title):
+            continue
+        if "topic_pattern" in row.keys() and row["topic_pattern"] and not re.search(
+                row["topic_pattern"], question, re.IGNORECASE):
             continue
         evidence = json.loads(row["evidence"])
         current = row["authority"] == "source_verified"

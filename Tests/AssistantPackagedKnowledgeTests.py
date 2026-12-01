@@ -35,7 +35,7 @@ def main():
         shutil.copy2(index,database)
         with closing(sqlite3.connect(index)) as db:
             evidence=db.execute("SELECT evidence FROM facts WHERE authority='source_verified'").fetchall()
-        source_files=set()
+        source_files={"docs/FEATURE_MATRIX.csv"}
         for (raw,) in evidence:
             for proof in json.loads(raw):
                 source_files.add(proof["path"])
@@ -69,6 +69,15 @@ def main():
         for question,needle in qa.items():
             answer=bridge_server.knowledge_reply(question,source,database)
             assert needle.casefold() in answer.casefold(),(question,answer)
+        catalogue = bridge_server.process_chat({"messages": [{"role":"user","content":"List the audited subsystems"}]},
+                                               source, database, qwen_port=1)
+        with closing(sqlite3.connect(index)) as db:
+            rows = list(db.execute("SELECT id,feature FROM audited_features"))
+            groups = db.execute("SELECT COUNT(DISTINCT subsystem) FROM audited_features").fetchone()[0]
+        assert f"{len(rows)} features in {groups} subsystems" in catalogue["answer"]
+        for fid, title in rows:
+            assert title in knowledge.catalogue_reply(fid, source, database)
+        assert "Vehicle Setup Wizard" in knowledge.catalogue_reply("Which features are in Vehicles?", source, database)
         import workflow_answers
         registry=source/"Tools/assistant_knowledge/workflows.json"
         for question,needle in {
@@ -96,6 +105,26 @@ def main():
             reply = bridge_server.process_chat({"messages": [{"role": "user", "content": question}]},
                                                source, database, qwen_port=1, qwen_timeout=0.1)
             assert reply["route"] == "local_verified_knowledge" and needle in reply["answer"], (question, reply)
+        for question in ("Where can I find the Inspector in Studio?", "Where is the Studio Inspector?",
+                         "Can I enable path tracing in the editor?", "How do I create a navigation grid for an NPC?",
+                         "Where can I change the player's key bindings?", "Does Renegade expose every Wicked Editor tool?",
+                         "Where do I add objects to the level in Studio?"):
+            reply = bridge_server.process_chat({"messages": [{"role":"user", "content":question}]},
+                                               source, database, qwen_port=1)
+            assert reply["route"] == "local_verified_knowledge", (question, reply)
+            unrelated = ("editable spline rivers", "SAVE AS NEW", "Windows-first game engine",
+                         "MAKE CHARACTER", "CommandService exposes")
+            assert not any(text in reply["answer"] for text in unrelated), (question, reply)
+        # Editing an input after indexing must invalidate the corresponding answer.
+        original_registry = registry.read_bytes()
+        registry.write_bytes(original_registry + b" ")
+        assert workflow_answers.verified_workflow("How do I rig a custom vehicle?", source, database) is None
+        registry.write_bytes(original_registry)
+        matrix = source / "docs/FEATURE_MATRIX.csv"
+        original_matrix = matrix.read_bytes()
+        matrix.write_bytes(original_matrix + b" ")
+        assert "has changed" in knowledge.catalogue_reply("List the subsystems", source, database)
+        matrix.write_bytes(original_matrix)
         changed=source/"Studio/src/PlayerProjectileEditor.cpp"
         with changed.open("a",encoding="utf-8") as f: f.write("\n// source changed after packaging\n")
         assert workflow_answers.verified_workflow(

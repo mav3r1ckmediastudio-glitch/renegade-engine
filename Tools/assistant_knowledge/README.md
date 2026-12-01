@@ -1,5 +1,7 @@
 # Renegade Assistant knowledge and manual support
 
+The internal alpha uses the SQLite knowledge build for feature catalogue entries, curated facts, workflow recipes, guide evidence and reference passages. Edit the maintained source definitions, rebuild the database for the intended revision and run the package and workflow tests. The companion uses the workflow patterns to route questions; the bridge retrieves the indexed recipe and checks its evidence. See [the coverage audit](../../docs/ASSISTANT_ALPHA_COVERAGE.md) for the creator questions and gaps.
+
 **Current integrated baseline:** main 618b231, 10 November 2026.
 The knowledge/assistant source is integrated, including packaging and Studio
 transport work consolidated through #184 and later recovery. The RA-01 prototype

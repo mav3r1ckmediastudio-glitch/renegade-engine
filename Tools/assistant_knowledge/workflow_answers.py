@@ -31,16 +31,30 @@ def is_workflow_question(question: str) -> bool:
 
 
 def verified_workflow(question: str, repo: Path, database: Path,
-                      registry: Path = WORKFLOWS) -> str | None:
+                      registry: Path | None = None) -> str | None:
     repo=repo.resolve()
     try:
-        data=json.loads(registry.read_text(encoding="utf-8"))
-        if data.get("schema")!=1 or not isinstance(data.get("workflows"),list):
-            return None
-        hash_format = data.get("source_hash_format", "raw-sha256")
+        if registry is None:
+            with closing(sqlite3.connect(f"file:{database.resolve().as_posix()}?mode=ro", uri=True)) as db:
+                meta = dict(db.execute("SELECT key,value FROM metadata"))
+                if "workflow_registry_sha256" in meta:
+                    source = repo / "Tools/assistant_knowledge/workflows.json"
+                    if knowledge.sha(source) != meta["workflow_registry_sha256"]:
+                        return None
+                    tasks = [json.loads(row[0]) for row in
+                             db.execute("SELECT recipe FROM workflows ORDER BY priority")]
+                    hash_format = meta["workflow_hash_format"]
+                else:
+                    registry = WORKFLOWS  # Previous release database.
+        if registry is not None:
+            data = json.loads(registry.read_text(encoding="utf-8"))
+            if data.get("schema") != 1 or not isinstance(data.get("workflows"), list):
+                return None
+            tasks = data["workflows"]
+            hash_format = data.get("source_hash_format", "raw-sha256")
         if hash_format not in {"raw-sha256", "utf8-lf-v1"}:
             return None
-        for task in data["workflows"]:
+        for task in tasks:
             patterns=task["match"]
             if not any(re.search(pattern,question,re.IGNORECASE) for pattern in patterns):
                 continue
