@@ -170,14 +170,6 @@ def run(args):
     print("PASS historical prefab, cold Studio, packaged Runtime and fresh character import")
 
 
-def window_area(user32, hwnd):
-    import ctypes
-    from ctypes import wintypes
-    bounds = wintypes.RECT()
-    user32.GetClientRect(hwnd, ctypes.byref(bounds))
-    return bounds.right * bounds.bottom
-
-
 def check_client(args, executable, descriptor):
     import ctypes
     import socket
@@ -203,8 +195,11 @@ def check_client(args, executable, descriptor):
     expected = (args.work / "expected.tsv").read_text()
     user32 = ctypes.windll.user32
     state = {}
+    launch = [executable, "dx12", "alwaysactive"]
+    if studio:
+        launch.append("character-texture-review")
     with (args.work / (name + ".log")).open("wb") as log:
-        process = subprocess.Popen([executable, "dx12"], env=env, cwd=profile, stdout=log, stderr=subprocess.STDOUT)
+        process = subprocess.Popen(launch, env=env, cwd=profile, stdout=log, stderr=subprocess.STDOUT)
         def own_windows():
             result = []
             @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -225,37 +220,10 @@ def check_client(args, executable, descriptor):
             user32.PostMessageW(hwnd, 0x0200, 0, point)
             user32.PostMessageW(hwnd, 0x0201, 1, point)
             user32.PostMessageW(hwnd, 0x0202, 0, point)
-        def open_story_level():
-            windows = own_windows()
-            if not windows:
-                return
-            hwnd = max((h for h, _ in windows), key=lambda h: window_area(user32, h))
-            rect = wintypes.RECT()
-            user32.GetClientRect(hwnd, ctypes.byref(rect))
-            # The single-level journey has one level card, beside Game Start.
-            for x, y in ((.49, .59), (.911, .852)):
-                point = wintypes.POINT(round(rect.right*x),round(rect.bottom*y))
-                user32.ClientToScreen(hwnd, ctypes.byref(point))
-                pid = wintypes.DWORD()
-                user32.GetWindowThreadProcessId(user32.WindowFromPoint(point),ctypes.byref(pid))
-                if pid.value != process.pid:
-                    return
-                if user32.GetForegroundWindow() != hwnd:
-                    user32.SetForegroundWindow(hwnd)
-                if user32.GetForegroundWindow() != hwnd:
-                    return
-                user32.SetCursorPos(point.x,point.y)
-                time.sleep(.15)
-                user32.mouse_event(2,0,0,0,0)
-                time.sleep(.12)
-                user32.mouse_event(4,0,0,0,0)
-                time.sleep(.4)
-
         try:
             started = time.monotonic()
             stable = None
             deadline = time.monotonic() + 150
-            next_hub = time.monotonic() + 15
             while time.monotonic() < deadline and process.poll() is None:
                 try:
                     with urllib.request.urlopen(f"http://127.0.0.1:{port}/snapshot", timeout=1) as response:
@@ -264,9 +232,6 @@ def check_client(args, executable, descriptor):
                         raise RuntimeError(f"Unexpected process on port {port}")
                     current = state.get("character_materials", {}).get("bindings")
                     workspace = state.get("editor", {}).get("workspace")
-                    if studio and workspace == "story_flow" and time.monotonic() >= next_hub:
-                        open_story_level()
-                        next_hub = time.monotonic() + 8
                     ready = (workspace in ("scene", "environment") if studio
                              else state.get("runtime", {}).get("player_spawned"))
                     if not ready:
@@ -294,11 +259,6 @@ def check_client(args, executable, descriptor):
                     for hwnd, cls in own_windows():
                         if cls == "RenegadeStartupIdentityHandshake":
                             post_click(hwnd, .5, .91)
-                        elif state.get("editor", {}).get("workspace") == "project_hub" and time.monotonic() >= next_hub:
-                            post_click(hwnd, .49, .59)
-                            time.sleep(.5)
-                            post_click(hwnd, .911, .852)
-                            next_hub = time.monotonic() + 10
                 time.sleep(.5)
             raise RuntimeError(f"{name} did not expose the fitted NPC. Exit {process.poll()}. See {name}-snapshot.json")
         finally:

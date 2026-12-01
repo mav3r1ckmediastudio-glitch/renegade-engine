@@ -14202,6 +14202,15 @@ bool StudioRenderPath::HandleCameraSceneIcons(
 
     void StudioApplication::UpdateCloudBodySelfTest()
     {
+        // The desktop material regression opens a disposable scene-first project.
+        // Project Home adopts its startup scene before switching to Story Flow.
+        // Return that already-loaded scene to the real editor for background QA.
+        if (wi::arguments::HasArgument("character-texture-review") &&
+            GetActivePath() == &storyFlowRenderer_ && session_.Projects().HasProject() &&
+            !session_.Scenes().CurrentPath().empty()) {
+            storyFlowIntegration_.RequestLevelEditor();
+            return;
+        }
         // The opt-in terrain controller must keep ticking after Project Home routing.
         if(std::getenv("RENEGADE_TERRAIN_PROP_PROOF_PROJECT") && std::getenv("RENEGADE_TERRAIN_PROP_PROOF_LOG")){
             storyFlowIntegration_.RequestLevelEditor();
