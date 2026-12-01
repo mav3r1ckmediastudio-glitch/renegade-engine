@@ -119,15 +119,19 @@ def index(repo, db, registry):
     for topic in topics:
         insert(db, topic["id"], "guide", topic["topics"][0], topic["topics"], topic["answer"], topic["sources"], digests)
     for detail in details:
-        insert(db, detail["id"], "detail", detail["topics"][0], detail["topics"],
+        kind = detail.get("kind","detail")
+        if kind not in {"control","detail"} or (kind=="control" and not detail.get("focus")):
+            raise ValueError("Invalid creator detail type for " + detail["id"])
+        insert(db, detail["id"], kind, detail["topics"][0], detail["topics"],
                detail["answer"], detail["sources"], digests)
     for topic in topics + details:
         if "focus" in topic:
             # Each rule requires every facet (e.g. owner, action and object).
-            for rule in topic["focus"]:
+            for rule in topic["focus"] + topic.get("followups", []):
                 if len(rule) < 2 or any(not facet.strip() for facet in rule):
                     raise ValueError("Incomplete creator focus for " + topic["id"])
-            db.execute("INSERT INTO creator_focus VALUES (?,?)", (topic["id"], json.dumps(topic["focus"])))
+            facets = {"direct": topic["focus"], "followups": topic.get("followups", [])}
+            db.execute("INSERT INTO creator_focus VALUES (?,?)", (topic["id"], json.dumps(facets)))
     for path, allowed in SECTIONS.items():
         title = ""
         parts = []
@@ -269,19 +273,28 @@ def focused_guides(repo, database, question, context=None):
     except sqlite3.OperationalError:
         return []  # Older databases can still use the original retrieval route.
 
-    def match(text):
-        return [row for row in rows if any(all(facet_pattern(f).search(text) for f in rule)
-                for rule in json.loads(row["facets"]))]
+    def matching_rows(text, field="direct"):
+        selected = []
+        for row in rows:
+            facets = json.loads(row["facets"])
+            if isinstance(facets, list):
+                facets = {"direct": facets}
+            rules = facets.get(field, [])
+            if any(all(facet_pattern(f).search(text) for f in rule) for rule in rules):
+                selected.append(row)
+        return selected
 
-    matches = match(request)
-    if not matches and context and re.search(r"\bworld model\b", request) and re.search(r"\barms (?:view|model)\b", request):
-        prior = previous_entries(repo, database, context)
-        if any(e.key=="REN-NPC-WPN-001" for e in prior):
-            matches = [r for r in rows if r["key"]=="REN-NPC-WPN-001"]
-    if not matches and context and re.search(r"\b(?:that|this|the) (?:guide|wizard|tour)\b", request):
-        if re.search(r"\b(?:back|backward|previous step)\b", request):
+    matches = matching_rows(request)
+    if not matches and context:
+        # Inherit a workspace only when a documented follow-up applies to the
+        # current question and that same workspace was named or verified before.
+        continuations = matching_rows(request, "followups")
+        if continuations:
             previous = next((m["content"] for m in reversed(context["preceding"]) if m["role"]=="user"), "")
-            matches = [r for r in match(normalize(previous)) if r["key"]=="REN-UI-GUIDANCE-001"]
+            owners = {r["key"] for r in matching_rows(normalize(previous))}
+            if not owners:
+                owners = {e.key for e in previous_entries(repo, database, context)}
+            matches = [r for r in continuations if r["key"] in owners]
     if not matches:
         return []
     # If only one subject matched but the user also asks for a different task,
@@ -289,11 +302,13 @@ def focused_guides(repo, database, question, context=None):
     if len(matches)==1:
         vocabulary = set(terms(matches[0]["answer"] + " " + matches[0]["aliases"]))
         parts = re.split(r"\b(?:and (?:also )?|as well as |while |plus )", request)
-        for part in parts:
-            if part and len(parts)>1 and len(terms(part))>=3 and not match(part):
-                if not vocabulary.intersection(terms(part)):
+        if len(parts)>1:
+            for part in parts:
+                words = set(terms(part))
+                if len(words)>=2 and not vocabulary.intersection(words) and not matching_rows(part):
                     return []
-    return [entry for row in matches if (entry := checked_entry(repo,row))]
+    verified = [checked_entry(repo,row) for row in matches]
+    return verified if all(verified) else []
 
 
 def named_script(question, repo, database):
@@ -352,7 +367,7 @@ def previous_entries(repo, database, context):
         return []
     reply = " ".join(reply.split())
     found = []
-    for row in directory(repo, database, ("guide","detail","script","passage")):
+    for row in directory(repo, database, ("guide","detail","control","script","passage")):
         # Match the text actually served, then revalidate the row. Conversation
         # text by itself never becomes a manual entry or a citation.
         excerpt = " ".join(row["answer"].split())
@@ -408,6 +423,8 @@ def ranked_guides(repo, database, question):
 
 
 def select_topics(repo, database, question, port):
+    # Individual controls remain searchable within their source. They do not
+    # compete with workspace names in the initial semantic directory.
     # The entire audited topic directory fits the bundled model's context.
     # History can resolve a reference, but neither history nor model output supplies facts.
     rows = directory(repo, database, ("guide", "detail"))
@@ -570,7 +587,7 @@ def answer(repo, database, question, model_port=None, timeout=8, *, topics=None,
     if chosen:
         if combined:
             chosen = list({e.key:e for e in [*chosen, *agreed]}.values())[:3]
-        guides = [e for e in chosen if e.kind in {"guide","detail"}]
+        guides = [e for e in chosen if e.kind in {"guide","detail","control"}]
         if guides:
             lexical_keys = {e.key for e in [*entries[:3], *facets, *prior]}
             sources = {ref for guide in guides for ref in guide.sources}
@@ -582,7 +599,7 @@ def answer(repo, database, question, model_port=None, timeout=8, *, topics=None,
     same_lexical_guide = ranked and entries and ranked[0][1].key == entries[0].key
     if ranked and ranked[0][0] >= 6 and (same_lexical_guide or len(ranked)==1 or ranked[0][0] >= 1.6 * ranked[1][0]):
         return "The local guide for "+ranked[0][1].title+" says:\n"+format_entries([ranked[0][1]])
-    if entries and entries[0].explicit and entries[0].kind in {"guide","detail"}:
+    if entries and entries[0].explicit and entries[0].kind in {"guide","detail","control"}:
         return format_entries(entries[:1])
     if len(topics)==1 and (not entries or topics[0].key in {e.key for e in entries} or
                            len(set(terms(question)) & set(terms(topics[0].answer)))>=2):

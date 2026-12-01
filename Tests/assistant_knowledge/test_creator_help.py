@@ -82,6 +82,23 @@ class CreatorHelpTests(unittest.TestCase):
         self.assertIn("rolls nothing", empty)
         self.assertIn("second time", empty)
 
+    def test_implicit_engine_question_uses_checked_focus_before_model_fallback(self):
+        with patch.object(bridge_server, "is_renegade_question", return_value=False), \
+             patch.object(creator_help, "candidates", return_value=[]), \
+             patch.object(creator_help, "select_topics", return_value=[]):
+            result = bridge_server.process_chat({"messages":[{"role":"user","content":
+                "Does a boulder use a collision box or a capsule?"}],"lookup_only":True},ROOT,DB,model_port=1)
+        self.assertIn("rock box", result["answer"])
+        self.assertIn("[Source:",result["answer"])
+
+    def test_guide_navigation_inherits_only_the_matching_workspace(self):
+        message = {"role":"user","content":"Where is help in the screen designer?"}
+        rows = creator_help.focused_guides(ROOT, DB, "How do I return to the previous step in that tour?",
+                                         {"preceding":[message]})
+        self.assertEqual([r.key for r in rows], ["REN-UI-GUIDANCE-001"])
+        self.assertFalse(creator_help.focused_guides(ROOT, DB, "What size are the rotor blades?",
+                                                     {"preceding":[message]}))
+
     def test_named_script_parameters_and_events(self):
         values = chat("Which defaults are declared on the Ammo Pickup script?")["answer"]
         self.assertIn("Rounds defaults to 10", values)

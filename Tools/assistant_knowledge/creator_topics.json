@@ -300,6 +300,20 @@
     "answer": "Open the Audio tool and choose Add 3D Sound. Assign the sound asset, place the source at the desired position and check Spatial 3D, Volume, Loop and Play On Start. Use Preview Play/Stop to audition the asset and Test Game to listen from different positions.",
     "sources": [
       "docs/PHASE6_GATE3_SPATIAL_AUDIO.md"
+    ],
+    "focus": [
+      [
+        "sound|audio|bell",
+        "spatial|3d|tower",
+        "add|source|position"
+      ]
+    ],
+    "followups": [
+      [
+        "sound|source",
+        "hear|listen",
+        "continuously|loop*|walk away"
+      ]
     ]
   },
   {
@@ -322,7 +336,7 @@
     ],
     "focus": [
       [
-        "player|gameplay|in game",
+        "player|gameplay|in game|my game|the game|character",
         "shortcut*|hotkey*|binding*|keys|rebind*",
         "editor|studio|gizmo|viewport"
       ],
@@ -413,7 +427,7 @@
       "project descriptor",
       "recent project list"
     ],
-    "answer": "Open the Project Hub in Studio, choose Open Project and select the .renegade project descriptor in the project folder. Once registered, the project also appears in the recent-project list.",
+    "answer": "Open the Project Hub in Studio to create a new project or reopen an existing one. To reopen, choose Open Project and select the .renegade project descriptor in the project folder. Registered projects also appear in the recent-project list.",
     "sources": [
       "docs/PHASE3_PROJECT_HUB.md"
     ],
@@ -497,9 +511,10 @@
       "packaged content dependencies",
       "export missing files"
     ],
-    "answer": "Build Windows Game collects dependencies from the project and its referenced content. Check the build result and Output for unresolved required items. Fix the owning asset or document, then rebuild. Copying a loose file beside the executable does not register the dependency.",
+    "answer": "Build Windows Game collects dependencies from the project and its referenced content. Check the build result and Output for unresolved required items. Fix the owning asset or document, then rebuild. Copying a loose file beside the executable does not register the dependency. Import loose models through Import Model so they become registered project assets.",
     "sources": [
-      "docs/LP05_REPRESENTATIVE_DEPENDENCY_EXTRACTION.md"
+      "docs/LP05_REPRESENTATIVE_DEPENDENCY_EXTRACTION.md",
+      "docs/CREATOR_GUIDE.md"
     ],
     "focus": [
       [
@@ -861,6 +876,12 @@
           "docs/PHASE3_SUN_TIME_OF_DAY_AUTHORING.md"
         ]
       }
+    ],
+    "focus": [
+      [
+        "star*|night sky|milky way",
+        "time of day|sun position|daylight"
+      ]
     ]
   },
   {
@@ -919,7 +940,8 @@
             "weather",
             "timed|transition|preset"
           ]
-        ]
+        ],
+        "kind": "control"
       }
     ]
   },
@@ -1118,6 +1140,11 @@
         "lua|script*",
         "particle*",
         "stop|destroy|pause|emission"
+      ],
+      [
+        "lua|script*",
+        "effect instance|particle effect",
+        "delet*|remov*|destroy*"
       ]
     ]
   },
@@ -1183,7 +1210,8 @@
             "sprite|flame|fire|particle",
             "prefab|reusable|save together"
           ]
-        ]
+        ],
+        "kind": "control"
       }
     ]
   },
@@ -1253,9 +1281,13 @@
     ],
     "focus": [
       [
-        "key|shortcut*|hotkey*|keyboard|gizmo",
+        "key|shortcut*|hotkey*|keyboard|activate|turns on|switches|which button",
         "rotat*|scal*|resiz*",
         "gizmo|select*|object|transform|editor|tool"
+      ],
+      [
+        "studio|editor",
+        "scale an object|rotate an object|switch to scale|switch to rotation|activate scale|activate rotate"
       ]
     ]
   },
@@ -1582,6 +1614,12 @@
         "ui designer|screen designer|menu layout|screen editor",
         "wizard|tour|help|shortcut|guide|f1"
       ]
+    ],
+    "followups": [
+      [
+        "guide|tour|wizard|step",
+        "back|backward*|previous|earlier"
+      ]
     ]
   },
   {
@@ -1656,6 +1694,11 @@
         "weapon|muzzle|projectile",
         "marker|spawn point",
         "gesture|drag|release"
+      ],
+      [
+        "rifle|pistol|firearm|muzzle|barrel",
+        "projectile spawn marker|projectile spawn point|muzzle marker",
+        "place*|position|where"
       ]
     ]
   },
@@ -1761,7 +1804,13 @@
       [
         "npc|guard|enemy|hostile|villain|bandit|soldier",
         "rifle|gun|weapon|carbine|pistol",
-        "fit*|attach*|weapon setup|firing pose|preview|give|holding"
+        "fit|fitting|attach*|weapon setup|firing pose|preview|give|holding"
+      ]
+    ],
+    "followups": [
+      [
+        "world model",
+        "arms|first person|viewmodel"
       ]
     ]
   },
@@ -1778,6 +1827,14 @@
     "answer": "A fitted NPC drops the separate world model of its published weapon on death. Walk up and press E, then select the numbered slot or choose Equip in inventory. The player uses the published first-person setup and the weapon's ammunition state.",
     "sources": [
       "docs/NPC_WEAPON_LOOT_AND_GIBS.md"
+    ],
+    "focus": [
+      [
+        "enemy|npc|guard|soldier",
+        "weapon|gun|rifle",
+        "dies|death|killed|corpse",
+        "drop*|fall*|ground"
+      ]
     ]
   },
   {
@@ -1956,7 +2013,7 @@
       "build vehicle prefab",
       "configure chassis and wheels"
     ],
-    "answer": "Open Physics Lab > Vehicle > Vehicle Setup Wizard. Select the vehicle type, bring in the model and follow the live steps for its chassis, required moving parts and preview. Check alignment and orientation before publishing the vehicle prefab and testing it in a level.",
+    "answer": "Open Physics Lab > Vehicle > Vehicle Setup Wizard. Select the vehicle type, bring in the model and follow the live steps for its chassis, required moving parts and preview. Check alignment and orientation before publishing the vehicle prefab and testing it in a level. Save Prefab stores the chassis and its descendants in Content/Prefabs. Drag its card from the project Asset Browser to place another copy.",
     "sources": [
       "Examples/Vehicles/VEHICLE_TEMPLATE_LIBRARY.md"
     ],
@@ -2010,8 +2067,16 @@
             "wizard|chassis|car|bind|binding*|nodes",
             "how many|nodes|rotor|bind|binding*"
           ]
-        ]
+        ],
+        "kind": "control"
       }
+    ],
+    "focus": [
+      [
+        "vehicle|chassis",
+        "prefab",
+        "saved|save prefab|another copy|asset browser"
+      ]
     ]
   }
 ]

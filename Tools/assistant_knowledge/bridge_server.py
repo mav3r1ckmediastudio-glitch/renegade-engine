@@ -74,7 +74,7 @@ def last_user_question(body: dict) -> str:
     raise ValueError("No user question")
 
 
-def knowledge_reply(question: str, repo: Path, database: Path, model_port=None, *, context=None, topics=None) -> str:
+def knowledge_reply(question: str, repo: Path, database: Path, model_port=None, *, context=None, topics=None, focused=None) -> str:
     """Prefer checked workflows and current creator guides. Label historical document searches."""
     try:
         result = knowledge.search(database, question, repo, limit=3, strict=True)
@@ -90,7 +90,7 @@ def knowledge_reply(question: str, repo: Path, database: Path, model_port=None, 
     catalogue = knowledge.catalogue_reply(question, repo, database)
     if catalogue:
         return catalogue
-    if re.search(r"\b(?:android|apk|playstation|nintendo|xbox|app store|steam workshop)\b", question, re.I) and re.search(
+    if re.search(r"\b(?:android|apk|playstation|nintendo|switch (?:hardware|deployment|console|devkit)|xbox|app store|steam workshop)\b", question, re.I) and re.search(
             r"\b(?:build|export|deploy\w*|publish\w*|uploads?|sign|wizard)\b", question, re.I):
         return "I have no verified export or publishing procedure for that target in this build."
     script = knowledge.creator_help.named_script(question, repo, database)
@@ -105,7 +105,8 @@ def knowledge_reply(question: str, repo: Path, database: Path, model_port=None, 
         outside = re.sub(re.escape(label), "", question, flags=re.I)
         if outside != question and not re.search(r"\b(?:and|also|as well as|while|plus|versus)\b",outside,re.I):
             return recipe
-    focused = knowledge.creator_help.focused_guides(repo, database, question, context)
+    if focused is None:
+        focused = knowledge.creator_help.focused_guides(repo, database, question, context)
     if focused:
         return knowledge.creator_help.format_entries(focused)
     # Each wizard belongs to a particular workspace. A generic word like
@@ -211,11 +212,14 @@ def process_chat(body: dict, repo: Path, database: Path,
             context = previous_exchange
     domain = is_renegade_question(question) or bool(knowledge.creator_help.candidates(repo, database, question))
     topics = None
+    focused = None
     if model_port and not domain:
+        focused = knowledge.creator_help.focused_guides(repo, database, question, context)
+    if model_port and not domain and not focused:
         topics = knowledge.creator_help.select_topics(repo, database, knowledge.creator_help.search_request(context, question), model_port)
-    if domain or topics or (context and knowledge.creator_help.adjacent_control(question,
+    if domain or focused or topics or (context and knowledge.creator_help.adjacent_control(question,
             knowledge.creator_help.previous_entries(repo,database,context))):
-        return {"answer": knowledge_reply(question, repo, database, model_port, context=context, topics=topics),
+        return {"answer": knowledge_reply(question, repo, database, model_port, context=context, topics=topics, focused=focused),
                 "route": "local_verified_knowledge", "editor_access": False}
     if model_port:
         # A creator can describe the desired effect without naming the tool.
