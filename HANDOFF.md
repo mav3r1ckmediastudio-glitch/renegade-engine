@@ -1,5 +1,14 @@
 # Combined alpha preflight | 1 December 2026
 
+## PR 210 terrain preview recovery on 1 December 2026
+
+At PR head `96494b2` the two Runtime jobs and Studio Release passed. Studio Debug built successfully and failed two of 346 CTest entries. Terrain preview checkpoints 1 and 2 reached expansion redo and asserted during archive readback. The hosted log did not record free disk space. On DESIGN, denying the original 256 MB fixture write with an NTFS byte-range lock left a zero-byte scene and reproduced the failure at the same point.
+
+The Windows Studio workflow now opts into reclaiming linked compiler objects before CTest. The original post-test cleanup option is still supported. The terrain proof writes the same scene through Wicked compression and checks the finished write before reopening it. The 441-chunk height, grass, collision and preview assertions still run. No tester assets are involved.
+
+Local verification used `RenegadeRiverTerrainFollowProof` and `ctest --test-dir BUILD/release -C <configuration> -R "^RenegadeTerrain(Initialization|PreviewRender[012])Recovery$" --no-tests=error --output-on-failure` with `RENEGADE_HOSTED_HEADLESS_GRAPHICS=1`. Debug and Release each passed all four on the DESIGN GPU. The Debug bridge and proof were rebuilt locally using cached Debug dependencies at the same Wicked revision and patch state. The fixed Debug proof completed with a 96 MiB write boundary and retained 1,764 bindings across three preview rebuilds. A separate write rejected at byte 24 returned a diagnostic and stopped before reopen. A disposable cleanup test retained the other configuration's objects, binaries and symbols. Receipts are in `BUILD/alpha-launch-preflight/ci210-*` and `BUILD/alpha-launch-preflight/io-*`. Await all four hosted checks on the correction before packaging.
+
+
 The integration branch combines merged main 70e6079, Edit Hub activation 0fe86c7, the vehicle and player/NPC equipment wizards, alpha authoring changes and offline assistant 68822a9. The merge checkpoint is 43fa122. The startup feature now has a matching offline guide and readiness question. The Hub input guard leaves the Editable Examples action intact; its workflow proof is pinned to the integrated Hub source.
 
 Living Core is the Electron orb and chat. Studio invokes the same local launcher on its startup handshake and from the editor. Packaged builds read their own AssistantRuntime and KnowledgeSource. For a developer checkout with no bundled runtime, put the absolute path to an approved extracted AssistantRuntime directory in BUILD/assistant-runtime-path.txt. The development bridge reads the checkout and BUILD/assistant_knowledge.sqlite. Rebuild this database with python Tools/assistant_knowledge/knowledge.py build after changing revision. BUILD/assistant-launch.log records startup failures. No runtime binaries or local configuration belong in Git.

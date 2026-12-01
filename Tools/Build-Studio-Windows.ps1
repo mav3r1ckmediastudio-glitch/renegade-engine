@@ -26,13 +26,28 @@ param(
     [string]$AlphaMoonlitModels,
     [string]$AlphaMoonlitBlender = "blender",
 
-    [string[]]$AlphaUiSources
+    [string[]]$AlphaUiSources,
+
+    [switch]$DiscardBuildObjectsBeforeTests
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 . (Join-Path $PSScriptRoot "Windows-Build.Common.ps1")
+
+function Remove-LinkedBuildObjects {
+    param([string]$BuildRoot, [string]$CurrentConfiguration)
+
+    $objects = @(Get-ChildItem -LiteralPath $buildRoot -Recurse -File -Filter '*.obj' |
+        Where-Object { $_.FullName -like "*.dir\$currentConfiguration\*" })
+    [long]$reclaimedBytes = 0
+    foreach ($object in $objects) {
+        $reclaimedBytes += $object.Length
+        Remove-Item -LiteralPath $object.FullName -ErrorAction Stop
+    }
+    Write-Host "Removed $($objects.Count) compiler objects and reclaimed $reclaimedBytes bytes for $currentConfiguration."
+}
 
 $repositoryRoot = Get-RenegadeRepositoryRoot
 $wickedCommit = Assert-RenegadeWickedBaseline -RepositoryRoot $repositoryRoot
@@ -120,6 +135,12 @@ try {
             -WorkingDirectory $repositoryRoot `
             -LogPath (Join-Path $ArtifactRoot "logs\$currentConfiguration\02-build.log")
 
+        # The hosted terrain tests write and reopen large scene archives.
+        # By this point every target has linked and CTest needs no compiler objects.
+        if ($DiscardBuildObjectsBeforeTests) {
+            Remove-LinkedBuildObjects -BuildRoot $buildRoot -CurrentConfiguration $currentConfiguration
+        }
+
         Invoke-RenegadeLoggedCommand `
             -FilePath $ctestCommand.Source `
             -ArgumentList @(
@@ -133,17 +154,8 @@ try {
             -WorkingDirectory $repositoryRoot `
             -LogPath (Join-Path $ArtifactRoot "logs\$currentConfiguration\03-tests.log")
 
-        if ($DiscardBuildObjectsAfterTests) {
-            # Hosted jobs have finished linking and testing this configuration.
-            # Make room for staging and both ZIPs while retaining binaries and symbols.
-            $objects = @(Get-ChildItem -LiteralPath $buildRoot -Recurse -File -Filter '*.obj' |
-                Where-Object { $_.FullName -like "*.dir\$currentConfiguration\*" })
-            [long]$reclaimedBytes = 0
-            foreach ($object in $objects) {
-                $reclaimedBytes += $object.Length
-                Remove-Item -LiteralPath $object.FullName -ErrorAction Stop
-            }
-            Write-Host "Removed $($objects.Count) compiler objects and reclaimed $reclaimedBytes bytes before packaging $currentConfiguration."
+        if ($DiscardBuildObjectsAfterTests -and !$DiscardBuildObjectsBeforeTests) {
+            Remove-LinkedBuildObjects -BuildRoot $buildRoot -CurrentConfiguration $currentConfiguration
         }
 
         $studioDirectory = Join-Path $buildRoot "Studio\$currentConfiguration"
