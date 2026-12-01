@@ -40,6 +40,14 @@ class CreatorHelpTests(unittest.TestCase):
                 self.assertIn("[source:", answer)
                 self.assertTrue(any(term.lower() in answer.split("[source:")[0] for term in checks[feature]), answer)
 
+    def test_save_and_assign_projectile_with_evidence_model_enabled(self):
+        question = "How do I save a projectile and assign it to the player?"
+        with patch.object(creator_help, "select_topics", side_effect=AssertionError("Unexpected model routing")):
+            reply = bridge_server.process_chat(
+                {"messages": [{"role": "user", "content": question}]}, ROOT, DB, model_port=1)
+        for step in ("SAVE AS NEW", "APPLY TO THIS PLAYER", "[Source:"):
+            self.assertIn(step, reply["answer"])
+
     def test_player_setup_and_followup(self):
         q = "how do i setup a weapon for the player?"
         for response in (chat(q), chat(q,"Where do I click?")):

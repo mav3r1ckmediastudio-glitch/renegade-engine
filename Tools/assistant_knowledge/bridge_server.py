@@ -100,6 +100,16 @@ def knowledge_reply(question: str, repo: Path, database: Path, model_port=None, 
     if not recipe and workflow_answers.is_workflow_question(question, applicable_only=True):
         return "The saved guide for that workflow could not be verified against this build. Rebuild its knowledge index before relying on the steps."
     if recipe and not context:
+        # Saving the projectile and applying it are consecutive steps of one
+        # verified workflow. A model search for two subjects loses the apply step.
+        if re.fullmatch(
+            r"(?:how (?:do|can|should) (?:i|we) |how to )?(?:save|create) "
+            r"(?:(?:a|an|my|the|new|custom) )*(?:projectile|arrow|bullet|bolt) "
+            r"and (?:then )?(?:assign|apply|equip|attach|bind) it (?:to|on) "
+            r"(?:(?:the|my|a) )?(?:player(?:'s weapon)?|weapon|bow)[?.! ]*",
+            question, re.I,
+        ):
+            return recipe
         heading = recipe.partition("\n")[0]
         label = heading.removeprefix("Here's how to ").removesuffix(" in Renegade Studio:")
         outside = re.sub(re.escape(label), "", question, flags=re.I)
