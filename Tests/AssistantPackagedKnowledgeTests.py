@@ -72,11 +72,26 @@ def main():
         import workflow_answers
         registry=source/"Tools/assistant_knowledge/workflows.json"
         for question,needle in {
+            "How do I place a stock vehicle?":"Vehicle Prefab",
+            "How do I rig a custom vehicle?":"Vehicle Setup Wizard",
+            "How do I resume a saved campaign?":"Load/Save",
+            "How do I add an inventory screen?":"STARTER //",
+            "How do I open Pinball?":"Editable Examples",
+            "How do I add a castle module?":"Environment Model",
+            "How do I add the stock pistol?":"Add stock weapon to project",
+            "How do I place a rifle pickup on the map?":"Collect on touch",
+            "How do I add the SG553 rifle soldier?":"SG553 Rifle Soldier",
+            "How do I fit a rifle to an NPC?":"Add Weapon from Library",
+            "How do I create a chest loot table?":"Apply loot table",
+            "How do I create a proximity pickup?":"Proximity Pickup",
             "How do I import an OBJ model?":"CHOOSE / REPLACE MAP",
             "How do I save a projectile and assign it to my player?":"APPLY TO THIS PLAYER",
         }.items():
             answer=workflow_answers.verified_workflow(question,source,database,registry)
             assert answer and needle in answer,(question,answer)
+            reply = bridge_server.process_chat({"messages": [{"role": "user", "content": question}]},
+                                               source, database, qwen_port=1, qwen_timeout=0.1)
+            assert reply["route"] == "local_verified_knowledge" and needle in reply["answer"], (question, reply)
         changed=source/"Studio/src/PlayerProjectileEditor.cpp"
         with changed.open("a",encoding="utf-8") as f: f.write("\n// source changed after packaging\n")
         assert workflow_answers.verified_workflow(

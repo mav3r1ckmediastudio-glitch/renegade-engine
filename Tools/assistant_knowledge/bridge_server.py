@@ -53,7 +53,7 @@ def is_renegade_question(question: str) -> bool:
     stock_request=bool(re.search(
         r"\b(?:set up|setup|make|create|add|attach|wire|connect|trigger)\b.{0,50}\b(?:sliding door|interactive door|door action|switch|trigger zone|pickup|relay|sound action|play sound action)\b",
         question,re.IGNORECASE))
-    return bool(stock_request or import_request or tokens & ENGINE_TERMS or
+    return bool(stock_request or import_request or workflow_answers.is_workflow_question(question) or tokens & ENGINE_TERMS or
                 (tokens & CAPABILITY_TERMS and tokens & CAPABILITY_VERBS))
 
 

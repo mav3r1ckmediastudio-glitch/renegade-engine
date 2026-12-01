@@ -1,3 +1,21 @@
+# Internal alpha readiness audit and assistant workflows | 1 December 2026
+
+Reviewed the 103-entry feature matrix on the alpha packaging branch at bb8b743c and the private content ZIP identified in the NPC handoff. See docs/INTERNAL_ALPHA_READINESS_2026-12-01.md for the creator-facing assessment, release decision and outstanding checks. Existing starter screens plus four genre art/sound packs are the approved UI scope. Use git log -1 -- docs/INTERNAL_ALPHA_READINESS_2026-12-01.md to locate this checkpoint.
+
+The assistant package fixture reproduced missing answers for OBJ import, equipment, player prefabs and related workflows. Two changed whole-file fingerprints affected 13 references. Reviewed the source diffs and each literal before updating workflows.json. Added alpha_combat_guide.json and alpha_project_guide.json, 11 grounded recipes and matching companion/bridge routing. Tests/AssistantPackagedKnowledgeTests.py covers the Git-free requests and Tools/assistant_presence/tests/test-verified-knowledge.cjs covers companion routing. Tests for source changes and invalid package identity remain enabled.
+
+Ran ctest --test-dir BUILD/release -C Release -j 1 -R "^(RenegadeAssistantPackagedKnowledgeTests|RenegadeAssistantWorkflowSuite|RenegadeProjectUiScaffoldTests|RenegadeOriginalImpactArtContract|RenegadeOriginalImpactAudioContract)$" --output-on-failure and node Tools/assistant_presence/tests/test-verified-knowledge.cjs. All five CTests and the Node test passed. The starter fixture alone was built with x64 MSBuild /m:1 /nr:false /p:Configuration=Release /p:Platform=x64 /p:BuildProjectReferences=false. All eleven intents also passed through answerVerified and an isolated live bridge without model fallback. Receipts are BUILD/alpha-readiness-final.log and BUILD/alpha-readiness-companion.log.
+
+The content preview is still the existing 8,094-entry archive. The private assistant runtime and knowledge database are absent from this content-only ZIP. Previous tester distributions contain the 14 required private runtime files and licence notices, including a flat-layout 4 November owner preview usable by the recovery packager. Rebuild the knowledge index on the final integrated revision and verify the complete assistant from the extracted installation. Further acceptance includes the environment routes, effects and surface sound audition, startup integration and independent clean-machine walkthrough. No hosted CI or push for this checkpoint.
+
+# Internal alpha scope | 1 December 2026
+
+Owner decision at bb8b743c on the alpha asset packaging branch. Ship the four genre UI art and sound collections alongside the existing editable screen templates. Defer genre-specific prebuilt screens until after alpha. This supersedes the earlier packaging note listing complete genre screen presets as outstanding.
+
+The source audit checked ProjectUiScaffoldTemplateNames in EngineBridge/src/ProjectUiScaffoldService.cpp and the starter picker in Studio/src/RenegadeStoryFlowDestinationComposer.h. Story Flow offers all 27 named starter templates, including SaveGame, SaveLoad, Loading, HUD, Inventory, Map and Dialogue. This was a source inspection. Individual screen behaviour in a fresh packaged project belongs in the wider audit.
+
+Remaining work is the engine feature audit, the creator-facing AI assistant refresh, environment traversal and asset checks (including effects and material audio), startup integration and clean-machine tester acceptance.
+
 # NPC material portability | 1 December 2026
 
 Implementation commit eb09165b277ab1fe486d71375caa3a80bb7612b9 on `feature/alpha-asset-packaging`. Desktop QA commit `d1b274200ecd0a901e16e4779f86359f25ab70a2` uses the normal level editor in background mode and captures each application?s 3D render target. Use `git show --stat eb09165b277ab1fe486d71375caa3a80bb7612b9` for the file list. The character importer, weapon fitting publisher, level save, Test Level snapshot and standalone dependency collector now share the embedded image convention documented in `docs/ARCHITECTURE.md`. Fitted characters use their first authored Idle pose for placement. The private historical fixture ends with a Death clip, which previously left the freshly baked character lying down in Studio.

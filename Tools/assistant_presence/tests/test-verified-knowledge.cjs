@@ -6,6 +6,10 @@ const {askQwenStream}=require('../chat/stream-client');
 async function run(){
  assert(isEngineQuestion('How do I apply my arrow projectile?'));
  assert(isEngineQuestion('Can Renegade create a whole world automatically?'));
+ for (const question of ['How do I add the stock pistol?', 'How do I open Pinball?', 'How do I set up chest loot?',
+  'How do I rig a custom vehicle?', 'How do I resume a saved campaign?', 'How do I add an inventory screen?',
+  'How do I place a rifle pickup on the map?', 'How do I add a castle module?']) assert(isEngineQuestion(question),question);
+ assert(!isEngineQuestion('I played pinball yesterday.'));
  assert(!isEngineQuestion('Alright?'));
  assert(!isEngineQuestion('What did you have for breakfast?'));
  const server=http.createServer((req,res)=>{

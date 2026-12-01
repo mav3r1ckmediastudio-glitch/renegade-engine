@@ -1,0 +1,80 @@
+{
+  "schema": 1,
+  "id": "alpha-project-authoring",
+  "title": "Vehicles, editable examples, screen templates and campaign slots",
+  "status": "source_checked_prior_owner_checkpoint_native_service_pass",
+  "manual_path": "docs/INTERNAL_ALPHA_READINESS_2026-12-01.md",
+  "end_to_end_acceptance": {
+    "status": "source_checked_prior_owner_checkpoint_native_service_pass",
+    "date": "2026-12-01",
+    "receipt": "docs/INTERNAL_ALPHA_READINESS_2026-12-01.md",
+    "steps_confirmed": [
+      "Reopened two placements of every stock rig and checked raised-surface placement.",
+      "Packaged Studio imported the van; wizard-saved van and rotorcraft moved in standalone.",
+      "Cold-launched a packaged two-level campaign from the title screen and restored its numbered save.",
+      "Created and validated all 27 reusable starter templates in a fresh Story Flow project.",
+      "Opened a writable Pinball project and verified the installed arcade and environment examples.",
+      "Adopted, placed and reopened stock environment modules and assemblies."
+    ],
+    "publication_approved": false,
+    "limits": [
+      "Local Windows verification. Independent acceptance of the complete tester installation remains open."
+    ]
+  },
+  "facts": [
+    {
+      "id": "vehicle-prefab",
+      "sources": [
+        {
+          "path": "Studio/src/RenegadeStudioChrome.cpp",
+          "needle": "VEHICLE PREFAB..."
+        }
+      ]
+    },
+    {
+      "id": "vehicle-wizard",
+      "sources": [
+        {
+          "path": "Studio/src/RenegadePhysicsLabWorkspace.cpp",
+          "needle": "VEHICLE SETUP WIZARD"
+        }
+      ]
+    },
+    {
+      "id": "campaign-slots",
+      "sources": [
+        {
+          "path": "EngineBridge/src/ProjectUiScaffoldService.cpp",
+          "needle": "Choose a saved game."
+        }
+      ]
+    },
+    {
+      "id": "screen-starter",
+      "sources": [
+        {
+          "path": "Studio/src/RenegadeStoryFlowDestinationComposer.h",
+          "needle": "STARTER // "
+        }
+      ]
+    },
+    {
+      "id": "editable-example",
+      "sources": [
+        {
+          "path": "Studio/src/RenegadeProjectHub.cpp",
+          "needle": "EDITABLE EXAMPLES"
+        }
+      ]
+    },
+    {
+      "id": "environment-module",
+      "sources": [
+        {
+          "path": "Studio/src/RenegadeStudioChrome.cpp",
+          "needle": "ENVIRONMENT MODEL..."
+        }
+      ]
+    }
+  ]
+}

@@ -3,6 +3,393 @@
   "policy": "User-directed workflows grounded in native-tested steps. Never infer capabilities from repository search results or let reference-only documents imply feature availability.",
   "workflows": [
     {
+      "id": "stock-weapon-v1",
+      "label": "add a stock weapon to your project",
+      "guide_id": "alpha-combat-authoring",
+      "receipt_path": "Tools/assistant_knowledge/alpha_combat_guide.json",
+      "acceptance_status": "source_checked_prior_owner_checkpoint_native_service_pass",
+      "native_checks": [
+        "Installed all three weapons in a new project and collected each in standalone Runtime."
+      ],
+      "match": [
+        "\\b(?:add|use|install|import|find|get)\\b.{0,50}\\b(?:stock|included|starter|built.in)\\s+(?:player\\s+)?(?:weapon|knife|pistol|rifle|beretta|sg553)\\b"
+      ],
+      "exclude": [
+        "\\b(?:multiplayer|networked|automatically generate|write (?:a |the )?script)\\b"
+      ],
+      "prerequisites": "Open a project in an internal alpha installation with the stock weapon pack.",
+      "steps": [
+        "Open the **Weapon Editor** toolbar menu and choose **Add stock weapon to project**.",
+        "Choose **Knife**, **Beretta M9** or **SG553**. Studio installs its editable setup, fitted arms and world model.",
+        "For starting equipment, select **Player Start > Starting Equipment**. For a collectible, drag the matching **Pickup** from **Content/Prefabs** into the level."
+      ],
+      "follow_up": "Save the level and check the equipped weapon or collect the placement in Test Game.",
+      "limit": "The menu lists the stock weapons supplied with this installation.",
+      "evidence": [
+        {
+          "path": "Studio/src/WeaponEditor/WorkspaceSession.inc",
+          "needle": "Add stock weapon to project",
+          "sha256": "4dbda077d8ee306637dc5bff68f3206f21a0b1ff7131a1386001ec23c2dc4a9a"
+        }
+      ],
+      "provenance": [
+        "Studio/src/WeaponEditor/WorkspaceSession.inc",
+        "docs/NPC_WEAPON_LOOT_AND_GIBS.md"
+      ]
+    },
+    {
+      "id": "map-weapon-v1",
+      "label": "place a collectible weapon on the map",
+      "guide_id": "alpha-combat-authoring",
+      "receipt_path": "Tools/assistant_knowledge/alpha_combat_guide.json",
+      "acceptance_status": "source_checked_prior_owner_checkpoint_native_service_pass",
+      "native_checks": [
+        "Placed independent pickups and verified numbered weapon exchanges after cold loading."
+      ],
+      "match": [
+        "\\b(?:place|add|make|create|set up|drag)\\b.{0,60}\\b(?:weapon|rifle|pistol|knife|gun)\\s+(?:map\\s+)?pickups?\\b",
+        "\\b(?:place|drag)\\b.{0,40}\\b(?:weapon|rifle|pistol|knife)\\b.{0,30}\\b(?:onto|on)\\s+(?:my|the|a)\\s+(?:map|level)\\b"
+      ],
+      "exclude": [
+        "\\b(?:multiplayer|networked|automatically generate|write (?:a |the )?script)\\b"
+      ],
+      "prerequisites": "Use a published player weapon with a world model.",
+      "steps": [
+        "Drag **Content/Prefabs/<weapon name> Pickup** from the Asset Browser onto the map. If the published weapon needs a pickup prefab, choose **Create map pickup from a published weapon** in the Weapon Editor.",
+        "Select the placed pickup and choose **Press E to collect** or **Collect on touch** in its pickup settings. Apply the change and save the level."
+      ],
+      "follow_up": "Collect it in Test Game. It takes the lowest free slot from 1 to 9. With all nine occupied, Y exchanges the equipped weapon in its slot and leaves its ammo with the dropped weapon. N cancels. Step away and return to trigger a declined touch prompt again.",
+      "limit": "The pickup uses the published world model. Each placement has its own collection state.",
+      "evidence": [
+        {
+          "path": "Studio/src/RenegadePickupEditor.cpp",
+          "needle": "COLLECT ON TOUCH",
+          "sha256": "2a6834aa6f5f9e225c52a0a46bc9d9913c33103081f7be286c6f15290eb383e0"
+        }
+      ],
+      "provenance": [
+        "Studio/src/RenegadePickupEditor.cpp",
+        "docs/NPC_WEAPON_LOOT_AND_GIBS.md"
+      ]
+    },
+    {
+      "id": "stock-soldier-v1",
+      "label": "place the stock rifle soldier",
+      "guide_id": "alpha-combat-authoring",
+      "receipt_path": "Tools/assistant_knowledge/alpha_combat_guide.json",
+      "acceptance_status": "source_checked_prior_owner_checkpoint_native_service_pass",
+      "native_checks": [
+        "Placed two independent soldiers and verified the relocated soldier firing in standalone Runtime."
+      ],
+      "match": [
+        "\\b(?:add|use|place|install|find)\\b.{0,45}\\b(?:stock|included|sg553)\\s+(?:rifle\\s+)?soldier\\b"
+      ],
+      "exclude": [
+        "\\b(?:multiplayer|networked|automatically generate|write (?:a |the )?script)\\b"
+      ],
+      "prerequisites": "Open a level in an internal alpha installation with the stock rifle soldier.",
+      "steps": [
+        "Open the **Weapon Editor** toolbar menu and choose **Add stock SG553 rifle soldier to project**.",
+        "Drag **SG553 Rifle Soldier** from **Content/Prefabs** into the level. Save the level."
+      ],
+      "follow_up": "Run the level and check that the soldier fires with the fitted rifle.",
+      "limit": "The soldier uses the project's SG553. Additional placements own separate weapon instances.",
+      "evidence": [
+        {
+          "path": "Studio/src/WeaponEditor/WorkspaceSession.inc",
+          "needle": "Add stock SG553 rifle soldier to project",
+          "sha256": "4dbda077d8ee306637dc5bff68f3206f21a0b1ff7131a1386001ec23c2dc4a9a"
+        }
+      ],
+      "provenance": [
+        "Studio/src/WeaponEditor/WorkspaceSession.inc",
+        "docs/NPC_WEAPON_LOOT_AND_GIBS.md"
+      ]
+    },
+    {
+      "id": "npc-weapon-fit-v1",
+      "label": "fit a published weapon to an NPC",
+      "guide_id": "alpha-combat-authoring",
+      "receipt_path": "Tools/assistant_knowledge/alpha_combat_guide.json",
+      "acceptance_status": "source_checked_prior_owner_checkpoint_native_service_pass",
+      "native_checks": [
+        "Published a fitted character with an authored Fire cue and reopened the saved fit."
+      ],
+      "match": [
+        "\\b(?:fit|attach|assign|give|equip)\\b.{0,42}\\b(?:weapon|rifle|pistol|knife|gun)\\b.{0,30}\\b(?:npc|character|soldier)\\b",
+        "\\b(?:fit|equip|arm)\\b.{0,25}\\b(?:npc|character|soldier)\\b.{0,25}\\b(?:weapon|rifle|pistol|knife|gun)\\b"
+      ],
+      "exclude": [
+        "\\b(?:multiplayer|networked|automatically generate|write (?:a |the )?script)\\b"
+      ],
+      "prerequisites": "Place a prepared animated character and publish a player weapon with a separate world model.",
+      "steps": [
+        "Select the character and choose **Character Inspector > Combat > Open Weapon Setup**. Choose **Wizard**.",
+        "Choose **Add Weapon from Library** and select the published weapon. Check the grip in the character viewport and scrub the relevant clips.",
+        "For a firing cue, select the Fire clip, scrub to the firing frame and use **Action cues**. Check the muzzle marker and its direction.",
+        "Choose **Save...** to save the editable fit or publish the equipped character prefab. Place the published prefab from the project library."
+      ],
+      "follow_up": "Reopen the fit and test the equipped character in the level.",
+      "limit": "Check the fit and cue timing on the character's own animations.",
+      "evidence": [
+        {
+          "path": "Studio/src/WeaponEditor/CleanUI.h",
+          "needle": "Add Weapon from Library",
+          "sha256": "78bc03e36c7d61b0125ea218838bb715e751599b291e3183c68e9ed5518d5503"
+        }
+      ],
+      "provenance": [
+        "Studio/src/WeaponEditor/CleanUI.h",
+        "docs/NPC_WEAPON_LOOT_AND_GIBS.md"
+      ]
+    },
+    {
+      "id": "authored-loot-v1",
+      "label": "set up a loot table",
+      "guide_id": "alpha-combat-authoring",
+      "receipt_path": "Tools/assistant_knowledge/alpha_combat_guide.json",
+      "acceptance_status": "source_checked_prior_owner_checkpoint_native_service_pass",
+      "native_checks": [
+        "Verified persistent rolls and quest loot across two packaged levels and a cold load."
+      ],
+      "match": [
+        "\\b(?:set up|create|edit|configure|add|author|make)\\b.{0,55}\\b(?:loot tables?|(?:npc|container|chest|spawn(?:ed)?) loot)\\b",
+        "\\b(?:make|have)\\b.{0,20}\\b(?:npc|chest|container)\\b.{0,24}\\bdrop\\b.{0,15}\\b(?:loot|quest items?)\\b"
+      ],
+      "exclude": [
+        "\\b(?:multiplayer|networked|automatically generate|write (?:a |the )?script)\\b"
+      ],
+      "prerequisites": "Save the items in the project catalogue and select the NPC, container or spawn point in the level.",
+      "steps": [
+        "Open **Loot Table** from the selected object's pickup settings. Choose **Container**, **NPC** or **Spawn**.",
+        "Choose a catalogue item, enter its chance and its minimum and maximum quantity, then choose **Add or update entry**. Use a catalogue key item for a quest item.",
+        "Choose **Apply loot table**, then save the level."
+      ],
+      "follow_up": "In Test Game, search the container with E, defeat the NPC or enter the spawn point's level. Revisit the level and check that a previously rolled source keeps its result.",
+      "limit": "The level remembers uncollected drops across revisits and campaign saves.",
+      "evidence": [
+        {
+          "path": "Studio/src/RenegadePickupEditor.cpp",
+          "needle": "Apply loot table",
+          "sha256": "2a6834aa6f5f9e225c52a0a46bc9d9913c33103081f7be286c6f15290eb383e0"
+        }
+      ],
+      "provenance": [
+        "Studio/src/RenegadePickupEditor.cpp",
+        "docs/NPC_WEAPON_LOOT_AND_GIBS.md"
+      ]
+    },
+    {
+      "id": "vehicle-prefab-v1",
+      "label": "place a stock vehicle",
+      "guide_id": "alpha-project-authoring",
+      "receipt_path": "Tools/assistant_knowledge/alpha_project_guide.json",
+      "acceptance_status": "source_checked_prior_owner_checkpoint_native_service_pass",
+      "native_checks": [
+        "Reopened two placements of every stock rig and checked raised-surface placement."
+      ],
+      "match": [
+        "\\b(?:place|add|use|drop)\\b.{0,45}\\b(?:stock vehicle|vehicle prefab|workshop van|vesper vtol|bastion tank)\\b"
+      ],
+      "exclude": [
+        "\\b(?:multiplayer|networked|cloud save|unity|unreal)\\b"
+      ],
+      "prerequisites": "Open a level with a surface the vehicle can sit on.",
+      "steps": [
+        "Open **Add > Vehicle Prefab** and choose Workshop Van, Kestrel, Bastion, Merlin, Oriole or Vesper.",
+        "Click the surface to place the vehicle. The editable rig is now in the project's **Content/Prefabs**. Place additional copies from the Asset Browser."
+      ],
+      "follow_up": "Save the level. In Test Game approach the vehicle, press E to board and use Tab to cycle cameras.",
+      "limit": "The six stock prefabs include their moving parts. Vesper is the VTOL with underside exhaust plumes.",
+      "evidence": [
+        {
+          "path": "Studio/src/RenegadeStudioChrome.cpp",
+          "needle": "VEHICLE PREFAB...",
+          "sha256": "8954ff25e85123c18c2805b1486ad444a7377f77f29b05c53d32cf1a48bbcacf"
+        }
+      ],
+      "provenance": [
+        "Studio/src/RenegadeStudioChrome.cpp",
+        "docs/INTERNAL_ALPHA_READINESS_2026-12-01.md"
+      ]
+    },
+    {
+      "id": "vehicle-wizard-v1",
+      "label": "set up a vehicle with the wizard",
+      "guide_id": "alpha-project-authoring",
+      "receipt_path": "Tools/assistant_knowledge/alpha_project_guide.json",
+      "acceptance_status": "source_checked_prior_owner_checkpoint_native_service_pass",
+      "native_checks": [
+        "Packaged Studio imported the van; wizard-saved van and rotorcraft moved in standalone."
+      ],
+      "match": [
+        "\\b(?:set up|rig|configure|use|open|find)\\b.{0,48}\\b(?:vehicle setup wizard|vehicle wizard|custom vehicle|vehicle from (?:my|a) model)\\b"
+      ],
+      "exclude": [
+        "\\b(?:multiplayer|networked|cloud save|unity|unreal)\\b"
+      ],
+      "prerequisites": "Open a level with a vehicle model, or have an importable model ready.",
+      "steps": [
+        "Open **Physics Lab > Vehicle > Vehicle Setup Wizard**. Select the model or use **Import Model**. After **Add to Library**, click the ground to place the imported chassis.",
+        "Choose the chassis, set up a dynamic rigid body with positive mass and fit its collision hull.",
+        "Select the player controls for this vehicle. For a car assign four distinct wheel nodes belonging to the chassis. Follow the wizard's part bindings for the selected mode.",
+        "Use **Save Prefab** and place a copy from **Content/Prefabs**."
+      ],
+      "follow_up": "Use Test Game to check boarding, motion, wheel contact and camera position.",
+      "limit": "For a helicopter bind the main rotor hub. For a spacecraft the wizard expects sixteen directional thrusters.",
+      "evidence": [
+        {
+          "path": "Studio/src/RenegadePhysicsLabWorkspace.cpp",
+          "needle": "VEHICLE SETUP WIZARD",
+          "sha256": "f0b3c21bb32da50f47a132b7f061d27e526830e4e78144b83e1cbdfd05f14fb2"
+        }
+      ],
+      "provenance": [
+        "Studio/src/RenegadePhysicsLabWorkspace.cpp",
+        "docs/INTERNAL_ALPHA_READINESS_2026-12-01.md"
+      ]
+    },
+    {
+      "id": "campaign-slots-v1",
+      "label": "resume a saved campaign from the title screen",
+      "guide_id": "alpha-project-authoring",
+      "receipt_path": "Tools/assistant_knowledge/alpha_project_guide.json",
+      "acceptance_status": "source_checked_prior_owner_checkpoint_native_service_pass",
+      "native_checks": [
+        "Cold-launched a packaged two-level campaign from the title screen and restored its numbered save."
+      ],
+      "match": [
+        "\\b(?:resume|load|restore)\\b.{0,40}\\b(?:saved game|campaign save|saved campaign|save slot)\\b",
+        "\\b(?:save and load|save and resume)\\b.{0,35}\\b(?:game|campaign|progress)\\b"
+      ],
+      "exclude": [
+        "\\b(?:multiplayer|networked|cloud save|unity|unreal)\\b"
+      ],
+      "prerequisites": "Use a game with the starter Story Flow menus wired and a saved slot for this project.",
+      "steps": [
+        "During play, open **Pause > Save Game** and choose a numbered slot.",
+        "Close and relaunch the compiled game. From the title screen enter **Main Menu > Load/Save** and select the same numbered slot."
+      ],
+      "follow_up": "Revisit a previously played level to check that opened chests, collected pickups and defeated NPCs retain their state.",
+      "limit": "The save restores the Story Flow level, backpack, equipped slot, weapon ammo and health. The quick-save entry is separate from the numbered slots.",
+      "evidence": [
+        {
+          "path": "EngineBridge/src/ProjectUiScaffoldService.cpp",
+          "needle": "Choose a saved game.",
+          "sha256": "8dbbd3a65be9eec854315e4c7ba906aab1c35d6ef2473519a38cfd91b4c8380b"
+        }
+      ],
+      "provenance": [
+        "EngineBridge/src/ProjectUiScaffoldService.cpp",
+        "docs/INTERNAL_ALPHA_READINESS_2026-12-01.md"
+      ]
+    },
+    {
+      "id": "screen-starter-v1",
+      "label": "create a screen from a starter template",
+      "guide_id": "alpha-project-authoring",
+      "receipt_path": "Tools/assistant_knowledge/alpha_project_guide.json",
+      "acceptance_status": "source_checked_prior_owner_checkpoint_native_service_pass",
+      "native_checks": [
+        "Created and validated all 27 reusable starter templates in a fresh Story Flow project."
+      ],
+      "match": [
+        "\\b(?:create|make|add|use|choose)\\b.{0,55}\\b(?:screen template|starter screen|inventory screen|pause screen|loading screen)\\b"
+      ],
+      "exclude": [
+        "\\b(?:multiplayer|networked|cloud save|unity|unreal)\\b"
+      ],
+      "prerequisites": "Open a Story Flow project in Studio.",
+      "steps": [
+        "In Story Flow open the screen creation panel and expand the template list.",
+        "Choose a **STARTER //** entry such as **Inventory**, **Pause** or **Loading**. Name the screen and choose **Create Screen**.",
+        "Open the new screen in UI Designer to edit its elements and appearance. Set the destination routes required by your project."
+      ],
+      "follow_up": "Use Preview to inspect the screen, then test its routes in the game.",
+      "limit": "An additional screen has its own identity. The default HUD is a passive overlay.",
+      "evidence": [
+        {
+          "path": "Studio/src/RenegadeStoryFlowDestinationComposer.h",
+          "needle": "STARTER // ",
+          "sha256": "2623e626a30853ba722086ada2a17c5082bebdd9b167bd6b3754a952b9847b89"
+        }
+      ],
+      "provenance": [
+        "Studio/src/RenegadeStoryFlowDestinationComposer.h",
+        "docs/INTERNAL_ALPHA_READINESS_2026-12-01.md"
+      ]
+    },
+    {
+      "id": "editable-example-v1",
+      "label": "open an editable example",
+      "guide_id": "alpha-project-authoring",
+      "receipt_path": "Tools/assistant_knowledge/alpha_project_guide.json",
+      "acceptance_status": "source_checked_prior_owner_checkpoint_native_service_pass",
+      "native_checks": [
+        "Opened a writable Pinball project and verified the installed arcade and environment examples."
+      ],
+      "match": [
+        "\\b(?:open|edit|find|load|try)\\b.{0,50}\\b(?:editable examples?|pinball|coin pusher|blockfall|canopy village|moonlit ruins|kestrel station|medieval docks)\\b"
+      ],
+      "exclude": [
+        "\\b(?:multiplayer|networked|cloud save|unity|unreal)\\b",
+        "\\b(?:save slot|saved campaign|saved game)\\b"
+      ],
+      "prerequisites": "Use an internal alpha installation containing the examples.",
+      "steps": [
+        "Open **Project Hub > Editable Examples** and choose the game or environment.",
+        "Choose a writable destination for the project copy. Open its level in Studio, then choose **Test Game**."
+      ],
+      "follow_up": "Make a small edit, save and reopen your copy.",
+      "limit": "Pinball and Coin Pusher use their authored overhead cameras. Preserve the arcade level's existing camera setup.",
+      "evidence": [
+        {
+          "path": "Studio/src/RenegadeProjectHub.cpp",
+          "needle": "EDITABLE EXAMPLES",
+          "sha256": "5e5b107341821c1315cecd186b50bdbcda0a03166f75ed8cb0612b0311cd814f"
+        }
+      ],
+      "provenance": [
+        "Studio/src/RenegadeProjectHub.cpp",
+        "docs/INTERNAL_ALPHA_READINESS_2026-12-01.md"
+      ]
+    },
+    {
+      "id": "environment-module-v1",
+      "label": "place an environment module or assembly",
+      "guide_id": "alpha-project-authoring",
+      "receipt_path": "Tools/assistant_knowledge/alpha_project_guide.json",
+      "acceptance_status": "source_checked_prior_owner_checkpoint_native_service_pass",
+      "native_checks": [
+        "Adopted, placed and reopened stock environment modules and assemblies."
+      ],
+      "match": [
+        "\\b(?:place|add|use|drag)\\b.{0,55}\\b(?:environment modules?|castle modules?|docks modules?|canopy (?:village )?(?:modules?|treehouses?)|moonlit ruins (?:modules?|castle)|kestrel station (?:modules?|assemblies))\\b"
+      ],
+      "exclude": [
+        "\\b(?:multiplayer|networked|cloud save|unity|unreal)\\b"
+      ],
+      "prerequisites": "Open the level that should own the new placement.",
+      "steps": [
+        "Open **Add > Environment Model** and choose the pack, then the module or assembly.",
+        "Click the scene to place it. Studio adopts the model and its textures into the project.",
+        "For more instances, drag the registered asset from the project Asset Browser."
+      ],
+      "follow_up": "Save and reopen the level, then use Test Game to check the join and collision on the route a player will take.",
+      "limit": "The pack includes separate modules and larger assemblies. Collision and snapping still need route-specific checks.",
+      "evidence": [
+        {
+          "path": "Studio/src/RenegadeStudioChrome.cpp",
+          "needle": "ENVIRONMENT MODEL...",
+          "sha256": "8954ff25e85123c18c2805b1486ad444a7377f77f29b05c53d32cf1a48bbcacf"
+        }
+      ],
+      "provenance": [
+        "Studio/src/RenegadeStudioChrome.cpp",
+        "docs/INTERNAL_ALPHA_READINESS_2026-12-01.md"
+      ]
+    },
+    {
       "id": "surface-type-v1",
       "label": "Set an object's impact Surface Type",
       "guide_id": "projectile-details-workflows",
@@ -46,7 +433,7 @@
         {
           "path": "docs/ARCHITECTURE.md",
           "needle": "Creator steps: select an object; choose Surface Type directly in its Inspector.",
-          "sha256": "06327343b6f7e80a2b649052e34a12142fbcc81f2d3fc08720076f4d831e86bf"
+          "sha256": "8fe1a6476d859e88f607fa55c86d47960d40770e0718b5a91dd4150f9976d82c"
         },
         {
           "path": "Tools/assistant_knowledge/projectile_workflows_guide.json",
@@ -99,7 +486,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "modelImportAddAnimation_.SetText(\"Add animation clips...\");",
-          "sha256": "3c975388d49be3afce3758b66cc72ed4d78bd07351156f2e2124ce61c0db4ea6"
+          "sha256": "1ed35e7394fa6147be8116e05ab34d5e5bc4a602817d08e27e8092b661d3ea53"
         },
         {
           "path": "EngineBridge/src/ModelImportCandidateService.cpp",
@@ -1094,7 +1481,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "params.extensions = {\"glb\", \"fbx\", \"obj\"};",
-          "sha256": "3c975388d49be3afce3758b66cc72ed4d78bd07351156f2e2124ce61c0db4ea6"
+          "sha256": "1ed35e7394fa6147be8116e05ab34d5e5bc4a602817d08e27e8092b661d3ea53"
         },
         {
           "path": "Studio/src/UnifiedImportWorkspace.inc",
@@ -1104,7 +1491,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "modelImportClip_.AddItem(\"REFERENCE POSE\");",
-          "sha256": "3c975388d49be3afce3758b66cc72ed4d78bd07351156f2e2124ce61c0db4ea6"
+          "sha256": "1ed35e7394fa6147be8116e05ab34d5e5bc4a602817d08e27e8092b661d3ea53"
         },
         {
           "path": "docs/CHARACTER_WORKFLOW_PROGRESS.md",
@@ -1620,7 +2007,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "playerPrefabSave_.SetText(\"SAVE AS PLAYER PREFAB\")",
-          "sha256": "3c975388d49be3afce3758b66cc72ed4d78bd07351156f2e2124ce61c0db4ea6"
+          "sha256": "1ed35e7394fa6147be8116e05ab34d5e5bc4a602817d08e27e8092b661d3ea53"
         },
         {
           "path": "Studio/src/PlayerPrefabEditor.cpp",
@@ -1686,7 +2073,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "playerPrefabReset_.SetText(\"RESET TO PREFAB\")",
-          "sha256": "3c975388d49be3afce3758b66cc72ed4d78bd07351156f2e2124ce61c0db4ea6"
+          "sha256": "1ed35e7394fa6147be8116e05ab34d5e5bc4a602817d08e27e8092b661d3ea53"
         },
         {
           "path": "Studio/src/PlayerPrefabEditor.cpp",
@@ -1767,7 +2154,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "playerEquipment_.SetText(\"STARTING EQUIPMENT\")",
-          "sha256": "3c975388d49be3afce3758b66cc72ed4d78bd07351156f2e2124ce61c0db4ea6"
+          "sha256": "1ed35e7394fa6147be8116e05ab34d5e5bc4a602817d08e27e8092b661d3ea53"
         },
         {
           "path": "Studio/src/PlayerEquipmentEditor.cpp",
@@ -1852,7 +2239,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "playerEquipment_.SetText(\"STARTING EQUIPMENT\")",
-          "sha256": "3c975388d49be3afce3758b66cc72ed4d78bd07351156f2e2124ce61c0db4ea6"
+          "sha256": "1ed35e7394fa6147be8116e05ab34d5e5bc4a602817d08e27e8092b661d3ea53"
         },
         {
           "path": "EngineBridge/src/EquipmentAssetService.cpp",
@@ -1937,22 +2324,22 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "params.extensions = {\"glb\", \"fbx\", \"obj\"};",
-          "sha256": "3c975388d49be3afce3758b66cc72ed4d78bd07351156f2e2124ce61c0db4ea6"
+          "sha256": "1ed35e7394fa6147be8116e05ab34d5e5bc4a602817d08e27e8092b661d3ea53"
         },
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "modelImportName_.SetDescription(\"Asset name: \");",
-          "sha256": "3c975388d49be3afce3758b66cc72ed4d78bd07351156f2e2124ce61c0db4ea6"
+          "sha256": "1ed35e7394fa6147be8116e05ab34d5e5bc4a602817d08e27e8092b661d3ea53"
         },
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "modelImportFolder_.SetDescription(\"Import to: \");",
-          "sha256": "3c975388d49be3afce3758b66cc72ed4d78bd07351156f2e2124ce61c0db4ea6"
+          "sha256": "1ed35e7394fa6147be8116e05ab34d5e5bc4a602817d08e27e8092b661d3ea53"
         },
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "modelImportCommit_.SetText(\"Add to Library\");",
-          "sha256": "3c975388d49be3afce3758b66cc72ed4d78bd07351156f2e2124ce61c0db4ea6"
+          "sha256": "1ed35e7394fa6147be8116e05ab34d5e5bc4a602817d08e27e8092b661d3ea53"
         },
         {
           "path": "docs/MODEL_IMPORT_DESTINATIONS.md",
@@ -1967,7 +2354,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "could not be revealed. Do not import it again.",
-          "sha256": "3c975388d49be3afce3758b66cc72ed4d78bd07351156f2e2124ce61c0db4ea6"
+          "sha256": "1ed35e7394fa6147be8116e05ab34d5e5bc4a602817d08e27e8092b661d3ea53"
         },
         {
           "path": "Tests/ModelImporterRebuildGraphicsProof.cpp",

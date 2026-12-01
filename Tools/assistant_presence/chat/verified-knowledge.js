@@ -3,6 +3,14 @@
 // this client only classifies explicit engine questions and forwards them.
 // If offline, *never* treat Qwen as an authoritative source about editor features.
 const http=require('node:http');
+// The companion and the Python bridge recognise the same authored requests.
+let workflowPatterns = [];
+try {
+ const registry = require('../../assistant_knowledge/workflows.json');
+ workflowPatterns = registry.workflows.flatMap(task => task.match.map(pattern => new RegExp(pattern, 'i')));
+} catch (error) {
+ console.warn('Assistant workflow routing unavailable:', error.message);
+}
 const KEYWORDS=new Set([
  'renegade','wicked','studio','editor','inspector','projectile','projectiles',
  'hitscan','arrow','arrows','bullet','bullets','bolt','bolts','spawn','bow','weapon','weapons','equipment','loadout','loadouts',
@@ -26,7 +34,7 @@ function isEngineQuestion(question){
  const words=new Set(String(question).toLowerCase().match(/[a-z0-9_]+/g)||[]);
  const importRequest=/\b(?:import|load|bring in)\b.{0,55}\b(?:mesh|glb|fbx|obj|3d object)s?\b/i.test(String(question));
  const stockRequest=/\b(?:set up|setup|make|create|add|attach|wire|connect|trigger)\b.{0,50}\b(?:sliding door|interactive door|door action|switch|trigger zone|pickup|relay|sound action|play sound action)\b/i.test(String(question));
- return stockRequest || importRequest || [...words].some(w=>KEYWORDS.has(w)) ||
+ return stockRequest || importRequest || workflowPatterns.some(pattern => pattern.test(question)) || [...words].some(w=>KEYWORDS.has(w)) ||
   ([...words].some(w=>CAPABILITY.has(w)) && [...words].some(w=>VERBS.has(w)));
 }
 // Source references remain available on demand, but must not pollute the

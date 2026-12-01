@@ -20,6 +20,16 @@ except ImportError:
 HERE=Path(__file__).resolve().parent
 WORKFLOWS=HERE/"workflows.json"
 
+def is_workflow_question(question: str) -> bool:
+    # Route a recognised request to the verifier even when its evidence is stale.
+    try:
+        tasks = json.loads(WORKFLOWS.read_text(encoding="utf-8"))["workflows"]
+        return any(re.search(pattern, question, re.IGNORECASE)
+                   for task in tasks for pattern in task["match"])
+    except (OSError, ValueError, KeyError, TypeError, re.error):
+        return False
+
+
 def verified_workflow(question: str, repo: Path, database: Path,
                       registry: Path = WORKFLOWS) -> str | None:
     repo=repo.resolve()
