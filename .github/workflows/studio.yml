@@ -78,6 +78,29 @@ jobs:
         shell: pwsh
         run: ./Tools/Test-Windows-LoggedCommand.ps1
 
+      - name: Preflight native startup components
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $ErrorActionPreference = 'Stop'
+          . ./Tools/Windows-Build.Common.ps1
+          $proofRoot = "artifacts/studio/ci-${{ matrix.configuration }}/startup-preflight"
+          $buildRoot = 'BUILD/startup-preflight'
+          $cmake = (Get-Command cmake -ErrorAction Stop).Source
+          $ctest = (Get-Command ctest -ErrorAction Stop).Source
+
+          Invoke-RenegadeLoggedCommand -FilePath $cmake `
+            -ArgumentList @('-S', 'Tests/StartupStandalone', '-B', $buildRoot, '-A', 'x64') `
+            -WorkingDirectory $PWD.Path -LogPath "$proofRoot/configure.log"
+          Invoke-RenegadeLoggedCommand -FilePath $cmake `
+            -ArgumentList @('--build', $buildRoot, '--config', '${{ matrix.configuration }}',
+              '--target', 'RenegadeStartupHandshakeTests', '--parallel', '2') `
+            -WorkingDirectory $PWD.Path -LogPath "$proofRoot/build.log"
+          Invoke-RenegadeLoggedCommand -FilePath $ctest `
+            -ArgumentList @('--test-dir', $buildRoot, '-C', '${{ matrix.configuration }}',
+              '--output-on-failure', '--no-tests=error', '--timeout', '30') `
+            -WorkingDirectory $PWD.Path -LogPath "$proofRoot/tests.log"
+
       - name: Stage LP07 pinned FBX proof fixtures
         shell: pwsh
         run: |

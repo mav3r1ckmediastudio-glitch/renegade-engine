@@ -1,0 +1,188 @@
+{
+  "schema": 1,
+  "reviewed_on": "2026-12-01",
+  "implementation_commit": "727488de0375fa0048c632b61a1208ae8bcc1051",
+  "base_commit": "70e60791f9d7e105b45d9a134f1bfe04c17de01e",
+  "branch": "fix/startup-hub-activation-20261201",
+  "status": "LOCAL_COMPONENT_VERIFICATION_PASS_FULL_STUDIO_PENDING",
+  "reported_defect": "The iris opens onto black until an additional mouse click activates Studio.",
+  "cause": "The nonactivating welcome could complete while the Studio owner remained unfocused; Wicked then skipped rendering. A final native-window rebind could also replace the first rendered backbuffers.",
+  "correction": "Explicit Enter Hub requests owner activation. Covered startup frames use an exception-safe scoped activity override before, during and after the iris, including the final swapchain rebind. Hub input stays blocked through the final frame; ordinary background policy resumes immediately.",
+  "baseline": {
+    "setup_attempt": {
+      "passed": 78,
+      "failed": 1,
+      "reason": "Foreground fixture initially unavailable to a tool-launched process."
+    },
+    "regression_after_genuine_fixture_activation": {
+      "passed": 92,
+      "failed": 2,
+      "failures": [
+        "Enter Hub click focuses its owner before iris rendering without another click",
+        "fresh child Enter restores owner focus before iris rendering"
+      ]
+    }
+  },
+  "verification": {
+    "debug_native_checks": 65,
+    "release_native_checks": 65,
+    "ctests_per_configuration": {
+      "passed": 2,
+      "total": 2
+    },
+    "interactive_and_media_checks": {
+      "passed": 100,
+      "failed": 0
+    },
+    "modified_studio_translation_unit_syntax": "PASS",
+    "independent_source_review": "PASS",
+    "assistant_workflow_tests": {
+      "passed": 84,
+      "failed": 0
+    },
+    "assistant_packaged_knowledge": "PASS"
+  },
+  "results": [
+    {
+      "check": "debug-build",
+      "command": [
+        "cmake",
+        "--build",
+        "BUILD/startup-preflight-audit",
+        "--config",
+        "Debug",
+        "--target",
+        "RenegadeStartupHandshakeTests",
+        "--parallel",
+        "1",
+        "--",
+        "/nodeReuse:false",
+        "/p:MultiProcessorCompilation=false"
+      ],
+      "exit_code": 0,
+      "seconds": 5.25,
+      "log": "debug-build.log"
+    },
+    {
+      "check": "debug-ctest",
+      "command": [
+        "ctest",
+        "--test-dir",
+        "BUILD/startup-preflight-audit",
+        "-C",
+        "Debug",
+        "--output-on-failure",
+        "--no-tests=error",
+        "--timeout",
+        "30"
+      ],
+      "exit_code": 0,
+      "seconds": 2.36,
+      "log": "debug-ctest.log"
+    },
+    {
+      "check": "release-build",
+      "command": [
+        "cmake",
+        "--build",
+        "BUILD/startup-preflight-audit",
+        "--config",
+        "Release",
+        "--target",
+        "RenegadeStartupHandshakeTests",
+        "--parallel",
+        "1",
+        "--",
+        "/nodeReuse:false",
+        "/p:MultiProcessorCompilation=false"
+      ],
+      "exit_code": 0,
+      "seconds": 2.83,
+      "log": "release-build.log"
+    },
+    {
+      "check": "release-ctest",
+      "command": [
+        "ctest",
+        "--test-dir",
+        "BUILD/startup-preflight-audit",
+        "-C",
+        "Release",
+        "--output-on-failure",
+        "--no-tests=error",
+        "--timeout",
+        "30"
+      ],
+      "exit_code": 0,
+      "seconds": 2.28,
+      "log": "release-ctest.log"
+    },
+    {
+      "check": "release-activation-media",
+      "command": [
+        "<repo>\\BUILD\\startup-preflight-audit\\Release\\RenegadeStartupHandshakeTests.exe",
+        "<repo>\\Studio\\assets\\startup",
+        "--media"
+      ],
+      "exit_code": 0,
+      "seconds": 15.11,
+      "log": "release-activation-media.log"
+    },
+    {
+      "check": "studio-main-syntax",
+      "command": [
+        "cmd.exe",
+        "/d",
+        "/c",
+        "<repo>\\BUILD\\startup-native-check\\activation-20261201\\syntax-focus.cmd"
+      ],
+      "exit_code": 0,
+      "seconds": 12.96,
+      "log": "studio-main-syntax.log"
+    },
+    {
+      "check": "assistant-workflow",
+      "command": [
+        "python",
+        "Tests/AssistantWorkflowSuite.py",
+        "--repo",
+        ".",
+        "--output",
+        "BUILD/startup-native-check/activation-20261201/assistant-workflow"
+      ],
+      "exit_code": 0,
+      "seconds": 24.38,
+      "log": "assistant-workflow.log"
+    },
+    {
+      "check": "assistant-package",
+      "command": [
+        "python",
+        "Tests/AssistantPackagedKnowledgeTests.py",
+        "--repo",
+        ".",
+        "--output",
+        "BUILD/startup-native-check/activation-20261201/assistant-package"
+      ],
+      "exit_code": 0,
+      "seconds": 2.26,
+      "log": "assistant-package.log"
+    }
+  ],
+  "source_hash_format": "utf8-lf-v1",
+  "source_sha256": {
+    "Studio/src/StartupIdentityHandshake.h": "7004cf4ae9f0b5568c68a6e3dfc91899580f67ab9df0580c3da0b0d713836af7",
+    "Studio/src/StartupFrameActivity.h": "55648ff9fa602d5749255aa40a4c0a3d3ff1dc987c842d87e9a2681c3039145a",
+    "Studio/src/StudioApplication.h": "bf4847e21a99237edfbe3ed8db4c8da0dedd1da06c375c1de523e38f8b4d2f52",
+    "Studio/src/main_Windows.cpp": "207cd846488e4abd77db124b0405446a00d6fe762b548226c80169f81a7849f3",
+    "Tests/StartupHandshakeV512NativeTests.cpp": "4513c1ab528b26bae606017e6260f45db061a4400e1d628ac5b54221b3326780"
+  },
+  "limitations": [
+    "Full patched Studio was not linked or visually inspected locally; the owner-confirmed CPU fault remains a reason to avoid full local engine builds.",
+    "Native Enter Hub regression dispatches production button/key messages; genuine SendInput is used only to establish fixture foreground when required.",
+    "Inactive-frame tests exercise the production scoped helper with the renderer activity condition; they do not instantiate Wicked's renderer.",
+    "Include this local correction in the planned asset-integration PR and verify the complete Release package with a single real Enter Hub click and no subsequent input.",
+    "No push, new pull request or CI run was made for this correction."
+  ],
+  "assistant_architecture_sha256": "9ea8ae848f7edd90b374f979b7995815ff279551565bac1782f1e80745dbaad6"
+}

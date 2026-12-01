@@ -2078,5 +2078,18 @@
         "saved|save prefab|another copy|asset browser"
       ]
     ]
+  },
+  {
+    "id": "REN-STUDIO-STARTUP-001",
+    "topics": [
+      "Studio startup handshake",
+      "Enter Hub",
+      "skip identity movie",
+      "welcome screen"
+    ],
+    "answer": "On first launch, enter the developer name when prompted. Skip or Escape advances past the current movie. At the personalised welcome, click Enter Hub or press Enter to open the Project Hub.",
+    "sources": [
+      "docs/STARTUP_V512_NATIVE_HANDOFF.md"
+    ]
   }
 ]

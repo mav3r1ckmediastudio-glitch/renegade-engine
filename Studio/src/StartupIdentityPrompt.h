@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Windows.h>
+#include "StartupPresentation.h"
 
 #include <chrono>
 #include <string>
@@ -39,7 +39,10 @@ namespace renegade::studio
 
         HWND parentWindow_ = nullptr;
         HWND window_ = nullptr;
-        HFONT font_ = nullptr;
+        startup::Surface frame_;
+        RECT continueRect_{};
+        bool continueHovered_ = false;
+        bool continuePressed_ = false;
         bool active_ = false;
         bool completed_ = false;
         bool cursorVisible_ = true;

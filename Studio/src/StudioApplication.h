@@ -2,6 +2,7 @@
 #include <functional>
 #include "renegade/bridge/ModelImportCandidateService.h"
 #pragma once
+#include "StartupFrameActivity.h"
 #include "DialogueEditorWindow.h"
 #include "StudioUiPolicy.h"
 #include "renegade/bridge/ZoneService.h"
@@ -81,6 +82,10 @@ namespace renegade::studio
         void OpenDialogueEditor()
         { if(session_) dialogueEditor_.Open(*session_,*this); }
         void SetLevelWorkspaceActive(bool active) noexcept { levelWorkspaceActive_ = active; }
+        void SetStartupHubInputBlocked(bool blocked) noexcept
+        { projectHubChrome_.SetStartupInputBlocked(blocked); }
+        void SetStartupDeveloperIdentity(const std::string& identity)
+        { projectHubChrome_.SetDeveloperIdentity(identity); }
         [[nodiscard]] bool SceneOverlaysVisible() const noexcept
         {
             return !cockpitPreviewCamera_ && CurrentSceneOverlayState().Visible();
@@ -2003,6 +2008,10 @@ namespace renegade::studio
     {
     public:
         void SetStartupScene(std::string filePath);
+        void SetStartupHubInputBlocked(bool blocked) noexcept
+        { renderer_.SetStartupHubInputBlocked(blocked); }
+        void SetStartupDeveloperIdentity(const std::string& identity)
+        { renderer_.SetStartupDeveloperIdentity(identity); }
         void DropScreenVideo(const std::string& file,float x,float y)
         {
             if (GetActivePath()==&screenEditorRenderer_) screenEditorRenderer_.DropVideo(file,x,y);
@@ -2027,6 +2036,13 @@ namespace renegade::studio
             UpdateCloudBodySelfTest();
             renderer_.UpdateLiveDiagnostics(GetActivePath() == &storyFlowRenderer_ ? "story_flow" :
                 GetActivePath() == &screenEditorRenderer_ ? "screen_editor" : "level_editor");
+        }
+
+        // Called only while a native startup cover blocks Hub input.
+        // Focus ownership remains independent of rendering the covered frame.
+        void RunCoveredStartupFrame()
+        {
+            startup::RunCoveredFrame(alwaysactive, [this] { Run(); });
         }
 
     private:

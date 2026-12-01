@@ -112,6 +112,8 @@ add_executable(RenegadeStudio WIN32
     src/RenegadeProjectLoadingOverlay.cpp
     src/RenegadeProjectLoadingOverlay.h
     src/StartupIdentityHandshake.h
+    src/StartupPresentation.h
+    src/StartupInputRoute.h
     src/StartupIrisTransition.h
     src/StartupIdentityPrompt.cpp
     src/StartupIdentityPrompt.h

@@ -162,6 +162,53 @@ The camera follow-up restores the first authored gameplay camera for levels with
 For the standard Windows package, pass `-AlphaArcadeSourceRoot <archived-projects-directory> -AlphaUiSources <downloaded-archives-directory>` to `Tools/Build-Studio-Windows.ps1`. The recovery packager accepts the equivalent `--alpha-arcade-source-root` and `--alpha-ui-sources` options at staging. Each arcade game has one canonical descriptor. Project Hub offers a writable copy in the creator's chosen folder. UI Designer imports chosen images and sounds into the active project. Named LUTs join the original three in the colour-grading picker and retain portable project paths.
 
 For targeted checks, configure the Windows Release tree, build targets RenegadeStudio and RenegadePhase5Gate5LutTests, then run `ctest --test-dir <build> -C Release --output-on-failure -R "Phase5Gate5(LutTests|SourceContract)|Assistant(PackagedKnowledgeTests|WorkflowSuite)"`. The native LUT test also takes an extracted installation's Content/luts directory as its argument. Verification of all manifest entries on a clean installation is still required.
+# Enter Hub activation correction | 1 December 2026
+
+Implementation `727488de0375fa0048c632b61a1208ae8bcc1051` on local `fix/startup-hub-activation-20261201`, based on merged main `70e60791f9d7e105b45d9a134f1bfe04c17de01e`. Use `git show --stat 727488de` for the five production/test files. The follow-up documentation checkpoint records the evidence and refreshed architecture fingerprint. This branch is for inclusion in the planned alpha asset integration; no separate CI was requested or triggered.
+
+PR #209 passed Studio Debug/Release and both baseline jobs on its first attempt. The owner merged it and reviewed the CI-produced Release package. Its synthetic merge `0efbc0223bd200d577ba216abfd6cd6cc8ee00b8` and merged main share source tree `30d5262422a9a6b1f860cf1f9f8fe25f15e72644`; the package executable and both approved V5.12 media hashes were checked before launch. The owner accepted the appearance but reported iris-to-black until another left click. The observed fault overrides nominal automated success for full interaction acceptance.
+
+The welcome could accept while its owner was inactive, and Wicked then skipped rendering. The old frame-ready message followed a Run invocation without proving that its inactive guard had allowed drawing. The final native-window rebind can also replace backbuffers. Explicit acceptance now requests owner activation. StartupFrameActivity allows covered frames before, during and after the iris, restores the exact prior activity policy even on exceptions, and keeps Hub actions blocked through the final post-rebind frame. Passive completion does not take foreground from another application. Movies, audio and the Wicked pin are unchanged.
+
+## Local evidence
+
+The first strict fixture attempt correctly failed when the tool-launched process lacked foreground permission. The fixture now establishes foreground through a real click confined to its own test window when needed. With that fixture, uncorrected production code returned 92 passes and two failures: mouse acceptance and fresh child Enter did not return focus to the owner. With the correction, Debug and Release each passed 65 deterministic checks and the asset contract (2/2 CTests); explicit interactive/media mode passed 100/100. The changed Studio entry translation unit passed Release C++17 syntax verification. The five tested source hashes and commands are recorded in `docs/evidence/startup-activation-20261201/results.json`; detailed local logs are under `BUILD/startup-native-check/activation-20261201`.
+
+Use the standalone commands in `docs/STARTUP_V512_NATIVE_HANDOFF.md`, with `--parallel 1`; run `RenegadeStartupHandshakeTests.exe Studio/assets/startup --media` explicitly on an interactive desktop for the activation cases. Enter Hub test gestures are dispatched to the production handlers, not a full physical-input/Wicked-renderer acceptance. Covered-frame tests exercise the production scoped helper with the inactive-render condition and final rebind, including policy restoration and exception propagation.
+
+Independent review checked the protected Wicked activity flag access, owner activation, inactive fallback, final swapchain rebind and input-block release order. Do not build the full engine locally on the owner's confirmed faulty CPU. The reviewed Release package remains the unpatched CI artifact; no full patched Studio binary or final visual acceptance is claimed. Preserve the separate alpha asset worktree and unrelated Wicked changes. Carry this local correction into the completed asset-integration candidate and verify a single real Enter Hub click with no subsequent input in that combined Release package, including background/Alt-Tab cases.
+
+# Native startup V5.12 audit | 1 December 2026
+
+Implementation: `66926128b6fca936df9e1f60c99dd44feae0f693` on `feature/startup-handshake-v512`, based on main `0022f475de12c743a6c69e29deac65667fc5dfe9`. Use `git show --stat 66926128` for the exact 21 implementation/build/test/asset files. Documentation and assistant fingerprint reconciliation follow in the audit handoff commit.
+
+The approved V5.12 movie and decoded final bitmap replace the old assets under stable package names. Native startup restores both movie skips, saves the developer name through the existing preference service, waits for explicit Enter Hub and opens the iris over the actual Hub. The audit corrected greeting text captured in the moving iris, post-close rendering, stale window handles, minimized popup visibility, keyboard routing/focus restoration and missing CI registration. The original rendered cinematic is unchanged by the audit. No new interaction sounds are included.
+
+Three scoped reviews covered media/composition, prompt/tests and CI/packaging; integration received an additional independent review. No release verification gate is marked complete. Full Studio Release linking and live Hub visual/performance acceptance are still pending.
+
+## Verification
+
+On Windows x64 with Visual Studio 18 2026, MSVC 19.51.36246 and Windows SDK 10.0.26100.0:
+
+| Check | Result |
+|---|---|
+| Standalone Debug build + CTest | PASS; 59 native checks, asset contract; 2/2 CTests |
+| Standalone Release build + CTest | PASS; 59 native checks, asset contract; 2/2 CTests |
+| Release explicit Media Foundation mode | PASS; 77 checks including logo/identity skip and natural completion |
+| Four modified Studio translation units | PASS; Release C++17 syntax checks, no link claimed |
+| Native compositor captures | Inspected 1080p and 4:3 maximum-name welcome plus 160/400 ms transition frames; no clipping or moving welcome fragments observed |
+| Workflow and standalone build wiring | YAML preservation, Debug/Release PowerShell parsing and CMake generation passed; all existing gates retained |
+| Final source and assistant checks after documentation changes | PASS; 64/64 source/asset contracts, protected importer, 84/84 workflow tests and packaged knowledge |
+
+Reproduce the small build/tests with the commands in `docs/STARTUP_V512_NATIVE_HANDOFF.md`. Both configurations were built with `--parallel 1`; build and deterministic tests together took 11.75 seconds. Explicit Release `--media` took 13.08 seconds. Logs and source hashes are under `BUILD/startup-native-check/preflight-20261201`; the syntax response file is `BUILD/startup-native-check/studio_startup_syntax.rsp`. Screenshots are native components over an identified flat test background, not the live Project Hub.
+
+Both Studio CI configurations now run the small preflight before the expensive engine build. The default native test has no playback-device requirement; `--media` remains an explicit real playback check and fails if playback is unavailable. Tests use an exclusively created temporary profile and restore the original process environment. The existing `startup-smoke` path remains constructor-only.
+
+The architecture addition preserves the existing Surface Type instructions. Its one pinned `utf8-lf-v1` assistant evidence hash is refreshed in `Tools/assistant_knowledge/workflows.json` after checking the unchanged source anchor. Final results and the tested source/asset hashes are in `docs/evidence/startup-v512-preflight-20261201/results.json`; do not reuse the earlier pre-correction 38-check receipt.
+
+## Remaining work
+
+Run the existing hosted Windows Debug/Release Studio and baseline gates on the final PR head, then use the complete Release artifact to inspect the actual startup-to-Hub flow, focus, resizing/minimizing, close paths and animation smoothness. Confirm package assets match the recorded hashes. The owner has confirmed an Intel CPU fault; earlier incomplete local full builds and compiler access violations are retained as failures. No further full local engine build was attempted for this audit. No gameplay, NPC, inventory, unrelated workspace or Wicked gitlink changes are included.
 
 # PR 208 assistant verification | 30 November 2026
 

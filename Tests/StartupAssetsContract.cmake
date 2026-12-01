@@ -1,0 +1,21 @@
+if(NOT DEFINED RENEGADE_SOURCE_DIR)
+    message(FATAL_ERROR "RENEGADE_SOURCE_DIR is required")
+endif()
+
+# V5.11 was superseded because its collar labels overlapped the bolts. Keep the
+# approved V5.12 movie and its decoded final frame paired in every build.
+set(startup_dir "${RENEGADE_SOURCE_DIR}/Studio/assets/startup")
+foreach(asset IN ITEMS renegade_identity_handshake_v1.mp4 renegade_identity_handshake_final.bmp)
+    if(NOT EXISTS "${startup_dir}/${asset}")
+        message(FATAL_ERROR "Missing startup asset: ${asset}")
+    endif()
+endforeach()
+file(SHA256 "${startup_dir}/renegade_identity_handshake_v1.mp4" video_hash)
+file(SHA256 "${startup_dir}/renegade_identity_handshake_final.bmp" frame_hash)
+if(NOT video_hash STREQUAL "17b3e3ca81ad95872deda50e782a382bf9579d7774a350eb6b010e0ae2b1dde6")
+    message(FATAL_ERROR "Startup movie does not match the approved V5.12 asset")
+endif()
+if(NOT frame_hash STREQUAL "0544fd40ea95d3a30518ef0e1e9ab3ecb479c0c76a43bc1889f78b62e71bfd51")
+    message(FATAL_ERROR "Startup final frame does not match the V5.12 movie")
+endif()
+message(STATUS "Approved V5.12 startup movie and final frame verified")

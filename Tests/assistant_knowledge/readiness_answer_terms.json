@@ -311,5 +311,9 @@
   ],
   "REN-VEH-WIZ-001": [
     "Vehicle Setup Wizard"
+  ],
+  "REN-STUDIO-STARTUP-001": [
+    "Enter Hub",
+    "welcome"
   ]
 }

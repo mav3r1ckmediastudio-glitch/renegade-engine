@@ -101,5 +101,6 @@
   "REN-LOOT-002": "How do I set up container loot?",
   "REN-WPN-STOCK-001": "How do I add the stock pistol?",
   "REN-WPN-WIZ-001": "How do I start the player weapon setup wizard?",
-  "REN-VEH-WIZ-001": "How do I rig a custom vehicle?"
+  "REN-VEH-WIZ-001": "How do I rig a custom vehicle?",
+  "REN-STUDIO-STARTUP-001": "How can I skip the identity movie and enter the Project Hub?"
 }

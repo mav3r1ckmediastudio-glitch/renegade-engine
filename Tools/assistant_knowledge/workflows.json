@@ -589,7 +589,7 @@
         {
           "path": "docs/ARCHITECTURE.md",
           "needle": "Creator steps: select an object; choose Surface Type directly in its Inspector.",
-          "sha256": "416f0e42904588b693920c78e03692dfb376e2bb3e5d9b25da7e3ebadba8ac8a"
+          "sha256": "fa494c4792d17e1d423d9ea9f0ae7eadf2af6d44390c49384bb0cb56cf72b322"
         },
         {
           "path": "Tools/assistant_knowledge/projectile_workflows_guide.json",

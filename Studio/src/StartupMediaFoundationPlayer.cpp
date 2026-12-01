@@ -1,4 +1,6 @@
+#include "StartupPresentation.h"
 #include "StartupMediaFoundationPlayer.h"
+#include <windowsx.h>
 
 #include <mferror.h>
 #include <propvarutil.h>
@@ -63,13 +65,15 @@ namespace renegade::studio
 
     bool StartupMediaFoundationPlayer::Start(
         const HWND window,
-        const std::wstring& mediaPath)
+        const std::wstring& mediaPath, const bool fadeAtEnd)
     {
         Shutdown(false);
+        fadeAtEnd_ = fadeAtEnd;
 
         window_ = window;
         mediaPath_ = mediaPath;
         finished_ = false;
+        skipped_ = false;
         failed_ = false;
         active_ = false;
         topologyReady_ = false;
@@ -354,6 +358,120 @@ namespace renegade::studio
         if (playbackStarted_ && !failed_ && !finished_)
         {
             UpdateFade();
+            if (fadeAmount_ <= 0.0f && active_)
+            {
+                EnsureSkipOverlay();
+                UpdateSkipOverlayBounds();
+            }
+        }
+    }
+
+    bool StartupMediaFoundationPlayer::RequestSkip()
+    {
+        if (!active_ || failed_ || finished_ || skipped_) return false;
+        skipped_ = true;
+        active_ = false;
+        // This stream only: do not change Studio's process-wide audio volume.
+        if (audioVolume_) SetStartupStreamVolume(audioVolume_.Get(),0.0f);
+        if (skipOverlay_) ShowWindow(skipOverlay_,SW_HIDE);
+        if (skipOverlay_ && GetCapture()==skipOverlay_) ReleaseCapture();
+        // Preserve the established opaque logo handoff. The identity movie
+        // stays covered by its current frame until the final plate is painted.
+        if (fadeAtEnd_) SetFadeAmount(1.0f);
+        return true;
+    }
+
+    void StartupMediaFoundationPlayer::EnsureSkipOverlay()
+    {
+        if (skipOverlay_ || !window_ || !playbackStarted_ || !active_) return;
+        static constexpr wchar_t name[]=L"RenegadeStartupVideoSkipV512";
+        static const bool registered=[]{
+            WNDCLASSEXW wc{};wc.cbSize=sizeof(wc);
+            wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=name;
+            wc.lpfnWndProc=StartupMediaFoundationPlayer::SkipWindowProc;
+            wc.hCursor=LoadCursorW(nullptr,IDC_HAND);
+            return RegisterClassExW(&wc)!=0||GetLastError()==ERROR_CLASS_ALREADY_EXISTS;
+        }();
+        if(!registered)return;
+        skipOverlay_=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,name,
+            L"Skip cinematic (Escape)",WS_POPUP,0,0,1,1,window_,nullptr,GetModuleHandleW(nullptr),this);
+        if(skipOverlay_)UpdateSkipOverlayBounds();
+    }
+
+    void StartupMediaFoundationPlayer::UpdateSkipOverlayBounds()
+    {
+        if(!skipOverlay_)return;
+        if(!active_||fadeAmount_>0.0f||IsIconic(window_))
+        {ShowWindow(skipOverlay_,SW_HIDE);return;}
+        RECT client{};POINT origin{};
+        if(!GetClientRect(window_,&client)||!ClientToScreen(window_,&origin))return;
+        if(client.right<240||client.bottom<180){ShowWindow(skipOverlay_,SW_HIDE);return;}
+        const int w=(std::clamp)(int(client.right*.112),112,180);
+        const int h=(std::clamp)(int(client.bottom*.041),30,46);
+        const int margin=(std::max)(8,int(client.bottom*.018));
+        const int x=origin.x+client.right-w-margin,y=origin.y+client.bottom-h-margin;
+        RECT old{};GetWindowRect(skipOverlay_,&old);
+        if(!IsWindowVisible(skipOverlay_)||old.left!=x||old.top!=y||old.right-old.left!=w||old.bottom-old.top!=h)
+            SetWindowPos(skipOverlay_,HWND_TOP,x,y,w,h,SWP_NOACTIVATE|SWP_SHOWWINDOW);
+    }
+
+    void StartupMediaFoundationPlayer::DestroySkipOverlay() noexcept
+    {
+        if(skipOverlay_&&GetCapture()==skipOverlay_)ReleaseCapture();
+        if(skipOverlay_)DestroyWindow(skipOverlay_);
+        skipOverlay_=nullptr;skipPressed_=skipHovered_=false;
+    }
+
+    LRESULT CALLBACK StartupMediaFoundationPlayer::SkipWindowProc(HWND w,UINT msg,WPARAM wp,LPARAM lp)
+    {
+        auto self=reinterpret_cast<StartupMediaFoundationPlayer*>(GetWindowLongPtrW(w,GWLP_USERDATA));
+        if(msg==WM_NCCREATE)
+        {
+            self=static_cast<StartupMediaFoundationPlayer*>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams);
+            SetWindowLongPtrW(w,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(self));
+        }
+        if(!self)return DefWindowProcW(w,msg,wp,lp);
+        switch(msg)
+        {
+        case WM_MOUSEACTIVATE:return MA_NOACTIVATE;
+        case WM_NCHITTEST:return HTCLIENT;
+        case WM_ERASEBKGND:return 1;
+        case WM_SETCURSOR:SetCursor(LoadCursorW(nullptr,IDC_HAND));return TRUE;
+        case WM_PAINT:
+        {
+            PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);RECT r{};GetClientRect(w,&r);
+            if(dc)
+            {
+                HBRUSH bg=CreateSolidBrush(self->skipPressed_?RGB(31,19,12):self->skipHovered_?RGB(70,42,23):RGB(12,16,18));
+                FillRect(dc,&r,bg);DeleteObject(bg);
+                HBRUSH outline=CreateSolidBrush(self->skipHovered_?RGB(251,159,77):RGB(121,80,50));
+                FrameRect(dc,&r,outline);DeleteObject(outline);
+                startup::Text(dc,r,L"SKIP   [ESC]",(std::max)(10,int((r.bottom-r.top)*.36)),FW_SEMIBOLD,RGB(230,217,205));
+                EndPaint(w,&ps);
+            }
+            return 0;
+        }
+        case WM_MOUSEMOVE:
+        {
+            RECT r{};GetClientRect(w,&r);POINT p{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
+            bool hover=PtInRect(&r,p)!=FALSE;
+            if(hover!=self->skipHovered_){self->skipHovered_=hover;InvalidateRect(w,nullptr,FALSE);}
+            TRACKMOUSEEVENT t{sizeof(t),TME_LEAVE,w,0};TrackMouseEvent(&t);return 0;
+        }
+        case WM_MOUSELEAVE:self->skipHovered_=false;InvalidateRect(w,nullptr,FALSE);return 0;
+        case WM_LBUTTONDOWN:
+            if(self->active_){self->skipPressed_=true;SetCapture(w);InvalidateRect(w,nullptr,FALSE);}return 0;
+        case WM_LBUTTONUP:
+        {
+            RECT r{};GetClientRect(w,&r);POINT p{GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
+            bool accept=self->skipPressed_&&PtInRect(&r,p);
+            self->skipPressed_=false;if(GetCapture()==w)ReleaseCapture();
+            if(accept)(void)self->RequestSkip();else InvalidateRect(w,nullptr,FALSE);
+            return 0;
+        }
+        case WM_CANCELMODE:case WM_CAPTURECHANGED:
+            self->skipPressed_=false;InvalidateRect(w,nullptr,FALSE);return 0;
+        default:return DefWindowProcW(w,msg,wp,lp);
         }
     }
 
@@ -406,7 +524,8 @@ namespace renegade::studio
             {
                 SetStartupStreamVolume(audioVolume_.Get(),0.0f);
             }
-            SetFadeAmount(1.0f);
+            if (skipOverlay_) ShowWindow(skipOverlay_,SW_HIDE);
+            if (fadeAtEnd_) SetFadeAmount(1.0f);
             finished_ = true;
             active_ = false;
         }
@@ -459,7 +578,7 @@ namespace renegade::studio
 
     void StartupMediaFoundationPlayer::UpdateFade()
     {
-        if (duration_ <= FadeDurationHundredNanoseconds)
+        if (!fadeAtEnd_ || duration_ <= FadeDurationHundredNanoseconds)
             return;
 
         if (clock_ == nullptr)
@@ -509,6 +628,7 @@ namespace renegade::studio
             }
         }
         UpdateFadeOverlayBounds();
+        UpdateSkipOverlayBounds();
     }
 
     void StartupMediaFoundationPlayer::Repaint()
@@ -580,6 +700,7 @@ namespace renegade::studio
         if (fadeAmount_ <= 0.0f)
             return;
 
+        if (skipOverlay_) ShowWindow(skipOverlay_,SW_HIDE);
         EnsureFadeOverlay();
         if (fadeOverlay_ != nullptr)
         {
@@ -590,6 +711,7 @@ namespace renegade::studio
 
     void StartupMediaFoundationPlayer::Shutdown(const bool keepFadeOverlay)
     {
+        DestroySkipOverlay();
         if (session_ != nullptr)
         {
             (void)session_->Stop();
@@ -668,6 +790,7 @@ namespace renegade::studio
             reason += " // " + FormatHRESULT(result);
         }
         failureReason_ = std::move(reason);
+        if (skipOverlay_) ShowWindow(skipOverlay_,SW_HIDE);
         failed_ = true;
         finished_ = true;
         active_ = false;

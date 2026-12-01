@@ -44,6 +44,12 @@ namespace renegade::studio
         void SetStatusText(std::string text);
         void SetStatusProvider(std::function<std::string()> provider);
         void SetNewProjectMode(bool active) noexcept;
+        void SetStartupInputBlocked(bool blocked) noexcept
+        {
+            startupInputBlocked_ = blocked;
+            actionGesture_.Cancel();
+            hovered_ = HoverTarget::None;
+        }
         void OnAction(std::function<void(Action)> callback);
         void OnExampleSelected(std::function<void(const std::string&)> callback);
         void OnRecentProjectSelected(std::function<void(std::size_t)> callback);
@@ -108,6 +114,7 @@ namespace renegade::studio
         float offsetX_ = 0.0f;
         float offsetY_ = 0.0f;
         bool pointerConsumed_ = false;
+        bool startupInputBlocked_ = false;
         bool currentProjectActive_ = false;
         bool newProjectMode_ = false;
         int selectedIndex_ = -1;

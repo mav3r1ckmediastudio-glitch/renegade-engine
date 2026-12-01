@@ -2047,6 +2047,9 @@ endif()
 
 # Real Win32 zero-client-area and minimize/restore binding regression.
 if(WIN32)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/StartupHandshakeTests.cmake")
+    add_dependencies(RenegadeBridgeTests RenegadeStartupHandshakeTests)
+
     add_executable(RenegadeNativeWindowSurfaceTests NativeWindowSurfaceTests.cpp)
     target_include_directories(RenegadeNativeWindowSurfaceTests PRIVATE
         "${CMAKE_SOURCE_DIR}/EngineBridge/include")

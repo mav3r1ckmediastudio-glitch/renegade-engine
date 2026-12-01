@@ -3,6 +3,13 @@
 ## Offline assistant knowledge (1 December 2026)
 
 The release owns an indexed SQLite snapshot identified by its package commit and database digest. Source-checked procedures take precedence. Creator entries link to audited feature IDs, additional details, selected manual sections and stock Lua metadata. Historical documents remain searchable as labelled references. Local Qwen can reformulate a question and select evidence by ID. The bridge supplies the answer text and citations from SQLite. The companion asks the bridge about natural phrasing before falling back to ordinary conversation. The assistant needs no hosted repository connection at runtime.
+## Native Studio startup (1 December 2026)
+
+Studio owns the logo reveal, first-run identity prompt, identity movie, explicit welcome acceptance and iris opening. Media Foundation plays the approved V5.12 movie. Win32 windows and GDI surfaces present the native controls and composite the rendered iris over the actual Project Hub. The clean iris and personalized welcome have separate source surfaces so text never moves with the metal. A cosmetic media or transition failure preserves access to Studio.
+
+StartupInputRoute is shared by the message loops and native tests. Each movie has independent skip state; a fresh Escape skips only that movie. Enter Hub needs explicit acceptance. Startup windows clear their handles and cancel when destroyed, rendering checks the parent lifetime, and focus restoration respects foreground ownership. The live Hub receives the saved identity and blocks actions while the iris covers it. Explicit Enter Hub acceptance requests activation of the Studio owner. StartupFrameActivity temporarily permits a covered Hub frame even while Studio is inactive, including after the final swapchain rebind; it restores the previous rendering activity policy after each frame and on exceptions. Passive playback and teardown retain their foreground-preserving behavior. StudioUserPreferences remains the persistence authority; this change adds no project or gameplay schema.
+
+A standalone native target verifies these production components before the expensive Studio CI build. Deterministic window, input, persistence, composition and asset checks run in CI; real audio/video playback is a separate explicit test. Full Studio visual and performance acceptance remain distinct from component-test success. See STARTUP_V512_NATIVE_HANDOFF.md for commands, evidence and limitations.
 
 ## Campaign state and authored loot (30 November 2026)
 
