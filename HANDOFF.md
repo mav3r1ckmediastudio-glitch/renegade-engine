@@ -6,6 +6,8 @@ The assistant package fixture reproduced missing answers for OBJ import, equipme
 
 Ran ctest --test-dir BUILD/release -C Release -j 1 -R "^(RenegadeAssistantPackagedKnowledgeTests|RenegadeAssistantWorkflowSuite|RenegadeProjectUiScaffoldTests|RenegadeOriginalImpactArtContract|RenegadeOriginalImpactAudioContract)$" --output-on-failure and node Tools/assistant_presence/tests/test-verified-knowledge.cjs. All five CTests and the Node test passed. The starter fixture alone was built with x64 MSBuild /m:1 /nr:false /p:Configuration=Release /p:Platform=x64 /p:BuildProjectReferences=false. All eleven intents also passed through answerVerified and an isolated live bridge without model fallback. Receipts are BUILD/alpha-readiness-final.log and BUILD/alpha-readiness-companion.log.
 
+The implementation and audit checkpoint is 7043282c. All five Release CTests passed again against that commit; see BUILD/alpha-readiness-7043282c.log.
+
 The content preview is still the existing 8,094-entry archive. The private assistant runtime and knowledge database are absent from this content-only ZIP. Previous tester distributions contain the 14 required private runtime files and licence notices, including a flat-layout 4 November owner preview usable by the recovery packager. Rebuild the knowledge index on the final integrated revision and verify the complete assistant from the extracted installation. Further acceptance includes the environment routes, effects and surface sound audition, startup integration and independent clean-machine walkthrough. No hosted CI or push for this checkpoint.
 
 # Internal alpha scope | 1 December 2026

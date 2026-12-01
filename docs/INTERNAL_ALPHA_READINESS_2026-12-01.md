@@ -1,6 +1,6 @@
 # Renegade internal alpha readiness audit
 
-1 December 2026 ? Windows x64 / DX12 ? Content preview from the alpha asset packaging branch, baseline `bb8b743c`.
+1 December 2026 | Windows x64 / DX12 | Content preview from the alpha asset packaging branch, baseline `bb8b743c`.
 
 ## Decision
 
