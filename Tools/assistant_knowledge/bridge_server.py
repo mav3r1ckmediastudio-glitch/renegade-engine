@@ -93,7 +93,17 @@ def knowledge_reply(question: str, repo: Path, database: Path, model_port=None, 
     script = knowledge.creator_help.named_script(question, repo, database)
     if script:
         return script
-    request = context or question
+    recipe = workflow_answers.verified_workflow(question, repo, database)
+    if not recipe and workflow_answers.is_workflow_question(question, applicable_only=True):
+        return "The saved guide for that workflow could not be verified against this build. Rebuild its knowledge index before relying on the steps."
+    if recipe and not context:
+        heading = recipe.partition("\n")[0]
+        label = heading.removeprefix("Here's how to ").removesuffix(" in Renegade Studio:")
+        outside = re.sub(re.escape(label), "", question, flags=re.I)
+        if outside != question and not re.search(r"\b(?:and|also|as well as|while|plus|versus)\b",outside,re.I):
+            return recipe
+    # Keep routing prompts small while retaining whole prior replies for local provenance matching.
+    request = knowledge.creator_help.search_request(context, question)
     multipart = bool(re.search(r"\b(?:and|plus|also|both|as well as|while|instead of|differ\w*|versus)\b", question, re.I))
     if model_port and (context or multipart):
         if topics is None:
@@ -106,11 +116,8 @@ def knowledge_reply(question: str, repo: Path, database: Path, model_port=None, 
                 return "Which object or control do you mean? I could not verify an answer to that follow-up."
     # HOW-TO requests take a QA-backed ordered workflow before isolated facts.
     # Returned controls and citations come from local evidence.
-    recipe = workflow_answers.verified_workflow(question, repo, database)
     if recipe:
         return recipe
-    if workflow_answers.is_workflow_question(question, applicable_only=True):
-        return "The saved guide for that workflow could not be verified against this build. Rebuild its knowledge index before relying on the steps."
     how_to = bool(re.search(r"\b(?:how|steps|show me)\b",question,re.IGNORECASE))
     river_topic = bool(re.search(r"\b(?:river|rivers|riverbed|riverbeds|waterfall|waterfalls|tributary|tributaries)\b",
                                  question,re.IGNORECASE))
@@ -181,15 +188,16 @@ def process_chat(body: dict, repo: Path, database: Path,
     if bounded:
         return {"answer": bounded, "route": "local_verified_knowledge", "editor_access": False}
     context = None
-    if model_port and previous and (is_renegade_question(previous) or knowledge.creator_help.candidates(repo,database,previous)):
+    changed_subject = re.search(r"\b(?:new subject|separate question|unrelated question|switch(?:ing)? topics?|different subject)\b",question,re.I)
+    if model_port and previous and not changed_subject and (is_renegade_question(previous) or knowledge.creator_help.candidates(repo,database,previous)):
         # Previous replies identify what "it" referred to; their text is never returned as evidence.
-        turns = [dict(role=m["role"], content=m["content"][:600]) for m in messages[:-1]
+        turns = [dict(role=m["role"], content=m["content"][:3000]) for m in messages[:-1]
                  if isinstance(m,dict) and m.get("role") in ("assistant","user") and isinstance(m.get("content"),str)]
         context = {"preceding": turns[-4:], "latest_question": question}
     domain = is_renegade_question(question) or bool(knowledge.creator_help.candidates(repo, database, question))
     topics = None
     if model_port and not domain and (context or body.get("lookup_only")):
-        topics = knowledge.creator_help.select_topics(repo, database, context or question, model_port)
+        topics = knowledge.creator_help.select_topics(repo, database, knowledge.creator_help.search_request(context, question), model_port)
     if domain or topics:
         return {"answer": knowledge_reply(question, repo, database, model_port, context=context, topics=topics),
                 "route": "local_verified_knowledge", "editor_access": False}

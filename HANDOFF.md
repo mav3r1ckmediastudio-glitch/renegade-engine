@@ -1,3 +1,9 @@
+# Offline assistant conversation and retrieval | 1 December 2026
+
+Find the exact implementation revision with `git log -1 -- Tests/AssistantOfflineCreatorAcceptance.py`. The initial 1,000-question benchmark on 82d6a506 met 798 rubrics. Follow-up work compiles stock Lua defaults and event names, retrieves across the local guide catalogue, and uses recent answers only as pointers back to checked evidence. Exact task titles use the verified recipe. The normal real-model acceptance suite now exercises mixed tasks and a real follow-up. The broader locally held question bank is separate from the shipped SQLite index and model input.
+
+Rebuild with `python Tools/assistant_knowledge/knowledge.py build`. Run the six assistant and packaging CTests listed below, then run the packaged real-model command in `docs/ASSISTANT_ALPHA_COVERAGE.md`. Local benchmark inputs, per-answer receipts, timings and assessment for this implementation are under `BUILD/creator-1000-conversation-03`. Read its run-info and report for the measured revision and results. Native Studio clicks, independent-machine acceptance and alpha packaging remain open.
+
 # Offline assistant for the full readiness audit | 1 December 2026
 
 Locate the implementation with `git log -1 -- Tools/assistant_knowledge/creator_help.py`. The previous checkpoint was 17b3904ce61376ae456af2f0a8a93b0516fd322e. The creator compiler, topic registry, bridge, companion and portable launcher now serve 103 audited features, 43 subsystems, 68 stock scripts and selected manual sections. Current Studio source corrected the older path-tracing audit. Two stale fact checks were refreshed against their implementations.

@@ -1,5 +1,8 @@
 """Offline creator help compiled from authored topics, manual sections and stock Lua metadata."""
 import hashlib
+import math
+from collections import Counter
+from functools import lru_cache
 import json
 import re
 import sqlite3
@@ -245,6 +248,74 @@ def named_script(question, repo, database):
     return format_entries([entry]) if entry else None
 
 
+def search_request(context, question):
+    if not context:
+        return question
+    return {"latest_question": question, "preceding": [
+        {"role": m["role"], "content": m["content"][:540]} for m in context["preceding"][-3:]]}
+
+
+def previous_entries(repo, database, context):
+    if not context:
+        return []
+    reply = next((m["content"] for m in reversed(context["preceding"]) if m["role"]=="assistant"), "")
+    if not reply:
+        return []
+    found = []
+    for row in directory(repo, database, ("guide","detail","script","passage")):
+        # Match the text actually served, then revalidate the row. Conversation
+        # text by itself never becomes a manual entry or a citation.
+        if row["answer"] in reply:
+            entry = checked_entry(repo, row)
+            if entry:
+                found.append((reply.index(entry.answer), entry))
+    return [entry for _,entry in sorted(found, key=lambda pair:pair[0])][:5]
+
+
+def adjacent_control(question, prior):
+    if not re.search(r"\b(?:button|control|guide|wizard|tour)\b",question,re.I):
+        return None
+    if not re.search(r"\b(?:again|neighbou?ring|beside|next to|sits|where exactly|called|adjacent)\b",question,re.I):
+        return None
+    matches = {}
+    for entry in prior:
+        for sentence in re.split(r"(?<=[.?!])\s+|\n",entry.answer):
+            if re.search(r"\b(?:beside|next to|adjacent to)\b",sentence,re.I):
+                matches.setdefault(sentence, entry.sources)
+    if len(matches)==1:
+        sentence,refs = next(iter(matches.items()))
+        return sentence+" "+" ".join("[Source: "+ref+"]" for ref in refs)
+    return None
+
+
+@lru_cache(maxsize=512)
+def guide_vocabulary(aliases, answer):
+    names = frozenset(terms(" ".join(json.loads(aliases))))
+    return names, names | frozenset(terms(answer))
+
+
+def ranked_guides(repo, database, question):
+    rows = directory(repo, database, ("guide","detail"))
+    vocab = [guide_vocabulary(row["aliases"], row["answer"]) for row in rows]
+    frequency = Counter(word for _, words in vocab for word in words)
+    query = set(terms(question))
+    weights = {word:math.log((len(rows)+1)/(count+1)) for word,count in frequency.items() if word in query}
+    ranked = []
+    for row,(names,words) in zip(rows,vocab):
+        hits = query & words
+        if not hits:
+            continue
+        score = sum(weights[w]*(1.6 if w in names else 1) for w in hits)
+        ranked.append((score, row))
+    ranked.sort(key=lambda pair:-pair[0])
+    result = []
+    for score,row in ranked[:4]:
+        entry = checked_entry(repo, row)
+        if entry:
+            result.append((score,entry))
+    return result
+
+
 def select_topics(repo, database, question, port):
     # The entire audited topic directory fits the bundled model's context.
     # History can resolve a reference, but neither history nor model output supplies facts.
@@ -380,9 +451,13 @@ def answer(repo, database, question, model_port=None, timeout=8, *, topics=None,
     entries = candidates(repo, database, question)
     if not model_port:
         return format_entries(entries[:1])
-    request = context or question
+    request = search_request(context, question)
     if topics is None:
         topics = select_topics(repo, database, request, model_port)
+    prior = previous_entries(repo, database, context)
+    recall = adjacent_control(question, prior)
+    if recall:
+        return recall
     combined = context or len(topics)>1
     expanded = ""
     if combined or not entries:
@@ -394,20 +469,31 @@ def answer(repo, database, question, model_port=None, timeout=8, *, topics=None,
         for part in re.split(r"\b(?:and|as well as|while|but|instead of|versus)\b", question, maxsplit=2, flags=re.I):
             if part != question and len(terms(part))>=2:
                 facets.extend(candidates(repo,database,part)[:2])
-    merged = {e.key:e for e in [*topics, *entries[:2], *facets, *extra[:2], *entries[2:]]}
+    ranked = ranked_guides(repo, database, question)
+    vocabulary_hits = [entry for score,entry in ranked if score >= 4.0]
+    merged = {e.key:e for e in [*prior[:2], *topics, *vocabulary_hits[:2], *entries[:2], *facets, *extra[:2], *entries[2:]]}
     pool = list(merged.values())
     chosen = choose_evidence(request, pool, model_port, timeout) if pool else []
-    lexical = {e.key for e in entries[:4]+facets+extra[:3]}
+    lexical = {e.key for e in entries[:4]+facets+extra[:3]+vocabulary_hits[:2]}
     agreed = [e for e in topics if e.key in lexical]
     if chosen:
         if combined:
             chosen = list({e.key:e for e in [*chosen, *agreed]}.values())[:3]
+        guides = [e for e in chosen if e.kind in {"guide","detail"}]
+        if guides:
+            lexical_keys = {e.key for e in [*entries[:3], *facets, *prior]}
+            sources = {ref for guide in guides for ref in guide.sources}
+            chosen = guides + [e for e in chosen if e not in guides and (sources.intersection(e.sources)
+                               or (e.key in lexical_keys and len(set(terms(question)) & set(terms(e.answer)))>=3))]
         return format_entries(chosen)
     if agreed:
         return format_entries(agreed)
+    if ranked and ranked[0][0] >= 6 and (len(ranked)==1 or ranked[0][0] >= 1.6 * ranked[1][0]):
+        return "The local guide for "+ranked[0][1].title+" says:\n"+format_entries([ranked[0][1]])
     if entries and entries[0].explicit and entries[0].kind in {"guide","detail"}:
         return format_entries(entries[:1])
-    if len(topics)==1 and (not entries or topics[0].key in {e.key for e in entries}):
+    if len(topics)==1 and (not entries or topics[0].key in {e.key for e in entries} or
+                           len(set(terms(question)) & set(terms(topics[0].answer)))>=2):
         # A single catalogue hit can still be useful when exact workflow steps
         # aren't documented. Show its scope explicitly, keeping all claims sourced.
         return "The local guide for " + topics[0].title + " says:\n" + format_entries(topics)

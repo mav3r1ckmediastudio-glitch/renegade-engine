@@ -100,14 +100,35 @@ with tempfile.TemporaryDirectory(prefix='creator-offline-',dir=out) as tmp, Exit
       ("How do I preview a whole day of sunlight?", ["PLAY DAY"]),
       ("Search the local docs for grass presets", ["reference excerpts"]),
     ])
+    # Existing catalogue cases accept any documented synonym. Additional user journeys
+    # require every independent fact and retain the actual preceding assistant reply.
+    cases = [dict(q=q, any_of=terms) for q,terms in sample]
+    cases.extend([
+        dict(q="Where exactly is that guide button again?", previous=0, all_of=["Wizard","Back to Studio"]),
+        dict(q="I need the rifle at spawn and another copy to collect from the floor. How do I author both?",
+             all_of=["Starting Equipment","pickup"]),
+        dict(q="Where are my tester's standalone startup diagnostics after they exit the game?",
+             all_of=["LOCALAPPDATA","RuntimeBootstrap.log"]),
+        dict(q="Which events does the supplied Win Zone script receive and send?",
+             all_of=["zone.win.enter","zone.complete"]),
+    ])
     j=work/'smoke.cjs'
     j.write_text("""const fs=require('node:fs');
 const {askQwenStream}=require('./Tools/assistant_presence/chat/stream-client');
-(async()=>{const rows=[]; for(const [q,want] of JSON.parse(fs.readFileSync('questions.json'))){
-const a=await askQwenStream([{role:'user',content:q}],{naturalConversation:true});
-rows.push({q,answer:a.answer,sources:a.sources,policy:a.policy,ms:a.elapsedMs,passed:want.some(w=>a.answer.toLowerCase().includes(w.toLowerCase()))&&!!a.sources?.length});}
-fs.writeFileSync('result.json',JSON.stringify(rows,null,2));})().catch(e=>{console.error(e);process.exitCode=1;});""")
-    (work/'questions.json').write_text(json.dumps(sample),encoding='utf-8')
+(async()=>{
+  const rows=[], sessions=[];
+  for(const c of JSON.parse(fs.readFileSync('questions.json'))){
+    const turns=c.previous===undefined ? [] : [...sessions[c.previous]];
+    turns.push({role:'user',content:c.q});
+    const a=await askQwenStream(turns,{naturalConversation:true});
+    sessions.push([...turns,{role:'assistant',content:a.answer}]);
+    const contains=t=>a.answer.toLowerCase().includes(t.toLowerCase());
+    const matched=c.all_of ? c.all_of.every(contains) : c.any_of.some(contains);
+    rows.push({...c,answer:a.answer,sources:a.sources,policy:a.policy,ms:a.elapsedMs,passed:matched&&!!a.sources?.length});
+  }
+  fs.writeFileSync('result.json',JSON.stringify(rows,null,2));
+})().catch(e=>{console.error(e);process.exitCode=1;});""")
+    (work/'questions.json').write_text(json.dumps(cases),encoding='utf-8')
     subprocess.run([runtime/'node/node.exe',j],check=True,cwd=work,timeout=240)
     result=out/'assistant-creator-model-smoke.json'
     shutil.copy2(work/'result.json',result)

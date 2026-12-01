@@ -6,7 +6,8 @@ function validateHistory(history){
  if(!Array.isArray(history)||!history.length)throw Error('Conversation is empty');
  const turns=history.slice(-12).map(m=>{
   if(!m||!['user','assistant'].includes(m.role)||typeof m.content!=='string')throw Error('Invalid conversation entry');
-  const content=m.content.trim();if(!content||content.length>3000)throw Error('Invalid message length');
+  const content=m.role==='assistant' ? m.content.trim().slice(0,3000) : m.content.trim();
+  if(!content||content.length>3000)throw Error('Invalid message length');
   return {role:m.role,content};
  });
  if(turns.at(-1).role!=='user')throw Error('A question is required');

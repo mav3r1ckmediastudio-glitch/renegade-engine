@@ -20,11 +20,16 @@ except ImportError:
 HERE=Path(__file__).resolve().parent
 WORKFLOWS=HERE/"workflows.json"
 
+def named_task(task, question):
+    label = task.get("label", "").strip()
+    return bool(label and re.search(r"(?<!\w)"+re.escape(label)+r"(?!\w)", question, re.I))
+
+
 def is_workflow_question(question: str, *, applicable_only=False) -> bool:
     # Route a recognised request to the verifier even when its evidence is stale.
     try:
         tasks = json.loads(WORKFLOWS.read_text(encoding="utf-8"))["workflows"]
-        return any(re.search(pattern, question, re.IGNORECASE)
+        return any(named_task(task, question) or re.search(pattern, question, re.IGNORECASE)
                    for task in tasks if not applicable_only or not any(
                        re.search(p,question,re.IGNORECASE) for p in task.get("exclude",[]))
                    for pattern in task["match"])
@@ -58,7 +63,7 @@ def verified_workflow(question: str, repo: Path, database: Path,
             return None
         for task in tasks:
             patterns=task["match"]
-            if not any(re.search(pattern,question,re.IGNORECASE) for pattern in patterns):
+            if not named_task(task, question) and not any(re.search(pattern,question,re.IGNORECASE) for pattern in patterns):
                 continue
             if any(re.search(p,question,re.IGNORECASE) for p in task.get("exclude",[])):
                 continue

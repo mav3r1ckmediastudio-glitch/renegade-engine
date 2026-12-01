@@ -17,6 +17,8 @@ python Tests/AssistantOfflineCreatorAcceptance.py --database BUILD/assistant_kno
 
 The receipt records each question, complete answer, sources and latency. The normal assistant workflow CTest also exercises the 103 topics with the model disabled.
 
+The extended acceptance suite retains the dialogue for follow-up questions and requires both parts of a compound task. A case asking how to provide a starting rifle and place a second rifle expects both starting equipment and a pickup. Separate checks cover the local runtime log path and stock zone events. Generated search terms guide retrieval only. Answers and file references come from the verified local entries.
+
 ## Historical baseline
 
 ## Results

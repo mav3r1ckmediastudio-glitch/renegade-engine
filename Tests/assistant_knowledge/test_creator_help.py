@@ -78,6 +78,15 @@ class CreatorHelpTests(unittest.TestCase):
         self.assertIn("press G", result)
         self.assertIn("[Source:", result)
 
+    def test_previous_reply_is_only_a_pointer_into_verified_evidence(self):
+        question = "What button was beside it again?"
+        row = next(row for row in creator_help.directory(ROOT, DB, ("guide",)) if row["key"]=="REN-WPN-WIZ-001")
+        context = {"preceding":[{"role":"assistant","content":row["answer"]}], "latest_question":question}
+        previous = creator_help.previous_entries(ROOT,DB,context)
+        self.assertIn("Back to Studio", creator_help.adjacent_control(question, previous))
+        context["preceding"][0]["content"] = "Click a fictional button beside a fictional menu."
+        self.assertFalse(creator_help.previous_entries(ROOT,DB,context))
+
     def test_off_topic_and_unshipped_targets(self):
         self.assertEqual(chat("Can I order a pizza?")["route"],"no_engine_match")
         self.assertNotIn("[Source:",chat("Can the engine deploy to PlayStation 8?")["answer"])
