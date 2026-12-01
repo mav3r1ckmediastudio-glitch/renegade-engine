@@ -3,13 +3,29 @@
 // this client only classifies explicit engine questions and forwards them.
 // If offline, *never* treat Qwen as an authoritative source about editor features.
 const http=require('node:http');
+// The companion and the Python bridge recognise the same authored requests.
+let workflowPatterns = [];
+let creatorTopics = [];
+const routingWords = text => new Set(String(text).toLowerCase().match(/[a-z0-9]+/g) || []);
+try {
+ const topics = require('../../assistant_knowledge/creator_topics.json');
+ creatorTopics = topics.flatMap(topic => [topic,...(topic.details||[])])
+   .flatMap(topic => topic.topics.map(alias => [...routingWords(alias)]));
+ const registry = require('../../assistant_knowledge/workflows.json');
+ workflowPatterns = registry.workflows.flatMap(task => task.match.map(pattern => new RegExp(pattern, 'i')));
+} catch (error) {
+ console.warn('Assistant workflow routing unavailable:', error.message);
+}
 const KEYWORDS=new Set([
- 'renegade','wicked','studio','editor','inspector','projectile','projectiles',
+ 'packaged','diagnostics','bootstrap','devkit','export','logfile','reimport','renegade','wicked','studio','editor','inspector','projectile','projectiles',
  'hitscan','arrow','arrows','bullet','bullets','bolt','bolts','spawn','bow','weapon','weapons','equipment','loadout','loadouts',
  'surface','surfaces','retarget','script','npc','scene','scenes',
  'asset','assets','launch','player','model','import','importer','obj','terrain',
  'river','rivers','riverbed','riverbeds','waterfall','waterfalls','tributary','tributaries',
  'animation','character','characters','npcs','scripts','action','actions','lua',
+ 'widget','widgets','backdrop','layout','gizmo','prefab','prefabs','shader','viewport','renderer',
+ 'collider','colliders','colliding','collision','footstep','footsteps','underfoot','simulation',
+ 'handgun','firearm','pistol','mesh','meshes','filename','relink','mp4','vsync',
  'patrol','wander','wandering','socket','sockets','psp','timing','gravity','glass','impact','impacts','decals','decal','damage','sfx','fx'
 ]);
 const CAPABILITY=new Set(['engine','world','game','level']);
@@ -26,7 +42,10 @@ function isEngineQuestion(question){
  const words=new Set(String(question).toLowerCase().match(/[a-z0-9_]+/g)||[]);
  const importRequest=/\b(?:import|load|bring in)\b.{0,55}\b(?:mesh|glb|fbx|obj|3d object)s?\b/i.test(String(question));
  const stockRequest=/\b(?:set up|setup|make|create|add|attach|wire|connect|trigger)\b.{0,50}\b(?:sliding door|interactive door|door action|switch|trigger zone|pickup|relay|sound action|play sound action)\b/i.test(String(question));
- return stockRequest || importRequest || [...words].some(w=>KEYWORDS.has(w)) ||
+ const catalogueRequest=/\b(?:feature (?:catalogue|catalog|matrix)|subsystems?|ren-[a-z0-9-]+)\b|\b(?:which|what|list|show)\b.{0,50}\bfeatures\b/i.test(question);
+ const creatorQuestion=/[?]|^(?:how|what|where|why|which|can|does|help|i want|i need)\b/i.test(question.trim()) &&
+   creatorTopics.some(topic=>topic.every(word=>words.has(word)));
+ return creatorQuestion || catalogueRequest || stockRequest || importRequest || workflowPatterns.some(pattern => pattern.test(question)) || [...words].some(w=>KEYWORDS.has(w)) ||
   ([...words].some(w=>CAPABILITY.has(w)) && [...words].some(w=>VERBS.has(w)));
 }
 // Source references remain available on demand, but must not pollute the
@@ -40,7 +59,7 @@ function separateSources(raw){
  }).replace(/[ \t]+\n/g,'\n').trim();
  return {answer:clean,sources};
 }
-async function answerVerified(history,{signal,timeout=4500,port=18384}={}){
+async function answerVerified(history,{signal,timeout=18000,port=18384}={}){
  const question=history?.at(-1)?.content;
  const followup=/^(?:what(?:'s| is)? next|where (?:do i|should i) click next|what (?:do i need|are the prerequisites)|before (?:i|we) start|it (?:doesn't|does not) work|why (?:doesn't|does not) it work|what about (?:one with )?gravity off|i (?:don't|do not) have (?:that|the prerequisites))[?.! ]*$/i;
  const prior=history?.slice(0,-1).filter(m=>m.role==='user').slice(-8);
@@ -49,9 +68,12 @@ async function answerVerified(history,{signal,timeout=4500,port=18384}={}){
  const contextual=typeof question==='string'&&(followup.test(question.trim())||explanation.test(question.trim()))&&
    previousTask && isEngineQuestion(previousTask.content);
  const stockTask=typeof question==='string'&&/\b(?:set up|setup|make|create|add|attach|wire|connect|trigger)\b.{0,50}\b(?:sliding door|interactive door|door action|switch|trigger zone|pickup|relay|sound action|play sound action)\b/i.test(question);
- if(typeof question!=='string'||(!isEngineQuestion(question)&&!contextual&&!stockTask))return null;
+ if(typeof question!=='string')return null;
+ const domain=isEngineQuestion(question)||contextual||stockTask;
+ const lookupOnly=!domain;
+ if(lookupOnly && (/^(?:hi|hey|hello|alright|thanks|thank you|good morning|good evening|who are you|what are you)[?.! ]*$/i.test(question.trim())))return null;
  const start=performance.now();
- const body=Buffer.from(JSON.stringify({adapter:'v31',messages:history.slice(-12),max_tokens:480}), 'utf8');
+ const body=Buffer.from(JSON.stringify({adapter:'v31',lookup_only:true,messages:history.slice(-12),max_tokens:480}), 'utf8');
  if(body.length>32000)return {answer:SAFE_UNAVAILABLE,policy:'knowledge-size-limit',firstTokenMs:0,elapsedMs:0};
  try {
   return await new Promise(resolve=>{
@@ -61,7 +83,7 @@ async function answerVerified(history,{signal,timeout=4500,port=18384}={}){
     signal?.removeEventListener('abort',abort);
     resolve(obj);
    };
-   const fail=()=>finish({answer:SAFE_UNAVAILABLE,policy:'verified-service-unavailable',
+   const fail=()=>finish(lookupOnly?null:{answer:SAFE_UNAVAILABLE,policy:'verified-service-unavailable',
     firstTokenMs:0,elapsedMs:Math.round(performance.now()-start)});
    const req=http.request({
     hostname:'127.0.0.1',port,path:'/chat',method:'POST',agent:false,
@@ -77,12 +99,15 @@ async function answerVerified(history,{signal,timeout=4500,port=18384}={}){
      try{
       if(res.statusCode!==200)throw Error('Knowledge HTTP '+res.statusCode);
       const data=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      if(data.route==='no_engine_match'&&lookupOnly){finish(null);return;}
       if(data.route!=='local_verified_knowledge'||typeof data.answer!=='string'||!data.answer.trim())
        throw Error('Invalid knowledge service result');
       const elapsedMs=Math.round(performance.now()-start);
       const parsed=separateSources(data.answer);
       if(!parsed.answer)throw Error('Empty verified knowledge answer');
-      finish({...parsed,policy:'source-verified',
+      const reference = parsed.answer.startsWith('Local reference excerpts,');
+      const policy = reference ? 'document-reference' : parsed.sources.length ? 'source-verified' : 'knowledge-guidance';
+      finish({...parsed,policy,
               firstTokenMs:elapsedMs,elapsedMs});
      }catch(_){fail();}
     });

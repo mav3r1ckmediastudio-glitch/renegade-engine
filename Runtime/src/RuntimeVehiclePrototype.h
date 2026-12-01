@@ -487,6 +487,7 @@ namespace renegade::runtime
 
         std::uint64_t revision = 0;
         wi::ecs::Entity current = wi::ecs::INVALID_ENTITY;
+        wi::ecs::Entity nearby = wi::ecs::INVALID_ENTITY;
         std::vector<wi::ecs::Entity> seats;
         enum class Camera { Chase, Cockpit, RearQuarter };
         Camera cameraMode = Camera::Chase;
@@ -602,6 +603,7 @@ namespace renegade::runtime
         void Tick(wi::scene::Scene& scene, const bridge::RuntimePlayerState& player,
                   bridge::GameplayInputFrame& input, bool allowed, float dt)
         {
+            nearby = wi::ecs::INVALID_ENTITY;
             prompt.clear();
             scriptedFlight = {};
             bastionShot.reset();
@@ -654,6 +656,7 @@ namespace renegade::runtime
                         nearest = seat;
                     }
                 }
+                nearby = nearest;
                 if (nearest == wi::ecs::INVALID_ENTITY)
                     return;
                 prompt = bridge::IsSpacecraft(scene, nearest) ? "E  Board spacecraft" :

@@ -51,7 +51,7 @@ add_dependencies(
 
 add_test(
     NAME RenegadePhase5Gate5LutTests
-    COMMAND RenegadePhase5Gate5LutTests
+    COMMAND RenegadePhase5Gate5LutTests "${CMAKE_SOURCE_DIR}/Studio/assets/luts"
 )
 
 add_test(

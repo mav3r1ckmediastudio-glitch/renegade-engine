@@ -13,6 +13,15 @@ Run **New Vehicle Project.cmd** and choose a template, project name, and destina
 | Merlin | Helicopter with animated rotors, helipad and a flight course | E board, W/S cyclic, A/D yaw, Space/C collective, E exit on the ground, Tab camera |
 | Oriole | Zero-gravity spacecraft with a departure deck and three navigation frames | E board, W/S thrust, Z/X strafe, Space/C translate up/down, Up/Down pitch, A/D yaw, Q/R roll, Tab camera |
 
+## Vehicle setup wizard
+
+Open **Physics Lab > Vehicle > Vehicle Setup Wizard**. Select a placed model or choose **Import Model**. For an imported model, review its materials and scale, choose **Add to Library**, then click the ground. The wizard returns with the placed model selected. Selecting a stock prefab with a single driveable chassis picks that chassis.
+
+1. Choose the chassis that owns the moving parts. Add a rigid body if needed, give it positive mass, turn off Kinematic and Sensor, and fit the hull collision.
+2. For a wheeled vehicle, select **Car** or **Motorcycle**, then **Ground**. For a tracked vehicle or aircraft, select **None** for native vehicle type and choose its player controls.
+3. Bind the parts on this rig. A car needs four distinct wheel nodes under its chassis and a motorcycle needs two. Fixed-wing aircraft use the flight surface, wheel and force-point pickers. For a tracked rig, fit the contact layout to the hull. A helicopter needs a main rotor hub and a spacecraft needs all sixteen directional thrusters. **Bind at Part Pivot** adds a named child at the selected node's position and orientation. Undo removes that binding. Vesper's two optional exhaust markers carry the underside plumes.
+4. Use **Test Game** to board with **E** and cycle cameras with **Tab**. **Save Prefab** stores the chassis and its descendants under **Content/Prefabs**. Place another copy from the project's Asset Browser. Back and Exit Guide are available while authoring, and the wizard can be replayed on the same chassis.
+
 ## Cockpit camera
 
 Select a driveable vehicle's chassis or one of its visual parts and expand **Cockpit Camera** in the Scene Inspector. Choose **Preview Cockpit** to see the driver's view and adjust the local left/right, up/down and fore/aft position, pitch, yaw, roll and vertical field of view. **Advanced Lens** shows the equivalent focal length on a 36 × 24 mm reference frame. The angle and focal length edit the same setting.

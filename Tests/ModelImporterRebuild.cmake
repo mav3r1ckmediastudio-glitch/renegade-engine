@@ -1,3 +1,19 @@
+# Optional authoring utility for the internal example projects.
+add_executable(RenegadeAlphaExampleAuthor EXCLUDE_FROM_ALL ${CMAKE_SOURCE_DIR}/Tools/AlphaExampleAuthor.cpp)
+set_target_properties(RenegadeAlphaExampleAuthor PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Studio")
+target_link_libraries(RenegadeAlphaExampleAuthor PRIVATE Renegade::EngineBridge)
+target_compile_options(RenegadeAlphaExampleAuthor PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/bigobj>")
+
+# Owner acceptance uses the actual installed environment pack.
+add_executable(RenegadeStockEnvironmentPackProof EXCLUDE_FROM_ALL
+    ${CMAKE_CURRENT_LIST_DIR}/StockEnvironmentPackProof.cpp)
+target_link_libraries(RenegadeStockEnvironmentPackProof PRIVATE Renegade::EngineBridge)
+target_compile_options(RenegadeStockEnvironmentPackProof PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/bigobj>")
+add_custom_command(TARGET RenegadeStockEnvironmentPackProof POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_SOURCE_DIR}/WickedEngine/WickedEngine/dxcompiler.dll"
+        "$<TARGET_FILE_DIR:RenegadeStockEnvironmentPackProof>" VERBATIM)
+
 add_executable(RenegadeModelImporterRebuildGraphicsProof
     ${CMAKE_CURRENT_LIST_DIR}/ModelImporterRebuildGraphicsProof.cpp
     ${CMAKE_SOURCE_DIR}/Studio/src/ModelImportPreview.cpp

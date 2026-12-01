@@ -63,7 +63,7 @@ namespace
     }
 }
 
-int main()
+int main(int argc, char** argv)
 {
     using namespace renegade::bridge;
 
@@ -91,6 +91,22 @@ int main()
         return Fail("wrong-size LUT was accepted");
     if (ValidateColorGradingLutPng(invalidRgb.generic_u8string(), error))
         return Fail("RGB LUT was accepted even though Wicked requires RGBA");
+
+    if (argc != 2 || BuiltInColorGradingLutCount() != 53)
+        return Fail("expected the three original built-ins and 50 named stock LUTs");
+    std::string installed;
+    for (std::size_t index = 1; index <= BuiltInColorGradingLutCount(); ++index)
+    {
+        const auto entry = BuiltInColorGradingLutEntry(index);
+        if (!InstallBuiltInColorGradingLut(root.generic_u8string(), argv[1], index, installed, error) ||
+            installed != entry.projectRelativePath || entry.displayName.empty() ||
+            !ValidateColorGradingLutPng((root / installed).generic_u8string(), error))
+            return Fail("could not adopt a stock catalogue entry into the test project");
+        if (index <= 3 && installed != "Content/LUTs/BuiltIn/" + std::to_string(index) + ".png")
+            return Fail("legacy stock LUT reference changed");
+    }
+    if (InstallBuiltInColorGradingLut(root.generic_u8string(), argv[1], 0, installed, error))
+        return Fail("zero is not a stock LUT index");
 
     std::string imported;
     if (!ImportCustomColorGradingLut(
@@ -133,6 +149,7 @@ int main()
 
     // A blank scene gains one normal Environment carrier when a LUT is first
     // selected. Undo removes it again and Redo restores the same native entity.
+    imported = BuiltInColorGradingLutEntry(4).projectRelativePath;
     SceneService freshScenes;
     CommandService commands;
     if (!commands.Execute(std::make_unique<SetColorGradingLutCommand>(

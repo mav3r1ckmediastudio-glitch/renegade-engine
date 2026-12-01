@@ -44,6 +44,9 @@
 #include "renegade/bridge/InventoryScreenAssignmentService.h"
 #include "renegade/bridge/CreatorModelImportRecipe.h"
 #include "renegade/bridge/ModelImportCommitService.h"
+#include "renegade/bridge/StockEnvironmentModel.h"
+#include "renegade/bridge/StockVehiclePrefab.h"
+#include "StockUiGraphicPicker.h"
 #include "renegade/bridge/CreatorTextureWorkflowService.h"
 #include "renegade/bridge/MaterialTextureAssetService.h"
 #include "renegade/bridge/ReusableAssetInstanceService.h"
@@ -1492,7 +1495,7 @@ namespace renegade::studio
         playerFirstPersonArms_.Create("Player First Person Arms");
         playerFirstPersonArms_.SetTooltip(
             "Choose a governed imported .rasset for the first-person arms View Rig. "
-            "NONE keeps the temporary P1 proxy proof geometry.");
+            "Choose NONE to leave the unarmed first-person view empty.");
         playerFirstPersonArms_.OnSelect([this](const wi::gui::EventArgs& args)
         {
             CommitSelectedPlayerArmsAsset(
@@ -3424,6 +3427,39 @@ namespace renegade::studio
                 if(session_ && session_->Projects().HasProject() && !testLevelRuntime_.IsActive())
                     weapons::Choose(session_->Projects().CurrentProject().rootPath);
                 break;
+            case RenegadeStudioChrome::Action::PlaceVehiclePrefab:
+            case RenegadeStudioChrome::Action::PlaceEnvironmentModel:
+            {
+                if (!session_ || !session_->Projects().HasProject() || testLevelRuntime_.IsActive()) break;
+                const auto project = session_->Projects().CurrentProject();
+                const auto revision = session_->Scenes().Revision();
+                const bool vehicle = action == RenegadeStudioChrome::Action::PlaceVehiclePrefab;
+                const std::string title = vehicle ? "Vehicle prefabs" : "Environment models";
+                const auto library = fs::u8path(wi::helper::GetExecutablePath()).parent_path() / (vehicle ? "Content/Vehicles" : "Content/EnvironmentPacks");
+                if (!fs::is_directory(library)) {
+                    ShowStudioMessageBox("This stock library is missing from the Studio installation.", title);
+                    break;
+                }
+                const auto choose = vehicle ? ChooseStockVehiclePrefab : ChooseStockEnvironmentModel;
+                choose([this, project, revision, library, vehicle, title](std::string selection) {
+                    if (selection.empty()) return;
+                    detail::QueueCreatorAssetFrameMutation([this, project, revision, library, selection, vehicle, title](uint64_t) {
+                        if (!session_ || !session_->Projects().HasProject() || testLevelRuntime_.IsActive() ||
+                            session_->Projects().CurrentProject().projectId != project.projectId ||
+                            session_->Scenes().Revision() != revision) return;
+                        const auto adopt = vehicle ? bridge::AdoptStockVehiclePrefab : bridge::AdoptStockEnvironmentModel;
+                        const auto result = adopt(library, fs::u8path(selection),
+                            project.rootPath, project.projectId);
+                        if (!result.succeeded) { ShowStudioMessageBox(result.error, title); return; }
+                        RefreshAssetBrowser();
+                        BeginCreatorAssetPlacement(result.assetId, fs::u8path(selection).stem().u8string());
+                    });
+                });
+                break;
+            }
+            case RenegadeStudioChrome::Action::ImportVehicleModel:
+                OpenStaticModelImporter(false, true);
+                break;
             case RenegadeStudioChrome::Action::ImportStaticGlb:
                 OpenStaticModelImporter();
                 break;
@@ -3977,6 +4013,13 @@ namespace renegade::studio
             ? fs::path(*savedIdentity).u8string() : std::string("DEVELOPER"));
         projectHubChrome_.SetStatusProvider([this]() { return hubMessageLabel_.GetText(); });
         projectHubChrome_.OnRecentProjectSelected([this](std::size_t index) { SelectRecentProject(index); });
+        projectHubChrome_.OnExampleSelected([this](const std::string& descriptor)
+        {
+            wi::eventhandler::Subscribe_Once(wi::eventhandler::EVENT_THREAD_SAFE_POINT,
+                [this, descriptor](uint64_t) {
+                    RequestSceneReplacement([this, descriptor]() { OpenProjectDescriptor(descriptor); });
+                });
+        });
         projectHubChrome_.OnAction([this](RenegadeProjectHub::Action action)
         {
             switch (action)
@@ -6049,7 +6092,7 @@ namespace renegade::studio
             playerFirstPersonArms_.ClearItems();
             playerFirstPersonArmsChoices_.clear();
             playerFirstPersonArmsChoices_.push_back({});
-            playerFirstPersonArms_.AddItem("NONE // PROXY PROOF", 0);
+            playerFirstPersonArms_.AddItem("NONE", 0);
 
             std::size_t selectedArmsChoice = 0;
             bool currentArmsFound = settings.firstPersonArmsAssetId.empty();
@@ -7437,7 +7480,7 @@ namespace renegade::studio
     #include "RetargetRigOverlay.inc"
     #include "UnifiedImportWorkspace.inc"
 
-    void StudioRenderPath::OpenStaticModelImporter(bool fromProjectile)
+    void StudioRenderPath::OpenStaticModelImporter(bool fromProjectile, bool fromVehicle)
     {
         ++modelImportGeneration_;
         modelImportAddAnimation_.SetEnabled(true);
@@ -7462,11 +7505,11 @@ namespace renegade::studio
         params.description = "Select GLB, FBX or OBJ model (FBX/GLB for rigged characters)";
         params.extensions = {"glb", "fbx", "obj"};
         wi::helper::FileDialog(params,
-            [this, projectId, fromProjectile](const std::string& path)
+            [this, projectId, fromProjectile, fromVehicle](const std::string& path)
             {
                 wi::eventhandler::Subscribe_Once(
                     wi::eventhandler::EVENT_THREAD_SAFE_POINT,
-                    [this, projectId, path, fromProjectile](std::uint64_t)
+                    [this, projectId, path, fromProjectile, fromVehicle](std::uint64_t)
                     {
                         if (path.empty() || session_ == nullptr ||
                             !session_->Projects().HasProject() ||
@@ -7554,6 +7597,7 @@ namespace renegade::studio
                         modelImportMaterial_.SetSelected(0);
                         modelImportMapSlot_.SetSelected(0);
                         modelImportFromProjectile_ = fromProjectile;
+                        modelImportFromVehicle_ = fromVehicle;
                         if (fromProjectile) {
                             modelImportFolder_.SetValue("Content/Projectiles/Models");
                             projectileCreatePanel_.SetVisible(false);
@@ -7563,7 +7607,7 @@ namespace renegade::studio
                         for (size_t i = 0; i < importTransformFields_.size(); ++i)
                             importTransformFields_[i].SetValue(i == 6 ? "1" : "0");
                         modelImportPanel_.SetText("Model Importer   /   " + fs::u8path(path).filename().generic_u8string());
-                        SelectImportWorkflow(fromProjectile ? ImportWorkflow::Static : ImportWorkflow::None);
+                        SelectImportWorkflow(fromProjectile || fromVehicle ? ImportWorkflow::Static : ImportWorkflow::None);
                         ResizeLayout();
                         studioChrome_.SetStatusText("MODEL IMPORT // REVIEW AND IMPORT ASSET");
                     });
@@ -7836,6 +7880,12 @@ static void ChooseAnimationFiles(bool objectClip,std::function<void(std::vector<
                 studioChrome_.SetStatusText(
                     "MODEL IMPORT // ASSET REGISTERED // " +
                     result.assetProjectRelativePath);
+                if (modelImportFromVehicle_ && !openWeaponEditor && !request.characterAsset && role == 0) {
+                    modelImportFromVehicle_ = false;
+                    BeginCreatorAssetPlacement(result.assetId, name);
+                    guideAfterPlacement_ = true;
+                    studioChrome_.SetStatusText("VEHICLE SETUP // CLICK A SURFACE TO PLACE THE MODEL");
+                }
                 if(openWeaponEditor)weapons::Choose(request.projectRoot,fs::u8path(request.projectRoot)/fs::u8path(result.assetProjectRelativePath),role==1,role==3);
             });
     }
@@ -8262,7 +8312,9 @@ static void ChooseAnimationFiles(bool objectClip,std::function<void(std::vector<
         if (session_ == nullptr || !bridge::IsValidStableId(assetId))
             return;
         CancelLightPlacement();
+        studioChrome_.PrepareViewportPlacement();
         creatorAssetPlacementActive_ = true;
+        guideAfterPlacement_ = false;
         creatorAssetPlacementId_ = assetId;
         creatorAssetPlacementLabel_ = label;
         creatorAssetDropPending_ = false;
@@ -8303,6 +8355,7 @@ static void ChooseAnimationFiles(bool objectClip,std::function<void(std::vector<
         if (!creatorAssetPlacementActive_)
             return;
         creatorAssetPlacementActive_ = false;
+        guideAfterPlacement_ = false;
         creatorAssetPlacementId_.clear();
         creatorAssetPlacementLabel_.clear();
         creatorAssetDropPending_ = false;
@@ -8373,6 +8426,7 @@ static void ChooseAnimationFiles(bool objectClip,std::function<void(std::vector<
 
         // GUI/input runs after this frame's Scene::Update. Publishing a new
         // object here would expose a stale mesh_index to native shadow jobs.
+        const bool resumeVehicleGuide = guideAfterPlacement_;
         const auto assetId = creatorAssetPlacementId_;
         const auto label = creatorAssetPlacementLabel_;
         const auto revision = session_->Scenes().Revision();
@@ -8380,7 +8434,7 @@ static void ChooseAnimationFiles(bool objectClip,std::function<void(std::vector<
         creatorAssetPlacementActive_ = false; // Consume this click only once.
         studioChrome_.SetStatusText("PLACE ASSET // QUEUED");
         detail::QueueCreatorAssetFrameMutation(
-            [this, assetId, label, revision, projectId, surfacePosition](std::uint64_t)
+            [this, assetId, label, revision, projectId, surfacePosition, resumeVehicleGuide](std::uint64_t)
         {
             if (!session_ || !session_->Projects().HasProject() ||
                 revision != session_->Scenes().Revision() ||
@@ -8441,6 +8495,8 @@ static void ChooseAnimationFiles(bool objectClip,std::function<void(std::vector<
             RefreshStatus();
             studioChrome_.SetStatusText("PLACE ASSET // " + label +
                 " // SURFACE GROUNDED // STABLE RASSET INSTANCE");
+            guideAfterPlacement_ = false;
+            if (resumeVehicleGuide) studioChrome_.StartVehicleGuide();
         });
         return true;
     }
@@ -13721,6 +13777,54 @@ bool StudioRenderPath::HandleCameraSceneIcons(
     void StudioRenderPath::OpenProjectDescriptor(
         const std::string& descriptorPath)
     {
+        const auto source = fs::u8path(descriptorPath);
+        const auto stock = fs::u8path(wi::helper::GetExecutablePath()).parent_path() / "Examples";
+        std::error_code ec;
+        const auto group = source.parent_path().parent_path();
+        if (fs::equivalent(group, stock / "Arcade", ec) || fs::equivalent(group, stock / "Environments", ec))
+        {
+            const auto parent = wi::helper::FolderDialog("Choose where to create your editable example project.");
+            if (parent.empty()) return;
+            const auto folder = fs::canonical(fs::u8path(parent), ec);
+            if (ec)
+            {
+                wi::helper::messageBox(ec.message(), "Example destination unavailable");
+                return;
+            }
+            for (auto p = folder; ; p = p.parent_path())
+            {
+                if (fs::equivalent(p, stock, ec) || ec)
+                {
+                    wi::helper::messageBox("Choose a writable folder outside the installed examples.", "Editable example");
+                    return;
+                }
+                if (p == p.root_path()) break;
+            }
+            const auto destination = folder / source.parent_path().filename();
+            if (fs::exists(destination, ec) || ec)
+            {
+                wi::helper::messageBox("Choose another folder or use Open Project to reopen your existing copy.", "Example already exists");
+                return;
+            }
+            const auto staging = folder / (".renegade-example-" + bridge::GenerateStableId());
+            if (!fs::create_directory(staging, ec))
+            {
+                wi::helper::messageBox("Could not create the working copy in this folder.", "Editable example");
+                return;
+            }
+            fs::copy(source.parent_path(), staging, fs::copy_options::recursive, ec);
+            if (!ec) fs::rename(staging, destination, ec);
+            if (ec)
+            {
+                const auto detail = ec.message();
+                std::error_code cleanup;
+                fs::remove_all(staging, cleanup);
+                wi::helper::messageBox(detail, "Could not copy editable example");
+                return;
+            }
+            BeginProjectLoad((destination / source.filename()).u8string());
+            return;
+        }
         BeginProjectLoad(descriptorPath);
     }
 
@@ -14098,6 +14202,15 @@ bool StudioRenderPath::HandleCameraSceneIcons(
 
     void StudioApplication::UpdateCloudBodySelfTest()
     {
+        // The desktop material regression opens a disposable scene-first project.
+        // Project Home adopts its startup scene before switching to Story Flow.
+        // Return that already-loaded scene to the real editor for background QA.
+        if (wi::arguments::HasArgument("character-texture-review") &&
+            GetActivePath() == &storyFlowRenderer_ && session_.Projects().HasProject() &&
+            !session_.Scenes().CurrentPath().empty()) {
+            storyFlowIntegration_.RequestLevelEditor();
+            return;
+        }
         // The opt-in terrain controller must keep ticking after Project Home routing.
         if(std::getenv("RENEGADE_TERRAIN_PROP_PROOF_PROJECT") && std::getenv("RENEGADE_TERRAIN_PROP_PROOF_LOG")){
             storyFlowIntegration_.RequestLevelEditor();

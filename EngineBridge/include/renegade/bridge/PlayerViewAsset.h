@@ -12,24 +12,6 @@
 
 namespace renegade::runtime
 {
-    inline void RemoveRuntimePlayerViewRigProofGeometry(
-        wi::scene::Scene& scene,
-        RuntimePlayerViewRigState& state) noexcept
-    {
-        if (state.primaryArmProof != wi::ecs::INVALID_ENTITY &&
-            scene.transforms.Contains(state.primaryArmProof))
-        {
-            scene.Entity_Remove(state.primaryArmProof);
-        }
-        if (state.offHandArmProof != wi::ecs::INVALID_ENTITY &&
-            scene.transforms.Contains(state.offHandArmProof))
-        {
-            scene.Entity_Remove(state.offHandArmProof);
-        }
-        state.primaryArmProof = wi::ecs::INVALID_ENTITY;
-        state.offHandArmProof = wi::ecs::INVALID_ENTITY;
-    }
-
     inline void SanitizeRuntimePlayerViewModelHierarchy(
         wi::scene::Scene& scene,
         const wi::ecs::Entity root) noexcept
@@ -105,7 +87,6 @@ namespace renegade::runtime
             return false;
         }
 
-        RemoveRuntimePlayerViewRigProofGeometry(scene, state);
         state.viewModelRoot = viewModelRoot;
         state.viewModelAssetId = assetId;
         error.clear();

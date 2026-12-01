@@ -6,7 +6,8 @@ function validateHistory(history){
  if(!Array.isArray(history)||!history.length)throw Error('Conversation is empty');
  const turns=history.slice(-12).map(m=>{
   if(!m||!['user','assistant'].includes(m.role)||typeof m.content!=='string')throw Error('Invalid conversation entry');
-  const content=m.content.trim();if(!content||content.length>3000)throw Error('Invalid message length');
+  const content=m.role==='assistant' ? m.content.trim().slice(0,3000) : m.content.trim();
+  if(!content||content.length>3000)throw Error('Invalid message length');
   return {role:m.role,content};
  });
  if(turns.at(-1).role!=='user')throw Error('A question is required');
@@ -14,9 +15,11 @@ function validateHistory(history){
  return turns;
 }
 function cannotObserveEditor(message){
- return /\b(?:look at|inspect|check|see|show|tell me about|what is|what's)\b.{0,100}\b(?:my|the|currently)\s+(?:selected|open|current|active)\s+(?:npc|character|entity|level|scene|object|project|terrain|editor|hierarchy)\b/i.test(message)
+ if (/^\s*how (?:do|can|should|would) (?:i|we)\b/i.test(message)) return false;
+ return /^(?:(?:please|can you|could you)\s+)(?:delete|move|change|duplicate|rename|rotate)\b.{0,80}\b(?:selected|highlighted)\b/i.test(message)
+ || /\b(?:look at|inspect|check|see|show|tell me about|what is|what's)\b.{0,100}\b(?:my|the|currently)\s+(?:selected|open|current|active)\s+(?:npc|character|entity|level|scene|object|project|terrain|editor|hierarchy)\b/i.test(message)
  || /\b(?:can you see|can you access|do you see|can you inspect|are you looking at)\b.{0,110}\b(?:editor|scene|selection|npc|viewport|level|project|hierarchy)\b/i.test(message)
- || /\b(?:select|move|delete|place|spawn|open|load|save|change)\b.{0,90}\b(?:in|inside|within|on)\s+(?:the|my)\s+(?:editor|scene|project|level|viewport)\b/i.test(message);
+ || /^(?:(?:please|can you|could you)\s+)?(?:select|move|delete|place|spawn|open|load|save|change)\b.{0,90}\b(?:in|inside|within|on)\s+(?:the|my)\s+(?:editor|scene|project|level|viewport)\b/i.test(message);
 }
 const noEditor="I can't inspect or control your open Renegade Studio project from this standalone companion yet. The Editor Bridge isn't connected. Describe the object or problem, and I'll help you work through it without claiming to see the scene.";
 function isUnsupportedClaim(text){

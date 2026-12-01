@@ -2,6 +2,7 @@
 #include <functional>
 #include "renegade/bridge/ModelImportCandidateService.h"
 #pragma once
+#include "StartupFrameActivity.h"
 #include "DialogueEditorWindow.h"
 #include "StudioUiPolicy.h"
 #include "renegade/bridge/ZoneService.h"
@@ -187,7 +188,7 @@ namespace renegade::studio
         void RecordAssemblyDraft(const bridge::FirstPersonAssemblySettings& before);
         void QueueAssemblyPreviewRefresh();
         void RefreshAssemblyDraft();
-        void OpenStaticModelImporter(bool fromProjectile = false);
+        void OpenStaticModelImporter(bool fromProjectile = false, bool fromVehicle = false);
         void AppendModelImportAnimations();
         void AssignModelImportTexture();
         void RefreshModelImportTextureInfo();
@@ -986,6 +987,7 @@ namespace renegade::studio
         static const char* DiagnosticActionName(EditorAction action);
         bridge::DiagnosticState CaptureVegetationDiagnostics() const;
         bridge::DiagnosticService diagnosticService_;
+        std::uint64_t textureEvidenceRevision_ = ~std::uint64_t{0};
         std::uint64_t lastDiagnosticSampleMs_ = 0;
         std::uint64_t diagnosticActionSequence_ = 0;
         wi::Application::InfoDisplayer* diagnostics_ = nullptr;
@@ -1592,6 +1594,7 @@ namespace renegade::studio
         std::array<float,3> projectilePreviewRotation_ = {};
         bool projectileStandaloneEditor_=false;
         bool modelImportFromProjectile_=false;
+        bool modelImportFromVehicle_ = false;
         wi::gui::Window equipmentPanel_;
         RenegadeComboBox equipmentPrimary_, equipmentOffHand_, equipmentHandUse_;
         wi::gui::TextInputField equipmentName_;
@@ -1846,6 +1849,7 @@ namespace renegade::studio
             wi::scene::LightComponent::POINT;
         bool lightPlacementActive_ = false;
         bool creatorAssetPlacementActive_ = false;
+        bool guideAfterPlacement_ = false;
         bridge::StableId creatorAssetPlacementId_;
         std::string creatorAssetPlacementLabel_;
         XMFLOAT2 creatorAssetDropPoint_ = {};
@@ -2032,6 +2036,13 @@ namespace renegade::studio
             UpdateCloudBodySelfTest();
             renderer_.UpdateLiveDiagnostics(GetActivePath() == &storyFlowRenderer_ ? "story_flow" :
                 GetActivePath() == &screenEditorRenderer_ ? "screen_editor" : "level_editor");
+        }
+
+        // Called only while a native startup cover blocks Hub input.
+        // Focus ownership remains independent of rendering the covered frame.
+        void RunCoveredStartupFrame()
+        {
+            startup::RunCoveredFrame(alwaysactive, [this] { Run(); });
         }
 
     private:

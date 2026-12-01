@@ -4,6 +4,9 @@
 #include "renegade/bridge/IdentityService.h"
 #include "renegade/bridge/ModelImporterFailureAdapter.h"
 #include <ModelImporter.h>
+#include "json.hpp"
+#include <cstring>
+#include <string_view>
 #include "renegade/bridge/CreatorModelImportRecipe.h"
 #include "renegade/bridge/MatchingRigAnimationService.h"
 #define UFBX_REAL_TYPE float
@@ -35,6 +38,67 @@ namespace
         for (auto value : bytes) { hash ^= value; hash *= 1099511628211ull; }
         return hash;
     }
+    void ApplyEmbeddedParallax(renegade::bridge::ModelImportCandidate& candidate,
+        const std::vector<std::uint8_t>& bytes)
+    {
+        if (bytes.size() < 28) return;
+        std::uint32_t jsonLength = 0;
+        std::memcpy(&jsonLength, bytes.data() + 12, sizeof(jsonLength));
+        if (jsonLength > bytes.size() - 28) return;
+        std::string_view header(reinterpret_cast<const char*>(bytes.data() + 20), jsonLength);
+        constexpr char extension[] = "RENEGADE_materials_parallax";
+        if (header.find(extension) == std::string_view::npos) return;
+        const auto document = nlohmann::json::parse(header.begin(), header.end());
+        if (!document.contains("materials")) return;
+        const auto& materials = document.at("materials");
+        auto& scene = *candidate.PeekMutableScene();
+        const auto bin = size_t(28) + jsonLength;
+        std::map<size_t, std::pair<std::string, wi::Resource>> maps;
+        for (size_t i = 0; i < materials.size(); ++i)
+        {
+            const auto& spec = materials.at(i);
+            if (!spec.contains("extensions") || !spec.at("extensions").contains(extension)) continue;
+            const auto& settings = spec.at("extensions").at(extension);
+            const auto index = settings.at("image").get<size_t>();
+            const auto& image = document.at("images").at(index);
+            const auto& view = document.at("bufferViews").at(image.at("bufferView").get<size_t>());
+            const auto offset = view.value("byteOffset", size_t(0));
+            const auto size = view.at("byteLength").get<size_t>();
+            const float strength = settings.at("scale").get<float>();
+            const float reflectance = settings.at("reflectance").get<float>();
+            if (i >= scene.materials.GetCount() || image.at("mimeType") != "image/png" ||
+                view.at("buffer") != 0 || offset > bytes.size() - bin || size > bytes.size() - bin - offset ||
+                !size || !(strength >= 0 && strength <= 1 && reflectance >= 0 && reflectance <= 1))
+                throw std::runtime_error("Invalid embedded parallax material");
+            if (!maps.count(index))
+            {
+                renegade::bridge::ModelImportDependency dep;
+                const auto filename = "height_" + std::to_string(index) + ".png";
+                dep.retainedRelativePath = "textures/" + filename;
+                dep.previewResourceName = (fs::u8path(candidate.SourcePath()).parent_path() / ".__renegade_preview" /
+                    renegade::bridge::GenerateStableId() / filename).generic_u8string();
+                dep.referenceName = dep.previewResourceName;
+                dep.bytes.assign(bytes.begin() + bin + offset, bytes.begin() + bin + offset + size);
+                auto resource = wi::resourcemanager::Load(dep.previewResourceName,
+                    wi::resourcemanager::Flags::IMPORT_RETAIN_FILEDATA, dep.bytes.data(), dep.bytes.size());
+                if (!resource.IsValid() || !resource.GetTexture().IsValid())
+                    throw std::runtime_error("Embedded height map could not be decoded");
+                maps.emplace(index, std::make_pair(dep.previewResourceName, resource));
+                candidate.RetainMaterialInput(std::move(dep));
+            }
+            using Material = wi::scene::MaterialComponent;
+            auto& mat = scene.materials[i];
+            auto& slot = mat.textures[Material::DISPLACEMENTMAP];
+            slot.name = maps.at(index).first;
+            slot.resource = maps.at(index).second;
+            slot.uvset = 0;
+            mat.reflectance = reflectance;
+            mat.parallaxOcclusionMapping = strength;
+            mat.shaderType = Material::SHADERTYPE_PBR_PARALLAXOCCLUSIONMAPPING;
+            mat.SetDirty();
+        }
+    }
+
     bool Within(const fs::path& path, const fs::path& root)
     {
         return std::mismatch(root.begin(), root.end(), path.begin(), path.end()).first == root.end();
@@ -511,7 +575,29 @@ namespace renegade::bridge
                 }
             }
             else if (candidate.sourceFormat_ == ModelSourceFormat::Obj) ImportModel_OBJ(candidate.sourcePath_, *candidate.scene_);
-            else ImportModel_GLTF(candidate.sourcePath_, *candidate.scene_);
+            else
+            {
+                auto& scene = *candidate.scene_;
+                ImportModel_GLTF(candidate.sourcePath_, scene);
+                ApplyEmbeddedParallax(candidate, sourceBytes);
+                // This stock GLB convention survives project-local source reimport.
+                constexpr char solid[] = "Renegade_StaticCollision_";
+                constexpr char proxy[] = "Renegade_CollisionOnly_";
+                for (size_t i = 0; i < scene.objects.GetCount(); ++i)
+                {
+                    const auto entity = scene.objects.GetEntity(i);
+                    auto* name = scene.names.GetComponent(entity);
+                    if (!name) continue;
+                    const bool hidden = name->name.compare(0, sizeof(proxy) - 1, proxy) == 0;
+                    if (!hidden && name->name.compare(0, sizeof(solid) - 1, solid) != 0) continue;
+                    name->name.erase(0, hidden ? sizeof(proxy) - 1 : sizeof(solid) - 1);
+                    if (hidden) scene.objects[i].SetRenderable(false);
+                    auto& body = scene.rigidbodies.Create(entity);
+                    body.shape = wi::scene::RigidBodyPhysicsComponent::TRIANGLE_MESH;
+                    body.mass = 0;
+                    body.friction = .85f;
+                }
+            }
             (void)DisableDefaultHumanoidLookAt(*candidate.scene_);
             if (!RepairInvalidSkinWeights(*candidate.scene_, candidate.warnings_, candidate.error_))
             {

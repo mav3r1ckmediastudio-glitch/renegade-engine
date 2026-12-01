@@ -124,6 +124,40 @@ def stage(args):
     tracked_tree(checkout, "Tools/Read-RenegadeDiagnostics.py", root)
     for folder in ("Content", "BuildInputs", "shaders"):
         copy_tree(studio / folder, root / folder)
+    if args.alpha_canopy_archive:
+        subprocess.run([sys.executable, str(checkout / "Tools/Stage-AlphaCanopy.py"), "--package", str(root),
+                        "--archive", str(args.alpha_canopy_archive)], check=True)
+    if args.alpha_ui_sources:
+        subprocess.run([sys.executable, str(checkout / "Tools/Stage-AlphaUiPacks.py"), "--package", str(root),
+                        "--sources", *map(str, args.alpha_ui_sources)], check=True)
+    if args.alpha_arcade_source_root:
+        subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File",
+                        str(checkout / "Tools/Stage-AlphaArcadeExamples.ps1"), "-SourceRoot",
+                        str(args.alpha_arcade_source_root.resolve()), "-PackageRoot", str(root)], check=True)
+    if args.alpha_vehicle_templates or args.alpha_canopy_archive or args.alpha_kestrel_root or args.alpha_moonlit_project:
+        subprocess.run(["cmake", "--build", str(build), "--config", "Release", "--target", "RenegadeAlphaExampleAuthor"], check=True)
+    if args.alpha_vehicle_templates:
+        subprocess.run([studio / "RenegadeAlphaExampleAuthor.exe", "vehicles", args.alpha_vehicle_templates.resolve(),
+                        root / "Content/Vehicles"], cwd=studio, check=True)
+    if args.alpha_moonlit_models:
+        subprocess.run([sys.executable, str(checkout / "Tools/Stage-AlphaMoonlitModels.py"), "--package", str(root),
+                        "--source", str(args.alpha_moonlit_models.resolve()), "--blender", args.alpha_moonlit_blender], check=True)
+    if args.alpha_docks_project and not args.alpha_docks_archive:
+        raise ValueError("The harbour project requires --alpha-docks-archive")
+    if args.alpha_docks_archive:
+        flags = ["--harbour-project", str(args.alpha_docks_project.resolve())] if args.alpha_docks_project else []
+        subprocess.run([sys.executable, str(checkout / "Tools/Stage-AlphaDocks.py"), "--package", str(root),
+                        "--archive", str(args.alpha_docks_archive.resolve()), "--blender", args.alpha_docks_blender,
+                        *flags], check=True)
+    if args.alpha_kestrel_root:
+        subprocess.run([sys.executable, str(checkout / "Tools/Stage-AlphaKestrel.py"), "--package", str(root),
+                        "--source", str(args.alpha_kestrel_root.resolve())], check=True)
+    if args.alpha_canopy_archive or args.alpha_kestrel_root or args.alpha_moonlit_project:
+        flags = (["--canopy"] if args.alpha_canopy_archive else []) + (["--kestrel"] if args.alpha_kestrel_root else [])
+        if args.alpha_moonlit_project:
+            flags.extend(["--moonlit", str(args.alpha_moonlit_project.resolve())])
+        subprocess.run([sys.executable, str(checkout / "Tools/Stage-AlphaExampleLevels.py"),
+                        "--package", str(root), "--author", str(studio / "RenegadeAlphaExampleAuthor.exe"), *flags], check=True)
     for name in ("RenegadeStudio.exe", "dxcompiler.dll"):
         shutil.copy2(studio / name, root / name)
     (root / "Runtime").mkdir()
@@ -240,6 +274,18 @@ def main():
         prepare.add_argument("--" + option, type=Path, required=True)
     prepare.add_argument("--version", required=True)
     prepare.add_argument("--manual-zip", type=Path)
+    prepare.add_argument("--alpha-docks-archive", type=Path, help="Approved Medieval Docks asset zoo ZIP")
+    prepare.add_argument("--alpha-docks-blender", default="blender", help="Blender executable for the Docks export")
+    prepare.add_argument("--alpha-docks-project", type=Path, help="Original Medieval Docks harbour project")
+    prepare.add_argument("--alpha-kestrel-root", type=Path, help="Published cumulative Kestrel Station pack")
+    prepare.add_argument("--alpha-vehicle-templates", type=Path, help="Authored vehicle template directory")
+    prepare.add_argument("--alpha-moonlit-models", type=Path, help="Approved Ashenward v24 castle blend")
+    prepare.add_argument("--alpha-moonlit-blender", default="blender", help="Blender executable for castle exports")
+    prepare.add_argument("--alpha-moonlit-project", type=Path, help="Owner-approved Moonlit Ruins project")
+    prepare.add_argument("--alpha-canopy-archive", type=Path, help="Approved Canopy Village asset zoo ZIP")
+    prepare.add_argument("--alpha-ui-sources", type=Path, nargs="+", help="Directories containing the approved UI archives")
+    prepare.add_argument("--alpha-arcade-source-root", type=Path,
+                         help="Stage the three editable arcade games from the internal project archive")
     finish = sub.add_parser("archive")
     for option in ("stage", "validation", "output"):
         finish.add_argument("--" + option, type=Path, required=True)

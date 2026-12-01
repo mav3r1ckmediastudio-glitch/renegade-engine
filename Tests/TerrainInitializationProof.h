@@ -5,6 +5,7 @@
 #include <cfloat>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -264,10 +265,29 @@ namespace terrain_initialization_proof
 
         const auto savedHeights=Encoded(*terrain);
         const auto savedGrass=Grass(*terrain);
-        const auto path=(out/"expanded-sculpted-painted.wiscene").generic_u8string();
-        wi::Archive disk(path,false,false);
-        scene.Serialize(disk);
-        Check(disk.SaveFile(path),"Expanded terrain save failed");
+        const auto archivePath = out / "expanded-sculpted-painted.wiscene";
+        const auto path = archivePath.generic_u8string();
+        {
+            wi::Archive disk(path, false, false);
+            disk.SetCompressionEnabled(true);
+            scene.Serialize(disk);
+            wi::vector<uint8_t> encoded;
+            disk.WriteData(encoded);
+            // The named archive supplied the resource directory. Disarm its
+            // destructor so only the checked stream below writes the fixture.
+            disk = wi::Archive();
+            std::ofstream output(archivePath, std::ios::binary);
+            output.write(reinterpret_cast<const char*>(encoded.data()),
+                static_cast<std::streamsize>(encoded.size()));
+            output.close();
+            std::error_code error;
+            const auto written = std::filesystem::file_size(archivePath, error);
+            if (!output || error || written != encoded.size())
+                throw std::runtime_error("Incomplete expanded terrain archive: " + path +
+                    " (expected " + std::to_string(encoded.size()) + " bytes, found " +
+                    (error ? error.message() : std::to_string(written)) + ")");
+            std::cout << "TERRAIN_ARCHIVE_BYTES=" << encoded.size() << std::endl;
+        }
         SceneService cold;
         Check(cold.LoadScene(path),"Expanded terrain cold hydrate failed");
         auto& reopened=cold.GetScene();

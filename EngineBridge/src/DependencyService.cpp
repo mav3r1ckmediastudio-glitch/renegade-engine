@@ -1,6 +1,7 @@
 #include "renegade/bridge/DependencyService.h"
 
 #include "renegade/bridge/SceneDocumentService.h"
+#include "renegade/bridge/CharacterTextureArchive.h"
 
 #include <algorithm>
 #include <array>
@@ -88,6 +89,13 @@ namespace renegade::bridge
                 for (std::size_t slot = 0;
                     slot < MaterialTextureSlots.size(); ++slot)
                 {
+                    const auto embeddedBytes = EmbeddedCharacterImageSize(material.textures[slot]);
+                    if (embeddedBytes != 0) {
+                        document.embeddedGeneratedData.push_back({
+                            "wiscene.material[" + std::to_string(component) + "].texture." +
+                                MaterialTextureSlots[slot], embeddedBytes});
+                        continue;
+                    }
                     AppendWisceneReference(
                         document,
                         material.textures[slot].name,

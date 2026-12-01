@@ -243,6 +243,7 @@ add_library(RenegadeEngineBridge STATIC
     src/ReusableAssetDependencyService.cpp
     src/ReusableAssetRuntimeService.cpp
     src/CharacterPrefabService.cpp
+    src/CharacterTextureArchive.cpp
     src/CharacterPrefabPlacementTemplate.cpp
     src/MaterialService.cpp
     src/MaterialTextureAssetService.cpp
@@ -604,3 +605,21 @@ target_sources(RenegadeEngineBridge PRIVATE src/TerrainPropDocument.cpp)
 target_sources(RenegadeEngineBridge PRIVATE src/TerrainPropAuthoring.cpp src/TerrainPropTerrain.cpp src/TerrainPropEditService.cpp)
 target_sources(RenegadeEngineBridge PRIVATE src/TerrainPropCollisionIndex.cpp)
 target_sources(RenegadeEngineBridge PRIVATE src/TerrainPropCollisionWorld.cpp)
+
+target_sources(RenegadeEngineBridge PRIVATE src/StockEnvironmentModel.cpp src/StockVehiclePrefab.cpp)
+
+# One catalogue supplies both the Studio picker and the built-in installer.
+set(lut_source_dir "${PROJECT_SOURCE_DIR}/Studio/assets/luts")
+file(GLOB stock_lut_files CONFIGURE_DEPENDS RELATIVE "${lut_source_dir}" "${lut_source_dir}/*.png")
+list(REMOVE_ITEM stock_lut_files "1.png" "2.png" "3.png")
+list(SORT stock_lut_files)
+list(PREPEND stock_lut_files "1.png" "2.png" "3.png")
+set(stock_lut_names "")
+foreach(filename IN LISTS stock_lut_files)
+    if(NOT filename MATCHES "^[A-Za-z0-9_ -]+[.]png$")
+        message(FATAL_ERROR "Unsupported stock LUT filename: ${filename}")
+    endif()
+    string(APPEND stock_lut_names "    \"${filename}\",\n")
+endforeach()
+configure_file(StockLutNames.inl.in generated/StockLutNames.inl @ONLY)
+target_include_directories(RenegadeEngineBridge PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")

@@ -1,3 +1,4 @@
+#include "renegade/bridge/CharacterTextureArchive.h"
 #include "renegade/bridge/TerrainPropCollisionWorld.h"
 #include "renegade/bridge/TerrainPropDocument.h"
 #include "renegade/bridge/PlaceableWaterfallRenderer.h"
@@ -574,7 +575,17 @@ namespace renegade::bridge
                 // renderer ID, never part of a portable WISCENE document.
                 RemoveGeneratedWaterfallVisuals(scenes_.scene_);
                 ScopedRiverLocalDepthArchiveMask nativeWater(scenes_.scene_);
-                scenes_.scene_.Serialize(archive);
+                // Disarm the named archive even on error: a failed validation
+                // or write must never overwrite the last good Level.
+                try {
+                    if (!SerializeCharacterTextures(scenes_.scene_, archive, false, scenes_.lastError_)) {
+                        archive = wi::Archive();
+                        return false;
+                    }
+                } catch (...) {
+                    archive = wi::Archive();
+                    throw;
+                }
             }
             archiveWritten = archive.SaveFile(temporary.generic_u8string());
             archive = wi::Archive();

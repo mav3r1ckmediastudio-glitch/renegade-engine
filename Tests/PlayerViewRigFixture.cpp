@@ -52,7 +52,7 @@ int main(int argc,char** argv) {
  auto start=renegade::bridge::ResolvePlayerStart(s);
  renegade::bridge::RuntimePlayerState player;
  renegade::runtime::RuntimePlayerViewRigState rig;
- renegade::runtime::RuntimePlayerViewRigSettings rigSettings; rigSettings.createProofGeometry=false;
+ renegade::runtime::RuntimePlayerViewRigSettings rigSettings;
  std::string error;
  if(!renegade::bridge::SpawnRuntimePlayer(s,start.start,player,error) ||
     !renegade::runtime::SpawnRuntimePlayerViewRig(s,rig,player.entity,start.start.settings.eyeHeight,error,rigSettings))

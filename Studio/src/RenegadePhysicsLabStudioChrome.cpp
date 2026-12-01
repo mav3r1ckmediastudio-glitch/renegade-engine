@@ -93,6 +93,15 @@ namespace renegade::studio
         if (auto* session = bridge::StudioSession::Current(); session != nullptr)
             (void)bridge::BindPhysicsLua(session->Scenes().GetScene());
 
+        physicsLab_.SetVehicleAction([this](RenegadePhysicsLabWorkspace::VehicleAction action) {
+            using VehicleAction = RenegadePhysicsLabWorkspace::VehicleAction;
+            if (!studioAction_) return;
+            switch (action) {
+            case VehicleAction::ImportModel: studioAction_(Action::ImportVehicleModel); break;
+            case VehicleAction::SavePrefab: studioAction_(Action::SaveGroupPrefab); break;
+            case VehicleAction::TestGame: studioAction_(Action::TestLevelPlay); break;
+            }
+        });
         physicsLab_.Create();
         physicsLab_.SetBounds(PhysicsDockBounds(ViewportBounds(), InspectorWidth()));
         physicsLab_.SetActive(false);
@@ -434,6 +443,11 @@ namespace renegade::studio
         navigationMenuConsumed_ = false;
         workspaceTransitionRequested_ = false;
 
+        if (physicsLab_.VehicleGuideActive()) {
+            physicsLab_.Update(canvas, dt);
+            physicsTabConsumed_ = true;
+            return;
+        }
         const bool menuWasOpen=HasOpenMenuPopup();
         CreatorAssetStudioChrome::Update(canvas,dt);
 
@@ -536,6 +550,7 @@ namespace renegade::studio
         const wi::Canvas& canvas, const wi::graphics::CommandList cmd) const
     {
         CreatorAssetStudioChrome::RenderPopups(canvas, cmd);
+        if (IsVisible()) physicsLab_.RenderVehicleGuide(canvas, cmd);
 
     }
 

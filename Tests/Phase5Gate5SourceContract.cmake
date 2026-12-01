@@ -165,7 +165,7 @@ foreach(token IN ITEMS
     "IMAGE // TONEMAPPING"
     "COLOR GRADING // LUT"
     "+ IMPORT LUT"
-    "BUILT-IN // "
+    "BuiltInColorGradingLutEntry"
     "BLOOM // AUTO EXPOSURE"
     "ANTI-ALIASING // NATIVE WICKED"
     "POST FX // CAMERA IMAGE"
@@ -192,9 +192,8 @@ endforeach()
 foreach(token IN ITEMS
     "src/Phase5Gate5RenderWorkspace.cpp"
     "RENEGADE_LUT_INDEX IN ITEMS 1 2 3"
-    "Content/luts/1.png"
-    "Content/luts/2.png"
-    "Content/luts/3.png"
+    "RenegadeStockLutLibrary"
+    "Content/luts"
     "copy_if_different")
     string(FIND "${studio_cmake_text}" "${token}" found)
     if(found EQUAL -1)

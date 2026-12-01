@@ -31,7 +31,7 @@ namespace renegade::bridge
 
 #ifdef _WIN32
         bool Sha256(
-            const std::vector<std::uint8_t>& payload,
+            const std::uint8_t* data, std::size_t size,
             std::string& digest,
             std::string& error)
         {
@@ -75,14 +75,14 @@ namespace renegade::bridge
             bool succeeded = true;
             constexpr std::size_t MaximumChunk = 1024u * 1024u;
             for (std::size_t offset = 0;
-                succeeded && offset < payload.size();)
+                succeeded && offset < size;)
             {
                 const std::size_t count = std::min(
-                    MaximumChunk, payload.size() - offset);
+                    MaximumChunk, size - offset);
                 if (BCryptHashData(
                         hash,
                         const_cast<PUCHAR>(reinterpret_cast<const UCHAR*>(
-                            payload.data() + offset)),
+                            data + offset)),
                         static_cast<ULONG>(count), 0) < 0)
                 {
                     succeeded = false;
@@ -114,15 +114,21 @@ namespace renegade::bridge
 #endif
     }
 
-    bool ComputePayloadSha256(const std::vector<std::uint8_t>& payload,
+    bool ComputePayloadSha256(const std::uint8_t* data, std::size_t size,
         std::string& digest, std::string& error)
     {
 #ifdef _WIN32
-        return Sha256(payload, digest, error);
+        return Sha256(data, size, digest, error);
 #else
         error = "Terrain prop content addressing requires Windows SHA-256 support.";
         return false;
 #endif
+    }
+
+    bool ComputePayloadSha256(const std::vector<std::uint8_t>& payload,
+        std::string& digest, std::string& error)
+    {
+        return ComputePayloadSha256(payload.data(), payload.size(), digest, error);
     }
 
     bool BuildResourcePayloadCacheName(
@@ -149,7 +155,7 @@ namespace renegade::bridge
 
 #ifdef _WIN32
         std::string payloadDigest;
-        if (!Sha256(payload, payloadDigest, error))
+        if (!ComputePayloadSha256(payload, payloadDigest, error))
             return false;
         logicalName = prefix + assetId + "_sha256_" + payloadDigest + extension;
 #else

@@ -9,13 +9,45 @@ param(
 
     [switch]$DiscardBuildObjectsAfterTests,
 
-    [string]$ArtifactRoot
+    [string]$ArtifactRoot,
+
+    [string]$AlphaArcadeSourceRoot,
+
+    [string]$AlphaCanopyArchive,
+
+    [string]$AlphaDocksArchive,
+    [string]$AlphaDocksBlender = "blender",
+    [string]$AlphaDocksProject,
+
+    [string]$AlphaKestrelRoot,
+
+    [string]$AlphaMoonlitProject,
+    [string]$AlphaVehicleTemplates,
+    [string]$AlphaMoonlitModels,
+    [string]$AlphaMoonlitBlender = "blender",
+
+    [string[]]$AlphaUiSources,
+
+    [switch]$DiscardBuildObjectsBeforeTests
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 . (Join-Path $PSScriptRoot "Windows-Build.Common.ps1")
+
+function Remove-LinkedBuildObjects {
+    param([string]$BuildRoot, [string]$CurrentConfiguration)
+
+    $objects = @(Get-ChildItem -LiteralPath $buildRoot -Recurse -File -Filter '*.obj' |
+        Where-Object { $_.FullName -like "*.dir\$currentConfiguration\*" })
+    [long]$reclaimedBytes = 0
+    foreach ($object in $objects) {
+        $reclaimedBytes += $object.Length
+        Remove-Item -LiteralPath $object.FullName -ErrorAction Stop
+    }
+    Write-Host "Removed $($objects.Count) compiler objects and reclaimed $reclaimedBytes bytes for $currentConfiguration."
+}
 
 $repositoryRoot = Get-RenegadeRepositoryRoot
 $wickedCommit = Assert-RenegadeWickedBaseline -RepositoryRoot $repositoryRoot
@@ -87,6 +119,8 @@ try {
         -LogPath (Join-Path $ArtifactRoot "logs\01-configure.log")
 
     foreach ($currentConfiguration in $Configuration) {
+        $alphaBuildTargets = @("RenegadeStudioCI")
+        if ($AlphaCanopyArchive -or $AlphaKestrelRoot -or $AlphaMoonlitProject -or $AlphaVehicleTemplates) { $alphaBuildTargets += "RenegadeAlphaExampleAuthor" }
         Invoke-RenegadeLoggedCommand `
             -FilePath $cmakeCommand.Source `
             -ArgumentList @(
@@ -94,11 +128,18 @@ try {
                 "--config", $currentConfiguration,
                 # One aggregate MSBuild graph avoids rebuilding/checking the same
                 # Wicked and Renegade dependencies for separate root targets.
-                "--target", "RenegadeStudioCI",
+                "--target"
+                $alphaBuildTargets
                 "--parallel"
             ) `
             -WorkingDirectory $repositoryRoot `
             -LogPath (Join-Path $ArtifactRoot "logs\$currentConfiguration\02-build.log")
+
+        # The hosted terrain tests write and reopen large scene archives.
+        # By this point every target has linked and CTest needs no compiler objects.
+        if ($DiscardBuildObjectsBeforeTests) {
+            Remove-LinkedBuildObjects -BuildRoot $buildRoot -CurrentConfiguration $currentConfiguration
+        }
 
         Invoke-RenegadeLoggedCommand `
             -FilePath $ctestCommand.Source `
@@ -113,17 +154,8 @@ try {
             -WorkingDirectory $repositoryRoot `
             -LogPath (Join-Path $ArtifactRoot "logs\$currentConfiguration\03-tests.log")
 
-        if ($DiscardBuildObjectsAfterTests) {
-            # Hosted jobs have finished linking and testing this configuration.
-            # Make room for staging and both ZIPs while retaining binaries and symbols.
-            $objects = @(Get-ChildItem -LiteralPath $buildRoot -Recurse -File -Filter '*.obj' |
-                Where-Object { $_.FullName -like "*.dir\$currentConfiguration\*" })
-            [long]$reclaimedBytes = 0
-            foreach ($object in $objects) {
-                $reclaimedBytes += $object.Length
-                Remove-Item -LiteralPath $object.FullName -ErrorAction Stop
-            }
-            Write-Host "Removed $($objects.Count) compiler objects and reclaimed $reclaimedBytes bytes before packaging $currentConfiguration."
+        if ($DiscardBuildObjectsAfterTests -and !$DiscardBuildObjectsBeforeTests) {
+            Remove-LinkedBuildObjects -BuildRoot $buildRoot -CurrentConfiguration $currentConfiguration
         }
 
         $studioDirectory = Join-Path $buildRoot "Studio\$currentConfiguration"
@@ -493,6 +525,50 @@ try {
             -Recurse `
             -Force
 
+        if ($AlphaCanopyArchive) {
+            python (Join-Path $PSScriptRoot 'Stage-AlphaCanopy.py') --archive $AlphaCanopyArchive --package $packageRoot
+            if ($LASTEXITCODE -ne 0) { throw 'Could not stage Canopy Village.' }
+        }
+        if ($AlphaArcadeSourceRoot) {
+            & (Join-Path $PSScriptRoot 'Stage-AlphaArcadeExamples.ps1') `
+                -SourceRoot $AlphaArcadeSourceRoot -PackageRoot $packageRoot
+        }
+        if ($AlphaVehicleTemplates) {
+            $vehicleSource = (Resolve-Path -LiteralPath $AlphaVehicleTemplates).Path
+            $vehicleDestination = [IO.Path]::GetFullPath((Join-Path $packageRoot "Content/Vehicles"))
+            Push-Location $studioDirectory
+            try {
+                & .\RenegadeAlphaExampleAuthor.exe vehicles $vehicleSource $vehicleDestination
+                if ($LASTEXITCODE -ne 0) { throw 'Could not stage the vehicle prefabs.' }
+            } finally { Pop-Location }
+        }
+        if ($AlphaMoonlitModels) {
+            python (Join-Path $PSScriptRoot 'Stage-AlphaMoonlitModels.py') --source $AlphaMoonlitModels --package $packageRoot --blender $AlphaMoonlitBlender
+            if ($LASTEXITCODE -ne 0) { throw 'Could not stage Moonlit Ruins models.' }
+        }
+        if ($AlphaDocksProject -and -not $AlphaDocksArchive) { throw 'The harbour project requires -AlphaDocksArchive.' }
+        if ($AlphaDocksArchive) {
+            $docksArgs = @("--archive", $AlphaDocksArchive, "--package", $packageRoot, "--blender", $AlphaDocksBlender)
+            if ($AlphaDocksProject) { $docksArgs += @("--harbour-project", $AlphaDocksProject) }
+            python (Join-Path $PSScriptRoot 'Stage-AlphaDocks.py') @docksArgs
+            if ($LASTEXITCODE -ne 0) { throw 'Could not stage Medieval Docks.' }
+        }
+        if ($AlphaKestrelRoot) {
+            python (Join-Path $PSScriptRoot 'Stage-AlphaKestrel.py') --source $AlphaKestrelRoot --package $packageRoot
+            if ($LASTEXITCODE -ne 0) { throw 'Could not stage Kestrel Station.' }
+        }
+        if ($AlphaCanopyArchive -or $AlphaKestrelRoot -or $AlphaMoonlitProject) {
+            $authorArgs = @("--package", $packageRoot, "--author", (Join-Path $studioDirectory "RenegadeAlphaExampleAuthor.exe"))
+            if ($AlphaCanopyArchive) { $authorArgs += "--canopy" }
+            if ($AlphaKestrelRoot) { $authorArgs += "--kestrel" }
+            if ($AlphaMoonlitProject) { $authorArgs += @("--moonlit", $AlphaMoonlitProject) }
+            python (Join-Path $PSScriptRoot 'Stage-AlphaExampleLevels.py') @authorArgs
+            if ($LASTEXITCODE -ne 0) { throw 'Playable example level staging failed.' }
+        }
+        if ($AlphaUiSources) {
+            python (Join-Path $PSScriptRoot 'Stage-AlphaUiPacks.py') --sources $AlphaUiSources --package $packageRoot
+            if ($LASTEXITCODE -ne 0) { throw 'Could not stage the internal alpha UI packs.' }
+        }
         $packageArchive = Join-Path $ArtifactRoot "RenegadeStudio-$currentConfiguration.zip"
         if (Test-Path $packageArchive -PathType Leaf) {
             Remove-Item -Path $packageArchive -Force

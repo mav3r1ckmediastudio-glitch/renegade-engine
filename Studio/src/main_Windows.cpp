@@ -760,7 +760,12 @@ int APIENTRY wWinMain(
                 // covers the client area. Gate 2D never transitions to a fake
                 // Hub image: the real Studio surface is already underneath.
                 (void)renegade::bridge::TryBindDrawableNativeWindow(window, *application);
-                application->Run();
+                LogGate2D("HUB_RENDER_ACTIVATION // active=" +
+                    std::string(application->is_window_active ? "1" : "0") +
+                    " // owner_focus=" + (GetFocus() == window ? "1" : "0") +
+                    " // owner_foreground=" +
+                    (GetAncestor(GetForegroundWindow(), GA_ROOTOWNER) == window ? "1" : "0"));
+                application->RunCoveredStartupFrame();
                 firstStudioFrameReady = true;
                 LogGate2D("LIVE_HUB_FRAME_READY_BEHIND_HANDSHAKE");
 
@@ -797,7 +802,7 @@ int APIENTRY wWinMain(
                         if (message.message == WM_QUIT)
                             break;
 
-                        application->Run();
+                        application->RunCoveredStartupFrame();
                         irisTransition.Pump();
                         Sleep(1);
                     }
@@ -824,16 +829,18 @@ int APIENTRY wWinMain(
                     startupHandshakeActive = false;
                 }
 
-                application->SetStartupHubInputBlocked(false);
                 if (renegade::studio::StartupWindowIsAlive(message, window))
                 {
                     renegade::studio::RestoreStartupKeyboardFocus(window);
                     windowReadyForWicked = true;
                     (void)renegade::bridge::TryBindDrawableNativeWindow(window, *application);
-                    application->Run();
+                    // Binding can replace the swapchain. Submit its first Hub
+                    // frame before restoring ordinary focus-gated rendering.
+                    application->RunCoveredStartupFrame();
                     LogGate2D("HANDOFF_TO_LIVE_HUB");
                     LogGate2C("HANDOFF_TO_STUDIO");
                 }
+                application->SetStartupHubInputBlocked(false);
             }
             else if (message.message == WM_QUIT)
             {

@@ -231,6 +231,11 @@ if(Python3_Interpreter_FOUND)
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/AssistantPackagedKnowledgeTests.py"
             --repo "${CMAKE_SOURCE_DIR}"
             --output "${CMAKE_CURRENT_BINARY_DIR}/assistant-packaged-qa")
+    if(WIN32)
+        add_test(NAME RenegadeAssistantLaunchRoots
+            COMMAND powershell.exe -NoProfile -ExecutionPolicy Bypass -File
+                "${CMAKE_CURRENT_SOURCE_DIR}/AssistantLaunchRoots.ps1" -Repo "${CMAKE_SOURCE_DIR}")
+    endif()
     add_test(NAME RenegadeRecoveryAlphaPackageTests
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/RecoveryAlphaPackageTests.py"
             --repo "${CMAKE_SOURCE_DIR}")
@@ -2328,3 +2333,38 @@ add_executable(RenegadeFootstepLibraryTests FootstepLibraryTests.cpp)
 target_link_libraries(RenegadeFootstepLibraryTests PRIVATE Renegade::EngineBridge)
 add_dependencies(RenegadeBridgeTests RenegadeFootstepLibraryTests)
 add_test(NAME RenegadeFootstepLibraryTests COMMAND RenegadeFootstepLibraryTests "${CMAKE_SOURCE_DIR}")
+
+if(WIN32)
+    add_executable(RenegadeCharacterTextureArchiveTests CharacterTextureArchiveTests.cpp)
+    target_link_libraries(RenegadeCharacterTextureArchiveTests PRIVATE Renegade::EngineBridge)
+    add_dependencies(RenegadeBridgeTests RenegadeCharacterTextureArchiveTests)
+    add_test(NAME RenegadeCharacterTextureArchiveTests COMMAND RenegadeCharacterTextureArchiveTests)
+
+    # Release desktop acceptance with a private creator project and portable weapon.
+    add_executable(RenegadeCharacterTextureRelocationProof EXCLUDE_FROM_ALL
+        CharacterTextureRelocationProof.cpp
+        "${CMAKE_SOURCE_DIR}/Studio/src/WeaponEditor/Translator.cpp"
+        "${CMAKE_SOURCE_DIR}/Studio/src/WindowsGameBuildController.cpp")
+    target_link_libraries(RenegadeCharacterTextureRelocationProof PRIVATE Renegade::EngineBridge comdlg32 shell32)
+    target_include_directories(RenegadeCharacterTextureRelocationProof PRIVATE "${CMAKE_SOURCE_DIR}/WickedEngine/Editor")
+    target_compile_definitions(RenegadeCharacterTextureRelocationProof PRIVATE UNICODE _UNICODE
+        RENEGADE_SOURCE_REVISION="${G13E3_SOURCE_REVISION}"
+        RENEGADE_WICKED_REVISION="${G13E3_WICKED_REVISION}")
+    target_compile_options(RenegadeCharacterTextureRelocationProof PRIVATE "$<$<CXX_COMPILER_ID:MSVC>:/bigobj>" "$<$<CXX_COMPILER_ID:MSVC>:/utf-8>")
+    set_target_properties(RenegadeCharacterTextureRelocationProof PROPERTIES
+        FOLDER "Renegade/Tests" RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/Studio")
+    set(RENEGADE_NPC_TEST_PROJECT "" CACHE FILEPATH "Private character project descriptor for desktop acceptance")
+    set(RENEGADE_NPC_TEST_CHARACTER "" CACHE STRING "Project-relative character .rasset for desktop acceptance")
+    set(RENEGADE_NPC_TEST_WEAPON "" CACHE FILEPATH "Private portable weapon for desktop acceptance")
+    if(RENEGADE_NPC_TEST_PROJECT AND RENEGADE_NPC_TEST_CHARACTER AND RENEGADE_NPC_TEST_WEAPON)
+        find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+        add_dependencies(RenegadeCharacterTextureRelocationProof RenegadeStudio RenegadeRuntime)
+        add_dependencies(RenegadeBridgeTests RenegadeCharacterTextureRelocationProof)
+        add_test(NAME RenegadeNpcTextureDesktopRelocation
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/RunNpcTextureRelocation.py"
+                --project "${RENEGADE_NPC_TEST_PROJECT}" --character "${RENEGADE_NPC_TEST_CHARACTER}"
+                --weapon "${RENEGADE_NPC_TEST_WEAPON}" --studio "$<TARGET_FILE_DIR:RenegadeStudio>"
+            CONFIGURATIONS Release)
+        set_tests_properties(RenegadeNpcTextureDesktopRelocation PROPERTIES RUN_SERIAL TRUE TIMEOUT 1500)
+    endif()
+endif()

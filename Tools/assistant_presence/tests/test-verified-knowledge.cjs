@@ -6,6 +6,10 @@ const {askQwenStream}=require('../chat/stream-client');
 async function run(){
  assert(isEngineQuestion('How do I apply my arrow projectile?'));
  assert(isEngineQuestion('Can Renegade create a whole world automatically?'));
+ for (const question of ['How do I add the stock pistol?', 'How do I open Pinball?', 'How do I set up chest loot?',
+  'How do I rig a custom vehicle?', 'How do I resume a saved campaign?', 'How do I add an inventory screen?',
+  'How do I place a rifle pickup on the map?', 'How do I add a castle module?']) assert(isEngineQuestion(question),question);
+ assert(!isEngineQuestion('I played pinball yesterday.'));
  assert(!isEngineQuestion('Alright?'));
  assert(!isEngineQuestion('What did you have for breakfast?'));
  const server=http.createServer((req,res)=>{
@@ -36,8 +40,16 @@ async function run(){
  }
  // End-to-end prefix routing uses the live local knowledge bridge on DESIGN.
  // Test source fallback semantics with the real installed bridge if healthy.
- const live=await answerVerified([{role:'user',content:'How do I save a projectile and assign it to the player?'}],{timeout:3000});
- assert(live && live.answer && (live.answer.includes('SAVE AS NEW')||live.answer.includes("won't guess")));
+ const livePort=process.env.RENEGADE_TEST_KNOWLEDGE_PORT;
+ const live=await answerVerified([{role:'user',content:'How do I save a projectile and assign it to the player?'}],
+  {port:livePort ? Number(livePort) : undefined,timeout:3000});
+ if(livePort || live?.policy!=='verified-service-unavailable'){
+  assert.equal(live?.policy,'source-verified');
+  assert.match(live.answer,/SAVE AS NEW/);
+  assert.match(live.answer,/APPLY TO THIS PLAYER/);
+ }else{
+  assert.match(live.answer,/won't guess/);
+ }
  console.log('PASS: V1 companion verified-knowledge priority, ordinary chat separation, no hallucinating when index unavailable');
 }
 run().catch(err=>{console.error(err);process.exitCode=1;});

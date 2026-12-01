@@ -54,7 +54,7 @@ namespace renegade::studio
                 // Explicit user command; sidecar exits safely if a previous orb
                 // is already running. No model process is killed.
                 const auto result=reinterpret_cast<INT_PTR>(::ShellExecuteW(
-                    nullptr,L"open",launcher.c_str(),nullptr,folder.c_str(),quiet ? SW_HIDE : SW_SHOWNORMAL));
+                    nullptr,L"open",launcher.c_str(),quiet ? L"-Startup" : nullptr,folder.c_str(),quiet ? SW_HIDE : SW_SHOWNORMAL));
                 if (result>32)return true;
                 if (quiet) return false;
                 ::MessageBoxW(nullptr,

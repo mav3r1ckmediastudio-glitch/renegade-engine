@@ -1,3 +1,4 @@
+#include "renegade/bridge/CharacterTextureArchive.h"
 #include <set>
 #include <unordered_set>
 #include "renegade/bridge/TerrainPropCollisionWorld.h"
@@ -179,6 +180,7 @@ namespace renegade::runtime
         const auto afterWaterfall=std::chrono::steady_clock::now();
         if(scenes_)riverFlow_.Prepare(*scene,scenes_->Revision(),paused_?0.f:dt);
         const auto afterRiver=std::chrono::steady_clock::now();
+        bridge::CaptureCharacterReviewFrame(GetRenderResult3D());
         if(const char* screenshot=std::getenv("RENEGADE_G13E14_PLAYER_CAPTURE")){
             static int frame=0;
             if(++frame==60){
@@ -980,6 +982,14 @@ namespace renegade::runtime
                 vehicleTrial.Sync(scenes_.GetScene(), scenes_.Revision());
                 vehicleTrial.Tick(scenes_.GetScene(), player_, gameplayInput_,
                     gameplayInputAllowed && !paused_ && !inventoryOverlayOpen_ && !combatState_.playerDead, dt);
+                const auto inspected = vehicleTrial.Active() ? vehicleTrial.current : vehicleTrial.nearby;
+                const auto* chassis = scenes_.GetScene().transforms.GetComponent(inspected);
+                const auto position = chassis ? chassis->GetPosition() : XMFLOAT3{};
+                diagnosticService_.Observe("vehicle", {
+                    {"occupied", vehicleTrial.Active()}, {"nearby", vehicleTrial.nearby != wi::ecs::INVALID_ENTITY},
+                    {"seats", static_cast<std::uint64_t>(vehicleTrial.seats.size())}, {"prompt", vehicleTrial.prompt},
+                    {"position_x", std::to_string(position.x)}, {"position_y", std::to_string(position.y)},
+                    {"position_z", std::to_string(position.z)}}, "RuntimeVehiclePrototype.h");
                 if (!player_.IsSpawned() || vehicleTrial.Active()) footsteps_.Suspend();
                 if (player_.IsSpawned() && !vehicleTrial.Active())
                 {
@@ -2316,9 +2326,37 @@ namespace renegade::runtime
         renderer_.ClearHitConfirmation();
         characterGibs_.Reset();
         playerSceneRevision_ = scenes_.Revision();
-        const auto resolved = bridge::ResolvePlayerStart(scenes_.GetScene());
+        auto& scene = scenes_.GetScene();
+        auto* view = renderer_.camera;
+        if (view && priorToSceneCamera_)
+        {
+            view->TransformCamera(XMLoadFloat4x4(&priorToSceneCamera_->world));
+            bridge::ApplyCamera(*view, priorToSceneCamera_->projection);
+            priorToSceneCamera_.reset();
+        }
+        const auto resolved = bridge::ResolvePlayerStart(scene);
         if (resolved.resolution == bridge::PlayerStartResolution::Missing)
         {
+            // Non-player levels can frame gameplay with a camera placed in Studio.
+            // A camera feeding a screen or minimap has a different output.
+            for (size_t i = 0; view && i < scene.cameras.GetCount(); ++i)
+            {
+                const auto& authored = scene.cameras[i];
+                const auto size = authored.render_to_texture.resolution;
+                if (size.x && size.y) continue;
+                const auto entity = scene.cameras.GetEntity(i);
+                const auto* pose = scene.transforms.GetComponent(entity);
+                if (!pose) continue;
+                priorToSceneCamera_ = PreviousGameplayCamera{view->InvView, bridge::CaptureCamera(*view)};
+                view->TransformCamera(pose->GetLocalMatrix() * scene.ComputeParentMatrixRecursive(entity));
+                bridge::ApplyCamera(*view, bridge::CaptureCamera(authored));
+                const auto* name = scene.names.GetComponent(entity);
+                const std::string label = name ? name->name : "unnamed";
+                diagnosticService_.Record(bridge::DiagnosticSeverity::Info, "RuntimeApplication.cpp:SyncPlayerForScene",
+                    "camera.scene.selected", "Using authored scene camera: " + label);
+                wi::backlog::post("Renegade Runtime: Using authored scene camera: " + label);
+                return;
+            }
             diagnosticService_.Record(bridge::DiagnosticSeverity::Info, "RuntimeApplication.cpp:SyncPlayerForScene",
                 "player.start.missing", "No Player Start; spectator camera retained");
             wi::backlog::post(
@@ -2461,7 +2499,7 @@ namespace renegade::runtime
                         "player.view_rig.asset_failed",
                         armsError);
                     wi::backlog::post(
-                        "Renegade Runtime: first-person arms asset could not be loaded; retaining P1 proxy geometry: " +
+                        "Renegade Runtime: first-person arms asset could not be loaded: " +
                             armsError,
                         wi::backlog::LogLevel::Error);
                 }

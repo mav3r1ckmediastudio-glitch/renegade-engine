@@ -90,7 +90,6 @@ namespace renegade::runtime
         XMFLOAT3 primaryHandOffset = XMFLOAT3(0.22f, -0.27f, 0.58f);
         XMFLOAT3 offHandOffset = XMFLOAT3(-0.22f, -0.27f, 0.58f);
         XMFLOAT3 twoHandSupportOffset = XMFLOAT3(-0.10f, -0.22f, 0.74f);
-        bool createProofGeometry = true;
     };
 
     struct RuntimePlayerViewRigState
@@ -101,8 +100,6 @@ namespace renegade::runtime
         wi::ecs::Entity primaryHandSocket = wi::ecs::INVALID_ENTITY;
         wi::ecs::Entity offHandSocket = wi::ecs::INVALID_ENTITY;
         wi::ecs::Entity twoHandSupportSocket = wi::ecs::INVALID_ENTITY;
-        wi::ecs::Entity primaryArmProof = wi::ecs::INVALID_ENTITY;
-        wi::ecs::Entity offHandArmProof = wi::ecs::INVALID_ENTITY;
         wi::ecs::Entity viewModelRoot = wi::ecs::INVALID_ENTITY;
         bridge::StableId viewModelAssetId;
         RuntimePlayerViewRigSettings settings;
@@ -508,54 +505,6 @@ namespace renegade::runtime
         player_view_rig_detail::SetLocalTransform(
             scene, created.twoHandSupportSocket,
             settings.twoHandSupportOffset, XMFLOAT3(1.0f, 1.0f, 1.0f));
-        if (settings.createProofGeometry)
-        {
-            created.primaryArmProof =
-                scene.Entity_CreateCube("__renegade_player_primary_arm_proxy");
-            created.offHandArmProof =
-                scene.Entity_CreateCube("__renegade_player_off_arm_proxy");
-            if (!player_view_rig_detail::HasTransform(
-                    scene, created.primaryArmProof) ||
-                !player_view_rig_detail::HasTransform(
-                    scene, created.offHandArmProof))
-            {
-                error = "Wicked could not create the P1 View Rig proof geometry.";
-                scene.Entity_Remove(created.root);
-                return false;
-            }
-
-            player_view_rig_detail::SetLocalTransform(
-                scene, created.primaryArmProof,
-                XMFLOAT3(0.0f, -0.11f, -0.25f),
-                XMFLOAT3(0.075f, 0.085f, 0.30f),
-                XMFLOAT3(-0.18f, 0.0f, -0.045f));
-            player_view_rig_detail::SetLocalTransform(
-                scene, created.offHandArmProof,
-                XMFLOAT3(0.0f, -0.11f, -0.25f),
-                XMFLOAT3(0.075f, 0.085f, 0.30f),
-                XMFLOAT3(-0.18f, 0.0f, 0.045f));
-
-            scene.Component_Attach(
-                created.primaryArmProof, created.primaryHandSocket, true);
-            scene.Component_Attach(
-                created.offHandArmProof, created.offHandSocket, true);
-
-            ConfigureRuntimeViewModelHierarchy(scene, created.root);
-
-            if (auto* material =
-                    scene.materials.GetComponent(created.primaryArmProof))
-            {
-                material->baseColor = XMFLOAT4(0.18f, 0.42f, 0.68f, 1.0f);
-                material->roughness = 0.72f;
-            }
-            if (auto* material =
-                    scene.materials.GetComponent(created.offHandArmProof))
-            {
-                material->baseColor = XMFLOAT4(0.68f, 0.30f, 0.16f, 1.0f);
-                material->roughness = 0.72f;
-            }
-        }
-
         state = created;
         return PoseRuntimePlayerViewRig(scene, state, 0.0f, 0.0f);
     }

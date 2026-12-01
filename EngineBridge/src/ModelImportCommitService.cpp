@@ -1,4 +1,5 @@
 #include "renegade/bridge/ModelImportCommitService.h"
+#include "renegade/bridge/CharacterTextureArchive.h"
 
 #include "renegade/bridge/AssetCatalogueService.h"
 #include "renegade/bridge/CreatorAssetWorkflowService.h"
@@ -149,7 +150,7 @@ namespace renegade::bridge
             return true;
         }
 
-        bool SerializeScene(wi::scene::Scene& scene,
+        bool SerializeScene(wi::scene::Scene& scene, bool characterAsset,
             const fs::path& temporary, std::vector<std::uint8_t>& bytes,
             std::string& error)
         {
@@ -172,7 +173,15 @@ namespace renegade::bridge
                 ~RestoreResourceMode() { wi::resourcemanager::SetMode(previous); }
             } resourceMode;
             wi::resourcemanager::SetMode(wi::resourcemanager::Mode::EMBED_FILE_DATA);
-            scene.Serialize(archive);
+            ImportedSceneSummary expected;
+            if (characterAsset) {
+                archive.SetCompressionEnabled(true);
+                if (!SerializeCharacterTextures(scene, archive, true, error, &expected))
+                    return false;
+            } else {
+                expected = ImportService::Summarize(scene);
+                scene.Serialize(archive);
+            }
             const bool saved = archive.SaveFile(temporary.generic_u8string());
             archive = wi::Archive(); // disarm Wicked's second destructor save
             if (!saved || !ReadBytes(temporary, bytes))
@@ -189,7 +198,7 @@ namespace renegade::bridge
             wi::scene::Scene reopened;
             reopened.Serialize(check);
             if (check.GetPos() != check.GetSize() ||
-                !(ImportService::Summarize(scene) == ImportService::Summarize(reopened)))
+                !(expected == ImportService::Summarize(reopened)))
             {
                 error = "WISCENE structure changed during serialization.";
                 return false;
@@ -618,7 +627,7 @@ namespace renegade::bridge
                 }
                 commitScene.materials[i].SetDirty();
             }
-            if (!SerializeScene(commitScene,
+            if (!SerializeScene(commitScene, request.characterAsset,
                     (hasBundle ? sourceBundle : workFolder) /
                         fs::u8path(".renegade-" + result.assetId + ".import.wiscene"),
                     payload, result.error)) return result;

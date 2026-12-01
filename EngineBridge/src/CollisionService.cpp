@@ -1,6 +1,7 @@
 #include "renegade/bridge/CollisionService.h"
 
 #include "renegade/bridge/ReusableAssetInstanceService.h"
+#include "renegade/bridge/FlightVehicleService.h"
 
 #include <algorithm>
 #include <cmath>
@@ -208,6 +209,11 @@ namespace renegade::bridge
         for (std::size_t depth = 0;
             current != wi::ecs::INVALID_ENTITY && depth <= maximumDepth; ++depth)
         {
+            // Suspension, seat controls and bound moving parts share the chassis origin.
+            // Migrating its body to the prefab placement pivot separates the wheels from the bodywork.
+            const auto* body = scene.rigidbodies.GetComponent(current);
+            if (body && (body->IsVehicle() || GetPlayerVehicleMode(scene,current) != PlayerVehicleMode::Disabled))
+                return current;
             if (IsReusableAssetWrapper(scene, current))
                 return current;
             const auto* hierarchy = scene.hierarchy.GetComponent(current);
@@ -352,6 +358,11 @@ namespace renegade::bridge
                 ++result.conflictCount;
                 continue;
             }
+
+            // Jolt obtains mesh-derived shapes from the object on the same entity.
+            // Moving one to a transform-only instance root loses its geometry.
+            if (IsMeshDerivedShape(nested->shape))
+                continue;
 
             wi::scene::RigidBodyPhysicsComponent migrated;
             migrated = *nested;

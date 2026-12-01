@@ -1,5 +1,6 @@
 #include "renegade/bridge/CharacterPrefabService.h"
 #include "renegade/bridge/CharacterGibSettings.h"
+#include "renegade/bridge/MaterialTextureAssetService.h"
 #include "renegade/bridge/SceneAssemblyScriptService.h"
 
 #include "renegade/bridge/AssetRegistryService.h"
@@ -1272,6 +1273,8 @@ namespace renegade::bridge
                 result.error = "Incomplete fitted Character template.";
                 return result;
             }
+            const auto restored = RestoreMaterialTextureBindings(*fitted, projectRoot, projectId);
+            if (!restored.succeeded) { result.error = restored.error; return result; }
             // The editor baked the equipped hierarchy in world units. The raw
             // source model's automatic import factor belongs only to that source.
             result.scale = 1.0f;

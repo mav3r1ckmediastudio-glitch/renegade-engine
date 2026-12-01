@@ -494,6 +494,14 @@ int main()
         return Fail("nested-body migration did not preserve authoring state safely");
     }
 
+    wi::scene::Scene deckScene;
+    const auto deck = CreateReusableFixture(deckScene);
+    deckScene.rigidbodies.Create(deck.nested).shape = Shape::TRIANGLE_MESH;
+    const auto deckRepair = RepairReusableAssetCollisionTargets(deckScene);
+    if (deckRepair.migratedBodyCount != 0 || deckRepair.conflictCount != 0 ||
+        deckScene.rigidbodies.Contains(deck.wrapper) || !deckScene.rigidbodies.Contains(deck.nested))
+        return Fail("mesh collision was detached from the single-part dock module");
+
     // Multiple nested bodies are an advanced/compound case. Never guess which
     // one the creator meant to promote to the whole-asset root.
     wi::scene::Scene conflictScene;

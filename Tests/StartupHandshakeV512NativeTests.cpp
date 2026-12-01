@@ -4,6 +4,7 @@
 #include "../Studio/src/StartupIdentityPrompt.h"
 #include "../Studio/src/StartupInputRoute.h"
 #include "../Studio/src/StudioUserPreferences.h"
+#include "../Studio/src/StartupFrameActivity.h"
 
 #include <chrono>
 #include <cwchar>
@@ -80,8 +81,26 @@ namespace
         bool overridden_ = false, ownsRoot_ = false;
     };
 
+    struct HostFocus final
+    {
+        unsigned gained = 0;
+        bool active = false;
+    };
     LRESULT CALLBACK HostProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
     {
+        auto focus = reinterpret_cast<HostFocus*>(GetWindowLongPtrW(window, GWLP_USERDATA));
+        if (message == WM_NCCREATE)
+        {
+            focus = static_cast<HostFocus*>(reinterpret_cast<CREATESTRUCTW*>(lParam)->lpCreateParams);
+            SetWindowLongPtrW(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(focus));
+        }
+        if (focus && message == WM_SETFOCUS) { ++focus->gained; focus->active = true; }
+        if (focus && message == WM_KILLFOCUS) focus->active = false;
+        if (message == WM_NCDESTROY)
+        {
+            if (focus) focus->active = false;
+            SetWindowLongPtrW(window, GWLP_USERDATA, 0);
+        }
         if (message == WM_PAINT)
         {
             PAINTSTRUCT paint{}; HDC dc = BeginPaint(window, &paint);
@@ -102,11 +121,12 @@ namespace
             wc.hInstance = GetModuleHandleW(nullptr); wc.lpszClassName = name;
             if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return;
             window = CreateWindowExW(WS_EX_TOOLWINDOW, name, L"Renegade startup component test",
-                WS_OVERLAPPEDWINDOW, 80, 80, 1000, 700, nullptr, nullptr, wc.hInstance, nullptr);
+                WS_OVERLAPPEDWINDOW, 80, 80, 1000, 700, nullptr, nullptr, wc.hInstance, &focus);
             if (window) { ShowWindow(window, SW_SHOWNOACTIVATE); UpdateWindow(window); }
         }
         ~Host() { Destroy(); }
         void Destroy() { if (window) DestroyWindow(window); window = nullptr; }
+        HostFocus focus;
         HWND window = nullptr;
     };
 
@@ -187,6 +207,37 @@ namespace
         startup::Surface empty;
         results.Check(!startup::ComposeIrisTransition(frameA, empty, welcomeA, image, 0.0),
             "invalid transition source fails without reading pixels");
+    }
+
+    void TestCoveredFrames(Results& results)
+    {
+        bool alwaysActive = false;
+        unsigned frames = 0;
+        bool populated = false;
+        const auto renderInactiveHost = [&]
+        {
+            if (!alwaysActive) return;
+            ++frames; populated = true;
+        };
+        renderInactiveHost();
+        results.Check(frames == 0, "inactive normal rendering remains paused");
+        startup::RunCoveredFrame(alwaysActive, renderInactiveHost);
+        results.Check(frames == 1 && populated && !alwaysActive,
+            "covered startup renders an inactive host and restores its activity policy");
+        populated = false; // A final native-window bind replaces the backbuffers.
+        startup::RunCoveredFrame(alwaysActive, renderInactiveHost);
+        results.Check(frames == 2 && populated && !alwaysActive,
+            "final rebind receives a Hub frame before inactive policy resumes");
+        renderInactiveHost();
+        results.Check(frames == 2, "startup override does not keep background rendering active");
+        alwaysActive = true;
+        startup::RunCoveredFrame(alwaysActive, renderInactiveHost);
+        results.Check(frames == 3 && alwaysActive, "startup preserves an existing always-active policy");
+        alwaysActive = false;
+        bool propagated = false;
+        try { startup::RunCoveredFrame(alwaysActive, [] { throw 17; }); }
+        catch (int value) { propagated = value == 17; }
+        results.Check(propagated && !alwaysActive, "startup restores activity when frame submission throws");
     }
 
     void TestPrompt(Results& results, HWND parent)
@@ -346,6 +397,106 @@ namespace
             "restoring owner reveals welcome fitted to its full client");
     }
 
+    void TestWelcomeActivation(Results& results, const std::wstring& bitmap)
+    {
+        // Explicit interactive mode only: hosted CI need not have foreground
+        // permission. A missing interactive fixture fails this mode, never skips.
+        Host owner, rival;
+        if (!results.Check(owner.window && rival.window, "interactive activation fixtures open")) return;
+        const auto activate = [](Host& host)
+        {
+            (void)SetForegroundWindow(host.window);
+            if (GetForegroundWindow() == host.window)
+            {
+                (void)SetActiveWindow(host.window);
+                (void)SetFocus(host.window);
+            }
+            DispatchMessages();
+            const auto focused = [&]
+            { return GetForegroundWindow() == host.window && GetFocus() == host.window && host.focus.active; };
+            if (focused()) return true;
+
+            // A tool-launched process may lack foreground permission. Establish
+            // this fixture with one genuine click, strictly inside our own host.
+            POINT previousCursor{}, target{}; RECT client{};
+            if (!GetCursorPos(&previousCursor) || !GetClientRect(host.window, &client) ||
+                client.right <= client.left || client.bottom <= client.top ||
+                (GetAsyncKeyState(VK_LBUTTON) & 0x8000)) return false;
+            target = {(client.left + client.right) / 2, (client.top + client.bottom) / 2};
+            if (!ClientToScreen(host.window, &target) ||
+                !SetWindowPos(host.window, HWND_TOPMOST, 0, 0, 0, 0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW)) return false;
+            bool activated = false, cursorMoved = false;
+            if (GetAncestor(WindowFromPoint(target), GA_ROOT) == host.window)
+            {
+                cursorMoved = SetCursorPos(target.x, target.y) != FALSE;
+                if (cursorMoved && GetAncestor(WindowFromPoint(target), GA_ROOT) == host.window)
+                {
+                    INPUT click[2]{};
+                    click[0].type = click[1].type = INPUT_MOUSE;
+                    click[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+                    click[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+                    const UINT inserted = SendInput(2, click, sizeof(INPUT));
+                    if (inserted == 1) (void)SendInput(1, &click[1], sizeof(INPUT));
+                    if (inserted == 2)
+                        activated = Until(focused, [] {}, std::chrono::seconds(2));
+                }
+            }
+            if (cursorMoved) (void)SetCursorPos(previousCursor.x, previousCursor.y);
+            (void)SetWindowPos(host.window, HWND_NOTOPMOST, 0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            DispatchMessages();
+            return activated && focused();
+        };
+        if (!results.Check(activate(rival), "interactive fixture establishes a different foreground owner")) return;
+        StartupIdentityHandshake welcome;
+        if (!results.Check(welcome.Start(owner.window, bitmap, L"Activation"), "inactive-owner welcome opens")) return;
+        const HWND window = OwnedWindow(owner.window, L"RenegadeStartupIdentityHandshakeV512");
+        if (!results.Check(window && WaitReady(welcome), "inactive-owner welcome becomes ready")) return;
+        results.Check(GetForegroundWindow() == rival.window && GetFocus() == rival.window && !owner.focus.active,
+            "passive welcome pumping preserves the other window's focus");
+        const unsigned mouseFocusBefore = owner.focus.gained;
+        Click(window, Center(startup::EnterButton(FittedClient(owner.window))));
+        results.Check(welcome.IsCompleted(), "inactive-owner Enter Hub click completes acceptance");
+        results.Check(GetForegroundWindow() == owner.window && GetFocus() == owner.window &&
+            owner.focus.active && owner.focus.gained > mouseFocusBefore,
+            "Enter Hub click focuses its owner before iris rendering without another click");
+
+        StartupIrisTransition iris;
+        if (!results.Check(iris.Start(owner.window, bitmap, L"Activation"), "activation-check iris opens")) return;
+        welcome.Shutdown();
+        if (!results.Check(activate(rival), "interactive fixture switches away during the iris")) return;
+        const unsigned irisFocusBefore = owner.focus.gained;
+        const bool ended = Until([&] { return !iris.IsActive(); }, [&] { iris.Pump(); }, std::chrono::seconds(5));
+        results.Check(ended && iris.IsCompleted(), "iris finishes while another window is foreground");
+        iris.Shutdown();
+        RestoreStartupKeyboardFocus(owner.window);
+        results.Check(GetForegroundWindow() == rival.window && GetFocus() == rival.window &&
+            !owner.focus.active && owner.focus.gained == irisFocusBefore,
+            "iris completion and passive restore do not steal focus after switching away");
+
+        if (!results.Check(activate(owner), "keyboard activation fixture establishes its foreground owner")) return;
+        StartupIdentityHandshake keyboardWelcome;
+        if (!results.Check(keyboardWelcome.Start(owner.window, bitmap, L"Keyboard") && WaitReady(keyboardWelcome),
+            "keyboard activation welcome becomes ready")) return;
+        const HWND child = CreateWindowExW(0, L"EDIT", L"Child input", WS_CHILD | WS_VISIBLE,
+            4, 4, 180, 24, owner.window, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (!results.Check(child != nullptr, "keyboard activation child opens")) return;
+        (void)SetFocus(child); DispatchMessages();
+        if (results.Check(GetForegroundWindow() == owner.window && GetFocus() == child && !owner.focus.active,
+            "keyboard fixture gives genuine focus to the owner's child"))
+        {
+            const unsigned keyFocusBefore = owner.focus.gained;
+            PostMessageW(child, WM_KEYDOWN, VK_RETURN, 0);
+            DispatchMessages([&](const MSG& message) { return RouteStartupHandshakeInput(message, keyboardWelcome); });
+            results.Check(keyboardWelcome.IsCompleted(), "fresh child Enter completes welcome acceptance");
+            results.Check(GetForegroundWindow() == owner.window && GetFocus() == owner.window &&
+                owner.focus.active && owner.focus.gained > keyFocusBefore,
+                "fresh child Enter restores owner focus before iris rendering");
+        }
+        DestroyWindow(child);
+    }
+
     HWND WaitForSkip(StartupMediaFoundationPlayer& media, HWND parent)
     {
         HWND button = nullptr;
@@ -418,13 +569,18 @@ int wmain(int argc, wchar_t** argv)
         Host host;
         if (!results.Check(host.window != nullptr, "native component host opens")) return 2;
         TestComposition(results);
+        TestCoveredFrames(results);
         TestPrompt(results, host.window);
         TestWelcome(results, host.window, bitmap);
         TestKeyboardRouting(results, host.window, missing);
         TestOwnerDestruction(results, bitmap);
         TestMinimizedWelcome(results, bitmap);
-        if (argc == 3) TestMedia(results, host.window, assets);
-        else std::cout << "NOT_RUN real audio/video playback (use --media on a playback-capable desktop)\n";
+        if (argc == 3)
+        {
+            TestWelcomeActivation(results, bitmap);
+            TestMedia(results, host.window, assets);
+        }
+        else std::cout << "NOT_RUN foreground activation and real audio/video playback (use --media on an interactive playback-capable desktop)\n";
         results.Check(preferences.Restore(), "original preference environment restored and test data removed");
     }
     catch (const std::exception& error)

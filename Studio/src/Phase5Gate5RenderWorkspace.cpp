@@ -1,4 +1,5 @@
 #include "StudioApplication.h"
+#include <filesystem>
 
 #include <algorithm>
 #include <cmath>
@@ -569,15 +570,9 @@ namespace renegade::studio
         none.displayName = "NONE";
         renderLutChoices_.push_back(none);
         for (std::size_t index = 1;
-            index <= bridge::BuiltInColorGradingLutCount; ++index)
+            index <= bridge::BuiltInColorGradingLutCount(); ++index)
         {
-            bridge::ColorGradingLutEntry entry;
-            entry.displayName = "BUILT-IN // " + std::to_string(index);
-            entry.projectRelativePath = "Content/LUTs/BuiltIn/" +
-                std::to_string(index) + ".png";
-            entry.builtIn = true;
-            entry.builtInIndex = index;
-            renderLutChoices_.push_back(std::move(entry));
+            renderLutChoices_.push_back(bridge::BuiltInColorGradingLutEntry(index));
         }
 
         std::string current;
@@ -632,7 +627,8 @@ namespace renegade::studio
         std::string error;
         if (entry.builtIn)
         {
-            const std::string library = wi::helper::GetCurrentPath() + "/Content/luts";
+            const auto library = (std::filesystem::u8path(wi::helper::GetExecutablePath()).parent_path()
+                / "Content" / "luts").generic_u8string();
             if (!bridge::InstallBuiltInColorGradingLut(
                     project.rootPath, library, entry.builtInIndex, path, error))
             {

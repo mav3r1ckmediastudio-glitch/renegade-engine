@@ -65,6 +65,7 @@
         status.SetText("Playhead moved to the saved reload event. Use the part inspector to change its time.");
     }
     void createCleanUI(){
+        cleanButton(wizardButton,"Wizard","Guide me through this weapon setup.",[this]{startWeaponGuide();});
         cleanLabel(cleanObjects,"OBJECTS");cleanLabel(cleanInspector,"Weapon");cleanInspector.font.params.size=22;
         cleanLabel(cleanDescription,"Select a palm, joint or fingertip in the viewport.");
         cleanLabel(cleanInstruction,"Selection keeps the pose. Dragging edits it.");
@@ -252,5 +253,6 @@
                 cleanInstruction.SetText("Preview the original clips using the animation menu.");
             }
         }
+        layoutWeaponGuide();
         cleanDeferred=false;for(auto& entry:cleanVisibility)cleanSetVisible(*entry.first,entry.second);
     }

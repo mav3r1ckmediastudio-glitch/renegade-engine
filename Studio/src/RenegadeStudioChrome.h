@@ -317,7 +317,7 @@ namespace renegade::studio
             CreateCamera,
             CreateDecal,
             CreateEnvironmentProbe,
-            ImportStaticGlb,
+            ImportStaticGlb, ImportVehicleModel,
             CreateProjectile,
             CreateZone,CreateLocationZone,
             CreateParticleEffect,
@@ -338,6 +338,8 @@ namespace renegade::studio
             BuildWindowsGame,
             ToggleAssistant,
             OpenWeaponEditor,
+            PlaceEnvironmentModel,
+            PlaceVehiclePrefab,
         };
 
         struct HierarchyRow

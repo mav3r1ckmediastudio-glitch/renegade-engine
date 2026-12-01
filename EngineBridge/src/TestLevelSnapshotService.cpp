@@ -1,3 +1,4 @@
+#include "renegade/bridge/CharacterTextureArchive.h"
 #include "json.hpp"
 #include "renegade/bridge/InventoryPickupAuthoringService.h"
 #include "renegade/bridge/ParticleEffectRuntimeDependencies.h"
@@ -1763,7 +1764,10 @@ namespace renegade::bridge
                 } resourceMode;
                 wi::resourcemanager::SetMode(wi::resourcemanager::Mode::EMBED_FILE_DATA);
                 RemoveGeneratedWaterfallVisuals(scenes_.GetScene());
-                scenes_.GetScene().Serialize(archive);
+                if (!SerializeCharacterTextures(scenes_.GetScene(), archive, false, error)) {
+                    archive = wi::Archive();
+                    return failAndCleanup(error);
+                }
                 archive.SetCompressionEnabled(false);
                 timings.Mark("serialize");
                 if (deferValidation)

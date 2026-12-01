@@ -1,3 +1,4 @@
+#include "renegade/bridge/CharacterTextureArchive.h"
 #include "renegade/bridge/TerrainPropCollisionWorld.h"
 #include "RuntimeApplication.h"
 #include "RuntimeCharacterCollision.h"
@@ -40,6 +41,8 @@ namespace renegade::runtime
             characterSceneAttempted_ = true;
             characterSceneSyncFailed_ = false;
 
+            if (std::getenv("RENEGADE_TRACE_CHARACTER_TEXTURES"))
+                bridge::RecordCharacterTextureEvidence(diagnosticService_, scenes_.GetScene());
             PrepareRuntimeCharacterCollisionScene(scenes_.GetScene());
 
             bridge::CharacterRuntimeState discoveredCharacters;
@@ -799,9 +802,6 @@ namespace renegade::runtime
                 playerViewRig_.offHandSocket != wi::ecs::INVALID_ENTITY},
             {"player_two_hand_support_socket",
                 playerViewRig_.twoHandSupportSocket != wi::ecs::INVALID_ENTITY},
-            {"player_view_rig_proof_geometry",
-                playerViewRig_.primaryArmProof != wi::ecs::INVALID_ENTITY &&
-                playerViewRig_.offHandArmProof != wi::ecs::INVALID_ENTITY},
             {"player_equipment_reserved_hands", static_cast<std::uint64_t>(playerEquipment_.actions.ReservedHands())},
             {"player_equipment_primary_phase", static_cast<std::uint64_t>(playerEquipment_.actions.Channels()[0].phase)},
             {"player_equipment_authored", playerEquipment_.authored},

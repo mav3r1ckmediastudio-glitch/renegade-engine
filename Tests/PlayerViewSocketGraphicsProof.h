@@ -35,7 +35,6 @@ inline int RunPlayerViewSocketGraphicsProof(
     renegade::bridge::RuntimePlayerState player;
     RuntimePlayerViewRigState rig;
     RuntimePlayerViewRigSettings settings;
-    settings.createProofGeometry = false;
     std::string error;
     if (!renegade::bridge::SpawnRuntimePlayer(world, start.start, player, error) ||
         !SpawnRuntimePlayerViewRig(world, rig, player.entity, start.start.settings.eyeHeight, error, settings) ||

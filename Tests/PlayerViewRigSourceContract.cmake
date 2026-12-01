@@ -60,7 +60,7 @@ require_text("${view_asset}" "SanitizeRuntimePlayerViewModelHierarchy" "view-mod
 require_text("${view_asset}" "scene.characters.Remove(entity)" "second Character controller stripping")
 require_text("${view_asset}" "scene.rigidbodies.Remove(entity)" "view-model rigid body stripping")
 require_text("${view_asset}" "scene.colliders.Remove(entity)" "view-model collider stripping")
-require_text("${view_asset}" "RemoveRuntimePlayerViewRigProofGeometry" "proxy replacement on real asset load")
+forbid_text("${view_rig}" "Entity_CreateCube" "generated first-person placeholder geometry")
 require_text("${player_service}" "renegade.player.first_person_arms_asset_id" "persistent Player arms identity")
 require_text("${reusable_dependency}" "p1.player_first_person_arms:" "packaging dependency provenance")
 require_text("${reusable_runtime}" "PreparePackagedReusableAsset" "package manifest arms resolver")
