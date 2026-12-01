@@ -15,7 +15,8 @@ function validateHistory(history){
 }
 function cannotObserveEditor(message){
  if (/^\s*how (?:do|can|should|would) (?:i|we)\b/i.test(message)) return false;
- return /\b(?:look at|inspect|check|see|show|tell me about|what is|what's)\b.{0,100}\b(?:my|the|currently)\s+(?:selected|open|current|active)\s+(?:npc|character|entity|level|scene|object|project|terrain|editor|hierarchy)\b/i.test(message)
+ return /^(?:(?:please|can you|could you)\s+)(?:delete|move|change|duplicate|rename|rotate)\b.{0,80}\b(?:selected|highlighted)\b/i.test(message)
+ || /\b(?:look at|inspect|check|see|show|tell me about|what is|what's)\b.{0,100}\b(?:my|the|currently)\s+(?:selected|open|current|active)\s+(?:npc|character|entity|level|scene|object|project|terrain|editor|hierarchy)\b/i.test(message)
  || /\b(?:can you see|can you access|do you see|can you inspect|are you looking at)\b.{0,110}\b(?:editor|scene|selection|npc|viewport|level|project|hierarchy)\b/i.test(message)
  || /^(?:(?:please|can you|could you)\s+)?(?:select|move|delete|place|spawn|open|load|save|change)\b.{0,90}\b(?:in|inside|within|on)\s+(?:the|my)\s+(?:editor|scene|project|level|viewport)\b/i.test(message);
 }

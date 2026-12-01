@@ -55,6 +55,19 @@ class CreatorHelpTests(unittest.TestCase):
         for term in ("Height","Beam Start","Beam End","GarageDoor.lua"):
             self.assertIn(term,answer)
 
+    def test_named_script_parameters_and_events(self):
+        values = chat("Which defaults are declared on the Ammo Pickup script?")["answer"]
+        self.assertIn("Rounds defaults to 10", values)
+        self.assertIn("AmmoPickup.lua", values)
+        zone = chat("Which events does the Win Zone script use?")["answer"]
+        self.assertIn("zone.win.enter", zone)
+        self.assertIn("zone.complete", zone)
+
+    def test_semantic_topic_ids_cannot_supply_answer_text(self):
+        for value in ([False], [-1], [100000], ["invented control"]):
+            with self.subTest(value=value), patch.object(creator_help, "model_json", return_value=value):
+                self.assertEqual(creator_help.select_topics(ROOT, DB, "where do I begin?", 1), [])
+
     def test_off_topic_and_unshipped_targets(self):
         self.assertEqual(chat("Can I order a pizza?")["route"],"no_engine_match")
         self.assertNotIn("[Source:",chat("Can the engine deploy to PlayStation 8?")["answer"])

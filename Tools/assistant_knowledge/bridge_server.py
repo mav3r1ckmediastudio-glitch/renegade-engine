@@ -31,7 +31,7 @@ ENGINE_TERMS = frozenset({
     "renegade", "wicked", "studio", "editor", "inspector", "projectile",
     "projectiles", "hitscan", "arrow", "arrows", "bullet", "bullets", "bolt", "bolts", "spawn", "bow", "weapon",
     "glass", "impact", "impacts", "decals", "decal", "damage", "sfx", "fx",
-    "weapons", "equipment", "loadout", "loadouts", "surface", "surfaces", "retarget", "script",
+    "bootstrap", "diagnostics", "logfile", "packaged", "reimport", "export", "devkit", "weapon", "weapons", "equipment", "loadout", "loadouts", "surface", "surfaces", "retarget", "script",
     "npc", "scene", "scenes", "asset", "assets", "launch", "player",
     "model", "import", "importer", "obj", "terrain", "river", "rivers", "riverbed", "riverbeds",
     "waterfall", "waterfalls", "tributary", "tributaries", "animation",
@@ -71,7 +71,7 @@ def last_user_question(body: dict) -> str:
     raise ValueError("No user question")
 
 
-def knowledge_reply(question: str, repo: Path, database: Path, model_port=None) -> str:
+def knowledge_reply(question: str, repo: Path, database: Path, model_port=None, *, context=None, topics=None) -> str:
     """Prefer checked workflows and current creator guides. Label historical document searches."""
     try:
         result = knowledge.search(database, question, repo, limit=3, strict=True)
@@ -87,6 +87,23 @@ def knowledge_reply(question: str, repo: Path, database: Path, model_port=None) 
     catalogue = knowledge.catalogue_reply(question, repo, database)
     if catalogue:
         return catalogue
+    if re.search(r"\b(?:android|apk|playstation|nintendo|xbox|app store|steam workshop)\b", question, re.I) and re.search(
+            r"\b(?:build|export|deploy\w*|publish\w*|uploads?|sign|wizard)\b", question, re.I):
+        return "I have no verified export or publishing procedure for that target in this build."
+    script = knowledge.creator_help.named_script(question, repo, database)
+    if script:
+        return script
+    request = context or question
+    multipart = bool(re.search(r"\b(?:and|plus|also|both|as well as|while|instead of|differ\w*|versus)\b", question, re.I))
+    if model_port and (context or multipart):
+        if topics is None:
+            topics = knowledge.creator_help.select_topics(repo, database, request, model_port)
+        if context or len(topics) > 1:
+            combined = knowledge.creator_help.answer(repo, database, question, model_port, topics=topics, context=context)
+            if combined:
+                return combined
+            if context:
+                return "Which object or control do you mean? I could not verify an answer to that follow-up."
     # HOW-TO requests take a QA-backed ordered workflow before isolated facts.
     # Returned controls and citations come from local evidence.
     recipe = workflow_answers.verified_workflow(question, repo, database)
@@ -98,8 +115,8 @@ def knowledge_reply(question: str, repo: Path, database: Path, model_port=None) 
     river_topic = bool(re.search(r"\b(?:river|rivers|riverbed|riverbeds|waterfall|waterfalls|tributary|tributaries)\b",
                                  question,re.IGNORECASE))
     facts = result["verified_facts"]
-    if not (river_topic and facts) and (how_to or not facts):
-        response = knowledge.creator_help.answer(repo, database, question, model_port)
+    if not (river_topic and facts) and (model_port or how_to or not facts):
+        response = knowledge.creator_help.answer(repo, database, question, model_port, topics=topics)
         if response:
             return response
     if how_to and not (river_topic and facts):
@@ -152,7 +169,7 @@ def process_chat(body: dict, repo: Path, database: Path,
                      m.get("role")=="user" and isinstance(m.get("content"),str) and
                      not dialogue_guidance.is_followup(m["content"])), "")
     follow = bool(re.fullmatch(r"(?:where (?:do i|should i) click(?: next)?|where is (?:that|it)|how do i open (?:that|it)|what about .{2,65})[?.! ]*",question,re.I))
-    if follow and previous and not dialogue_guidance.is_followup(question):
+    if not model_port and follow and previous and not dialogue_guidance.is_followup(question):
         if is_renegade_question(previous) or knowledge.creator_help.candidates(repo,database,previous):
             question = previous[:650] + " " + question
     bounded = (dialogue_guidance.scope_reply(question) or
@@ -163,23 +180,20 @@ def process_chat(body: dict, repo: Path, database: Path,
             bounded = knowledge_reply(previous + " " + question, repo, database, model_port)
     if bounded:
         return {"answer": bounded, "route": "local_verified_knowledge", "editor_access": False}
-    if is_renegade_question(question) or knowledge.creator_help.candidates(repo, database, question):
-        return {"answer": knowledge_reply(question, repo, database, model_port),
+    context = None
+    if model_port and previous and (is_renegade_question(previous) or knowledge.creator_help.candidates(repo,database,previous)):
+        # Previous replies identify what "it" referred to; their text is never returned as evidence.
+        turns = [dict(role=m["role"], content=m["content"][:600]) for m in messages[:-1]
+                 if isinstance(m,dict) and m.get("role") in ("assistant","user") and isinstance(m.get("content"),str)]
+        context = {"preceding": turns[-4:], "latest_question": question}
+    domain = is_renegade_question(question) or bool(knowledge.creator_help.candidates(repo, database, question))
+    topics = None
+    if model_port and not domain and (context or body.get("lookup_only")):
+        topics = knowledge.creator_help.select_topics(repo, database, context or question, model_port)
+    if domain or topics:
+        return {"answer": knowledge_reply(question, repo, database, model_port, context=context, topics=topics),
                 "route": "local_verified_knowledge", "editor_access": False}
     if body.get("lookup_only") is True:
-        if model_port:
-            revision = knowledge.source_revision(repo, database)
-            if revision != "unknown" and revision == knowledge.creator_help.indexed_revision(database):
-                expanded = knowledge.creator_help.expand_query(question, model_port)
-                if expanded:
-                    entries = knowledge.creator_help.candidates(repo, database, expanded, broad=True)
-                    selected = knowledge.creator_help.choose_evidence(question, entries, model_port, 8) if entries else []
-                    response = (knowledge.creator_help.format_entries(selected) or
-                                knowledge.creator_help.related_reference(question,expanded,repo,database,model_port))
-                    if response:
-                        return {"answer":response, "route":"local_verified_knowledge", "editor_access":False}
-                    return {"answer":"I could not find instructions for that in this build's local guides. Which tool or object are you working with?",
-                            "route":"local_verified_knowledge", "editor_access":False}
         return {"answer": "", "route": "no_engine_match", "editor_access": False}
     # Ordinary chat retains existing Qwen behaviour. This bridge must never
     # inject tool calls, execute editor commands or change project files.

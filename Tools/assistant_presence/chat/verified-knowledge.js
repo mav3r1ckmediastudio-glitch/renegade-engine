@@ -17,7 +17,7 @@ try {
  console.warn('Assistant workflow routing unavailable:', error.message);
 }
 const KEYWORDS=new Set([
- 'renegade','wicked','studio','editor','inspector','projectile','projectiles',
+ 'packaged','diagnostics','bootstrap','devkit','export','logfile','reimport','renegade','wicked','studio','editor','inspector','projectile','projectiles',
  'hitscan','arrow','arrows','bullet','bullets','bolt','bolts','spawn','bow','weapon','weapons','equipment','loadout','loadouts',
  'surface','surfaces','retarget','script','npc','scene','scenes',
  'asset','assets','launch','player','model','import','importer','obj','terrain',
