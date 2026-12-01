@@ -47,6 +47,13 @@
     "answer": "The Windows x64 alpha targets DirectX 12 (DX12). Studio and Runtime use the graphics backend for rendering. Use the DX12 build for alpha testing.",
     "sources": [
       "docs/PHASE2_DISPLAY_GATE.md"
+    ],
+    "focus": [
+      [
+        "runtime|standalone|stand alone",
+        "studio|editor",
+        "renderer|backend|graphics api|directx|dx12"
+      ]
     ]
   },
   {
@@ -182,6 +189,13 @@
     "answer": "In the Level Editor press G to toggle the editor grid. This is a viewport helper. NPC navigation uses its own grid and path controls.",
     "sources": [
       "docs/PHASE3_EDITOR_VISUAL_POLISH.md"
+    ],
+    "focus": [
+      [
+        "grid",
+        "pressing g|press g|show|visible|viewport",
+        "route|npc|wander*"
+      ]
     ]
   },
   {
@@ -244,9 +258,17 @@
       "carve river bed",
       "link bed"
     ],
-    "answer": "In Terrain, use the Rivers controls to draw the spline, then Link / Update Bed to shape the terrain to it. Adjust points and width and update the bed. Waterfalls are separate placeable features in the river authoring area.",
+    "answer": "Open Terrain > Rivers > Painting, enable Draw River, drag across the terrain and release to create the spline, then Link / Update Bed to shape the terrain to it. Adjust points and width and update the bed. Waterfalls are separate placeable features in the river authoring area.",
     "sources": [
-      "docs/CREATOR_GUIDE.md"
+      "docs/CREATOR_GUIDE.md",
+      "docs/releases/RECOVERY_ALPHA_2026-11-02.md"
+    ],
+    "focus": [
+      [
+        "spline",
+        "water|river",
+        "draw*|paint*"
+      ]
     ]
   },
   {
@@ -297,6 +319,18 @@
     "answer": "Player controls are stored as named actions in Content/Data/GameplayInput.renegade-input inside the project. Test Level and packaged Runtime read the same map. Use the supported binding tokens and keep the required actions present. This is separate from Studio's viewport shortcuts. For example, Jump defaults to Space on the keyboard.",
     "sources": [
       "docs/PHASE6_GATE2_INPUT_LIFECYCLE.md"
+    ],
+    "focus": [
+      [
+        "player|gameplay|in game",
+        "shortcut*|hotkey*|binding*|keys|rebind*",
+        "editor|studio|gizmo|viewport"
+      ],
+      [
+        "player|gameplay",
+        "jump*",
+        "test|default|key|binding"
+      ]
     ]
   },
   {
@@ -327,9 +361,17 @@
       "save edited map",
       "level scene file"
     ],
-    "answer": "Use Ctrl+S to save the current Level. Save As writes a new scene, and Reopen reloads the saved scene. Use File > Open Scene to choose a .wiscene file. Resolve the Save/Discard/Cancel prompt before switching away from unsaved work.",
+    "answer": "Use Ctrl+S to save the current Level. Save As writes a new scene, and Reopen reloads the saved scene. Use File > Open Scene to choose a .wiscene file. Resolve the Save/Discard/Cancel prompt before switching away from unsaved work. To check a saved edit, reopen the scene and inspect the same object or setting.",
     "sources": [
-      "docs/PHASE3_EDITOR_USABILITY.md"
+      "docs/PHASE3_EDITOR_USABILITY.md",
+      "docs/CREATOR_GUIDE.md"
+    ],
+    "focus": [
+      [
+        "edit|setting|scene",
+        "written to disk|saved to disk|persisted",
+        "check|verify|prove"
+      ]
     ]
   },
   {
@@ -371,9 +413,16 @@
       "project descriptor",
       "recent project list"
     ],
-    "answer": "Open the Project Hub in Studio. Create a project or open its .renegade descriptor. Once registered it appears in the recent-project list, where you can select it to return to your work.",
+    "answer": "Open the Project Hub in Studio, choose Open Project and select the .renegade project descriptor in the project folder. Once registered, the project also appears in the recent-project list.",
     "sources": [
       "docs/PHASE3_PROJECT_HUB.md"
+    ],
+    "focus": [
+      [
+        "project|project hub",
+        "reopen|open|load|file extension|descriptor",
+        "file|folder|extension|descriptor|project hub"
+      ]
     ]
   },
   {
@@ -451,6 +500,12 @@
     "answer": "Build Windows Game collects dependencies from the project and its referenced content. Check the build result and Output for unresolved required items. Fix the owning asset or document, then rebuild. Copying a loose file beside the executable does not register the dependency.",
     "sources": [
       "docs/LP05_REPRESENTATIVE_DEPENDENCY_EXTRACTION.md"
+    ],
+    "focus": [
+      [
+        "unresolved|missing dependency|loose file|beside the executable|beside the exported exe",
+        "rebuild*|build|executable|export*"
+      ]
     ]
   },
   {
@@ -529,6 +584,14 @@
     "answer": "Use the governed import/reimport workflow for the existing project asset. Review the source, materials and destination, and preserve its project identity. Save, reopen and check affected placements. Build a fresh game and launch the named executable to verify the packaged product.",
     "sources": [
       "docs/MODEL_IMPORTER_REBUILD.md"
+    ],
+    "focus": [
+      [
+        "model",
+        "change*|edit*|save*",
+        "surviv*|closing studio|reopen*",
+        "check|prove|verify|test"
+      ]
     ]
   },
   {
@@ -545,6 +608,12 @@
     "answer": "In Release Studio choose Build > Build Windows Game. Save pending changes when prompted and follow the build result in Output. Use the promoted output path shown there. Launch the named executable from the output folder to test what another player will receive.",
     "sources": [
       "docs/SCENE_UI_GATE6_BUILD_GAME_RECOVERY.md"
+    ],
+    "focus": [
+      [
+        "export*|build",
+        "unsaved|pending changes"
+      ]
     ]
   },
   {
@@ -557,9 +626,22 @@
       "reuse model many times",
       "instances of the same asset"
     ],
-    "answer": "Import the model once. Drag its project Asset Browser card into the scene for each placement and position each instance independently. For a saved assembly, use its Content/Prefabs card in the same way.",
+    "answer": "Import the model once. Drag its project Asset Browser card into the scene for each placement and position each instance independently. For a saved assembly, use its Content/Prefabs card in the same way. Editing one placed assembly changes its instance. The original model file and other placed copies keep their existing settings.",
     "sources": [
-      "docs/CREATOR_GUIDE.md"
+      "docs/CREATOR_GUIDE.md",
+      "docs/SCENE_ASSEMBLY_WORKFLOW.md"
+    ],
+    "focus": [
+      [
+        "assembly|prefab|saved group",
+        "drag|browser card",
+        "browser|asset|saved"
+      ],
+      [
+        "assembly|instance",
+        "original|model file|other instance|second instance",
+        "edit*|change*"
+      ]
     ]
   },
   {
@@ -726,6 +808,12 @@
     "answer": "Install or publish the weapon in the project. Select the Player Start and use Starting Equipment to assign the weapon. Test Game should start with the assigned equipment. A map pickup is a separate placement for collection during play.",
     "sources": [
       "docs/NPC_WEAPON_LOOT_AND_GIBS.md"
+    ],
+    "focus": [
+      [
+        "rifle|pistol|gun|weapon|equipment",
+        "start with|start holding|start carrying|initial loadout|starting equipment|at spawn|on spawn|spawn marker|player starts empty"
+      ]
     ]
   },
   {
@@ -812,6 +900,27 @@
     "answer": "In Environment choose a weather preset such as Clear, Scattered, Overcast or Storm. Apply immediately for a direct switch or use the timed transition. Use the cancellation control if you need to stop the current transition.",
     "sources": [
       "docs/FEATURE_MATRIX.csv"
+    ],
+    "details": [
+      {
+        "id": "weather-lua",
+        "topics": [
+          "Weather transitions in Lua",
+          "weather script API",
+          "timed weather calls"
+        ],
+        "answer": "Call renegade.weather.set_preset(\"overcast\", 8) to transition to Overcast over eight seconds. Supply your target preset and transition duration in seconds.",
+        "sources": [
+          "docs/WEATHER_V2_GATE3_SCRIPTING_2026-10-29.md"
+        ],
+        "focus": [
+          [
+            "lua|script*",
+            "weather",
+            "timed|transition|preset"
+          ]
+        ]
+      }
     ]
   },
   {
@@ -879,9 +988,15 @@
       "vertical sync",
       "frame synchronisation"
     ],
-    "answer": "Open the Render workspace and use the VSync toggle near the top. The setting is saved. Compare the same scene with the toggle on and off when checking its effect.",
+    "answer": "Open the Render workspace and use the VSync toggle near the top. The setting is saved. Compare the same scene with the toggle on and off when checking its effect. VSync synchronises presentation with the display refresh, so the reported frame rate can track the refresh rate.",
     "sources": [
       "docs/VSYNC_CONTROL_2026-11-05.md"
+    ],
+    "focus": [
+      [
+        "vsync|v sync",
+        "refresh|fps|frame rate"
+      ]
     ]
   },
   {
@@ -916,6 +1031,13 @@
     "answer": "Shift-click objects in the viewport or Hierarchy, or drag a selection box in empty viewport space. Choose Group, then Save Prefab and enter a unique name. Drag the saved Content/Prefabs card into a scene to place a new copy. Use Edit Pieces to modify individual group members. Drag from left to right to select fully enclosed objects. Drag from right to left to include intersecting objects.",
     "sources": [
       "docs/SCENE_ASSEMBLY_WORKFLOW.md"
+    ],
+    "focus": [
+      [
+        "scene props|scene objects|placed objects|barrels|assembly",
+        "group|reusable|prefab",
+        "save*|create|make|group"
+      ]
     ]
   },
   {
@@ -990,6 +1112,13 @@
     "answer": "Save a named effect in the Particle Picker. In governed Lua use renegade.particles.spawn(preset, position) and keep the returned handle. pause and resume freeze or continue it; stop stops new emission, restart starts it again, and destroy removes the instance. Placed instances and the saved preset are independent.",
     "sources": [
       "docs/PARTICLE_LUA_API.md"
+    ],
+    "focus": [
+      [
+        "lua|script*",
+        "particle*",
+        "stop|destroy|pause|emission"
+      ]
     ]
   },
   {
@@ -1034,6 +1163,28 @@
     "answer": "Group the objects that own the behaviour and its targets, then choose Save Prefab. References used by attached scripts must point inside the selection or be cleared. Place a fresh instance from Content/Prefabs and check that its scripts act on its own objects.",
     "sources": [
       "docs/SCENE_ASSEMBLY_WORKFLOW.md"
+    ],
+    "details": [
+      {
+        "id": "light-effect",
+        "topics": [
+          "Light and particle prefab",
+          "group a fire and light"
+        ],
+        "answer": "Set up a light in the Light Picker and place it in the scene. In Add > Particle, choose a stationary looping sprite layer for the flame, assign its sheet, set its frames and FPS, preview and place it. Select the light and particle together, choose Group and then Save Prefab. Drag the saved card from Content/Prefabs to place another copy.",
+        "sources": [
+          "docs/LIGHT_PICKER_AND_BEHAVIOURS.md",
+          "docs/PARTICLE_PICKER_AND_LAYERED_EFFECTS.md",
+          "docs/SCENE_ASSEMBLY_WORKFLOW.md"
+        ],
+        "focus": [
+          [
+            "light",
+            "sprite|flame|fire|particle",
+            "prefab|reusable|save together"
+          ]
+        ]
+      }
     ]
   },
   {
@@ -1064,6 +1215,13 @@
         "sources": [
           "docs/DIALOGUE_EDITOR.md",
           "docs/NPC_WEAPON_LOOT_AND_GIBS.md"
+        ],
+        "focus": [
+          [
+            "guard|npc|enemy|villain|soldier",
+            "dialogue|conversation",
+            "gun|rifle|weapon"
+          ]
         ]
       }
     ]
@@ -1092,6 +1250,13 @@
     "answer": "Hover over a Studio toolbar icon to see its title tooltip. Controls vary by workspace and selection. For the transform tools in the Level Editor, W selects Move, E selects Rotate and R selects Scale.",
     "sources": [
       "docs/UI_ICON_INTEGRATION.md"
+    ],
+    "focus": [
+      [
+        "key|shortcut*|hotkey*|keyboard|gizmo",
+        "rotat*|scal*|resiz*",
+        "gizmo|select*|object|transform|editor|tool"
+      ]
     ]
   },
   {
@@ -1138,6 +1303,13 @@
     "answer": "In Terrain Props open Collision / Scale on the tree's mix row. Choose trunk capsule and fit its centre and dimensions around the trunk using the orange preview. Use rock box for boulders or None for decoration. Apply settings and test movement past the trunk and canopy. Fit the solid capsule only to the trunk so that the leaves and canopy stay passable. Choose rock box for a boulder, trunk capsule for a tree trunk, or None for shrubs and decorative plants.",
     "sources": [
       "docs/TERRAIN_PROP_P3.md"
+    ],
+    "focus": [
+      [
+        "boulder|rock|stone",
+        "collision|collider|capsule",
+        "primitive|shape|box|capsule"
+      ]
     ]
   },
   {
@@ -1153,6 +1325,13 @@
     "answer": "Texture residency is measured using native resident mip counts and bytes. The T1 proof requests different resolutions on repeated prop placements and checks shared resources, mip I/O and GPU residency. This is a diagnostic proof. A creator-facing per-prop residency meter is not documented.",
     "sources": [
       "docs/TEXTURE_PRODUCTS_T1.md"
+    ],
+    "focus": [
+      [
+        "texture*|mip*",
+        "test|residency",
+        "boulder|copies|repeated"
+      ]
     ]
   },
   {
@@ -1193,6 +1372,13 @@
     "answer": "Open Vegetation / Terrain Painting. Pick a stock or custom ground material and use Paint, Erase or Soften with radius, strength and softness. For rock on steep ground use the automatic rock controls; ordinary brush strokes are available for local corrections.",
     "sources": [
       "docs/FEATURE_MATRIX.csv"
+    ],
+    "focus": [
+      [
+        "terrain|ground",
+        "surface|dirt|ground material|rock",
+        "paint*|brush|replace"
+      ]
     ]
   },
   {
@@ -1222,6 +1408,12 @@
     "answer": "Paint Low clover and Small wildflowers in separate stock strokes on the same ground. Stock strokes add their species alongside existing plants and each species retains its settings. Custom mix strokes replace vegetation within their footprint.",
     "sources": [
       "docs/MEADOW_GRASS_PRESETS.md"
+    ],
+    "focus": [
+      [
+        "clover",
+        "flower*|wildflower*"
+      ]
     ]
   },
   {
@@ -1261,6 +1453,13 @@
     "answer": "Select a button in the UI Designer's Basic Inspector, choose or import the click or hover sound and preview it. Promote the sound to the project default to reuse it on buttons. Individual controls can use an override or silence.",
     "sources": [
       "docs/FEATURE_MATRIX.csv"
+    ],
+    "focus": [
+      [
+        "click|hover",
+        "sound|audio|sample",
+        "project wide|default|project default"
+      ]
     ]
   },
   {
@@ -1354,9 +1553,16 @@
       "manual geometry",
       "corner handles"
     ],
-    "answer": "Select the individual widget. Drag a corner or change its numeric geometry in Basic. A geometry edit switches that child to manual parent-relative positioning while retaining its layout slot. Advanced exposes Manual mode; Undo restores the previous layout.",
+    "answer": "Select the individual widget. Drag a corner or change its numeric geometry in Basic. A geometry edit switches that child to manual parent-relative positioning while retaining its layout slot. Advanced exposes Manual mode; Undo restores the previous layout. Editing only the text or other content keeps automatic layout.",
     "sources": [
       "docs/SCREEN_MANUAL_GEOMETRY.md"
+    ],
+    "focus": [
+      [
+        "widget|element|layout",
+        "text|content",
+        "manual|automatic"
+      ]
     ]
   },
   {
@@ -1370,6 +1576,12 @@
     "answer": "In the UI Designer click Wizard beside Search or press F1. Choose the current Screen, another project Screen or a starter template. Follow the spotlight on the live controls. Back revisits a step and Escape dismisses the picker.",
     "sources": [
       "docs/UI_DESIGNER_GUIDANCE_RELEASE_REQUIREMENTS.md"
+    ],
+    "focus": [
+      [
+        "ui designer|screen designer|menu layout|screen editor",
+        "wizard|tour|help|shortcut|guide|f1"
+      ]
     ]
   },
   {
@@ -1393,9 +1605,15 @@
       "location zone",
       "announce location"
     ],
-    "answer": "Choose Add > Location Zone in the Level Editor and place it. In the Inspector give it a name, type and optional icon. Enable Show location name nearby, set Announce range and Total display time, then enter its range in Test Game.",
+    "answer": "Choose Add > Location Zone in the Level Editor and place it. In the Inspector give it a name, type and optional icon. Enable Show location name nearby, set Announce range and Total display time, then enter its range in Test Game. The announcement range measures distance to the anchor. Discovery occurs on physical entry into the zone box and lasts for this level visit.",
     "sources": [
       "docs/UI_LOCATION_ZONE_AUTHORING.md"
+    ],
+    "focus": [
+      [
+        "discov*",
+        "range|distance|zone|radius"
+      ]
     ]
   },
   {
@@ -1428,6 +1646,17 @@
     "answer": "In the Level Editor choose Add > Weapon Editor. Select Weapon only and open the first-person weapon model. Place a projectile spawn point (PSP) at the muzzle of each barrel. Drag on the model surface to preview the marker and release to place it. Check that the marker points out of the barrel before saving the setup. The casing ejection marker is separate.",
     "sources": [
       "docs/manual/MODEL_IMPORTER.md"
+    ],
+    "focus": [
+      [
+        "shell|brass|casing|eject*",
+        "marker|origin|point|bullet|projectile"
+      ],
+      [
+        "weapon|muzzle|projectile",
+        "marker|spawn point",
+        "gesture|drag|release"
+      ]
     ]
   },
   {
@@ -1454,6 +1683,12 @@
     "answer": "Open the gameplay HUD and use Wizard > Current screen > Set up a minimap. Choose or add the layer. Use Navigation settings for the live view range or supply artwork and its world bounds. Configure category icons and test with a possessed player.",
     "sources": [
       "docs/UI_MINIMAP_AUTHORING.md"
+    ],
+    "focus": [
+      [
+        "minimap|mini map",
+        "wizard|guided"
+      ]
     ]
   },
   {
@@ -1502,7 +1737,7 @@
       "reload clip attachment preview",
       "equipped character action cue"
     ],
-    "answer": "Place and select the prepared character, then open Character Inspector > Combat > Open Weapon Setup. Choose Wizard or Add Weapon from Library and select a published player weapon with a separate world model. Check the fit and clips, set the cues, and save or publish the equipped prefab. In the fit preview, select the reload or attack clip and scrub to its action frame. Use Action cues to set the cue at that time.",
+    "answer": "Place and select the prepared character, then open Character Inspector > Combat > Open Weapon Setup. Choose Wizard or Add Weapon from Library and select a published player weapon with a separate world model. Check the fit and clips, set the cues, and save or publish the equipped prefab. In the fit preview, select the firing, reload or attack clip and scrub to its action frame to check the pose. Use Action cues to set the cue at that time. A first-person arms view alone cannot supply the world model for the character attachment.",
     "sources": [
       "docs/NPC_WEAPON_LOOT_AND_GIBS.md"
     ],
@@ -1521,6 +1756,13 @@
           "docs/NPC_WEAPON_LOOT_AND_GIBS.md"
         ]
       }
+    ],
+    "focus": [
+      [
+        "npc|guard|enemy|hostile|villain|bandit|soldier",
+        "rifle|gun|weapon|carbine|pistol",
+        "fit*|attach*|weapon setup|firing pose|preview|give|holding"
+      ]
     ]
   },
   {
@@ -1587,6 +1829,12 @@
         "answer": "The first roll creates a scene-local inventory container, including when it rolls nothing. Successful world spawns withdraw from that container. The level saves its remaining stock, uncollected drops, collected placements and dead NPCs together. Returning or loading should restore the result without rolling it a second time.",
         "sources": [
           "docs/ARCHITECTURE.md"
+        ],
+        "focus": [
+          [
+            "loot|container|chest|crate|roll*",
+            "empty|nothing|zero items|zero loot"
+          ]
         ]
       }
     ]
@@ -1632,8 +1880,23 @@
         "answer": "Publish the player weapon with its separate world model. Drag its Pickup from Content/Prefabs into the level, select the placement and choose Collect on touch or Press E to collect in pickup settings. Collection uses the lowest free slot 1-9. If full, Y swaps the current weapon and its remaining ammo into the world; N leaves both weapons intact. For a touch pickup, step away and return to prompt again.",
         "sources": [
           "docs/NPC_WEAPON_LOOT_AND_GIBS.md"
+        ],
+        "focus": [
+          [
+            "pickup|rifle|pistol|gun|weapon",
+            "floor|on the ground|map pickup",
+            "copy|pickup|collect*|place*"
+          ]
         ]
       }
+    ],
+    "focus": [
+      [
+        "loot",
+        "roll*",
+        "spawn*|container|npc",
+        "when|at what point|first time|what triggers"
+      ]
     ]
   },
   {
@@ -1674,6 +1937,12 @@
     "sources": [
       "docs/NPC_WEAPON_LOOT_AND_GIBS.md",
       "docs/manual/MODEL_IMPORTER.md"
+    ],
+    "focus": [
+      [
+        "player weapon|player gun|players pistol|players weapon|first person arms|arm rig|arms rig|player s pistol|player s weapon",
+        "fit*|tour|guide*|wizard|author|set up"
+      ]
     ]
   },
   {
@@ -1721,6 +1990,26 @@
         "answer": "Select the vehicle chassis or a visual part and expand Cockpit Camera in the Scene Inspector. Enable Preview Cockpit and adjust position, orientation and vertical FOV. To use a view you have positioned, leave preview and choose Set From View. Board and press Tab in Test Game to verify it.",
         "sources": [
           "Examples/Vehicles/VEHICLE_TEMPLATE_LIBRARY.md"
+        ]
+      },
+      {
+        "id": "rig-bindings",
+        "topics": [
+          "Vehicle rig part bindings",
+          "wheel nodes",
+          "rotor hub",
+          "binding a chassis"
+        ],
+        "answer": "In Physics Lab > Vehicle > Vehicle Setup Wizard, a Car needs four distinct wheel nodes under the chassis and a Motorcycle needs two. A helicopter needs a main rotor hub. Select the matching node and use Bind at Part Pivot to put the binding at that part. Preview the moving parts before publishing.",
+        "sources": [
+          "Examples/Vehicles/VEHICLE_TEMPLATE_LIBRARY.md"
+        ],
+        "focus": [
+          [
+            "wheel*|helicopter|motorcycle",
+            "wizard|chassis|car|bind|binding*|nodes",
+            "how many|nodes|rotor|bind|binding*"
+          ]
         ]
       }
     ]

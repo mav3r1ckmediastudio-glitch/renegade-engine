@@ -31,7 +31,7 @@ ENGINE_TERMS = frozenset({
     "renegade", "wicked", "studio", "editor", "inspector", "projectile",
     "projectiles", "hitscan", "arrow", "arrows", "bullet", "bullets", "bolt", "bolts", "spawn", "bow", "weapon",
     "glass", "impact", "impacts", "decals", "decal", "damage", "sfx", "fx",
-    "bootstrap", "diagnostics", "logfile", "packaged", "reimport", "export", "devkit", "weapon", "weapons", "equipment", "loadout", "loadouts", "surface", "surfaces", "retarget", "script",
+    "nintendo", "playstation", "xbox", "deployment", "bootstrap", "diagnostics", "logfile", "packaged", "reimport", "export", "devkit", "weapon", "weapons", "equipment", "loadout", "loadouts", "surface", "surfaces", "retarget", "script",
     "npc", "scene", "scenes", "asset", "assets", "launch", "player",
     "model", "import", "importer", "obj", "terrain", "river", "rivers", "riverbed", "riverbeds",
     "waterfall", "waterfalls", "tributary", "tributaries", "animation",
@@ -105,6 +105,9 @@ def knowledge_reply(question: str, repo: Path, database: Path, model_port=None, 
         outside = re.sub(re.escape(label), "", question, flags=re.I)
         if outside != question and not re.search(r"\b(?:and|also|as well as|while|plus|versus)\b",outside,re.I):
             return recipe
+    focused = knowledge.creator_help.focused_guides(repo, database, question, context)
+    if focused:
+        return knowledge.creator_help.format_entries(focused)
     # Each wizard belongs to a particular workspace. A generic word like
     # "screen" must not redirect an explicit equipment request to UI Designer.
     wizard = knowledge.creator_help.requested_wizard(question,repo,database)

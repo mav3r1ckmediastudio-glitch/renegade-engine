@@ -1,3 +1,9 @@
+# Offline assistant workspace and control selection | 1 December 2026
+
+The previous local revision 27aa7746 fully met 967 of the frozen 1,000 questions. The creator index now ties specific control requests to their owning subject and action before using fuzzy recipe matches. Explicit two-part requests can return both source-checked guides. Implementation is in Tools/assistant_knowledge/{creator_help.py,creator_topics.json,bridge_server.py}, with regression tests in Tests/assistant_knowledge/test_creator_help.py. Locate the implementation revision with git log -1 -- Tools/assistant_knowledge/creator_help.py.
+
+The local comparison folder BUILD/creator-disambiguation-01 holds the exact revision, complete answers, scoring and verification. The additional 24 paired questions were frozen and run on the previous revision before implementation. Run the assistant CTests listed below and the real-model acceptance command in docs/ASSISTANT_ALPHA_COVERAGE.md. Use the approved local runtime. Compare with the normal offline companion, then verify the installed Studio dock independently before signing off. No engine release gate changes.
+
 # Offline assistant conversation and retrieval | 1 December 2026
 
 The final benchmark uses all 1,000 original questions, 45 development paraphrases and 20 additional questions set aside for the final revision. Find the exact implementation revision with `git log -1 -- Tools/assistant_knowledge/bridge_server.py`. The initial 1,000-question benchmark on 82d6a506 met 798 rubrics. Follow-up work compiles stock Lua defaults and event names, retrieves across the local guide catalogue, and uses recent answers only as pointers back to checked evidence. Exact task titles use the verified recipe. The normal real-model acceptance suite now exercises mixed tasks and a real follow-up. The broader locally held question bank is separate from the shipped SQLite index and model input.

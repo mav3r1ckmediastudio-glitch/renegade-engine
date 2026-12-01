@@ -55,6 +55,33 @@ class CreatorHelpTests(unittest.TestCase):
         for term in ("Height","Beam Start","Beam End","GarageDoor.lua"):
             self.assertIn(term,answer)
 
+    def test_project_and_scene_file_owners(self):
+        project = chat("Which file do I reopen in the project hub?")["answer"]
+        self.assertIn(".renegade", project)
+        self.assertNotIn(".wiscene", project)
+        self.assertIn(".wiscene", chat("How do I reopen the saved scene?")["answer"])
+
+    def test_fitting_the_enemy_does_not_add_the_player_arms_tour(self):
+        reply = chat("How do I attach a library rifle to a guard and preview his firing pose?")["answer"]
+        self.assertIn("Open Weapon Setup", reply)
+        self.assertNotIn("Back to Studio", reply)
+
+    def test_compound_queries_keep_both_owners(self):
+        result = creator_help.focused_guides(ROOT, DB,
+            "I want a rifle in my initial loadout and a second rifle as a pickup on the floor.")
+        self.assertEqual({r.key for r in result}, {"REN-EQP-001", "REN-LOOT-002/collect-on-touch"})
+        result = creator_help.focused_guides(ROOT, DB,
+            "Which file should I open in my project and how do I mix ambient sounds?")
+        self.assertFalse(result)
+
+    def test_editor_shortcuts_and_loot_rolls(self):
+        bindings = chat("Are editor shortcuts also gameplay bindings for the player?")["answer"]
+        self.assertIn("GameplayInput.renegade-input", bindings)
+        self.assertIn("viewport shortcuts", bindings)
+        empty = chat("My loot crate was empty. Can it roll twice?")["answer"]
+        self.assertIn("rolls nothing", empty)
+        self.assertIn("second time", empty)
+
     def test_named_script_parameters_and_events(self):
         values = chat("Which defaults are declared on the Ammo Pickup script?")["answer"]
         self.assertIn("Rounds defaults to 10", values)

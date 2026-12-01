@@ -102,6 +102,7 @@ def index(repo, db, registry):
     db.executescript("""
         CREATE TABLE creator_entries(id INTEGER PRIMARY KEY, key TEXT UNIQUE, kind TEXT,
             title TEXT, aliases TEXT, answer TEXT, sources TEXT, hashes TEXT);
+        CREATE TABLE creator_focus(entry_key TEXT PRIMARY KEY, facets TEXT NOT NULL);
         CREATE VIRTUAL TABLE creator_search USING fts5(topic,body,tokenize='porter unicode61');
     """)
     topics = json.loads(registry.read_text(encoding="utf-8-sig"))
@@ -120,6 +121,13 @@ def index(repo, db, registry):
     for detail in details:
         insert(db, detail["id"], "detail", detail["topics"][0], detail["topics"],
                detail["answer"], detail["sources"], digests)
+    for topic in topics + details:
+        if "focus" in topic:
+            # Each rule requires every facet (e.g. owner, action and object).
+            for rule in topic["focus"]:
+                if len(rule) < 2 or any(not facet.strip() for facet in rule):
+                    raise ValueError("Incomplete creator focus for " + topic["id"])
+            db.execute("INSERT INTO creator_focus VALUES (?,?)", (topic["id"], json.dumps(topic["focus"])))
     for path, allowed in SECTIONS.items():
         title = ""
         parts = []
@@ -233,6 +241,59 @@ def directory(repo, database, kinds):
             return db.execute(f"SELECT * FROM creator_entries WHERE kind IN ({placeholders}) ORDER BY id", kinds).fetchall()
     except sqlite3.OperationalError:
         return []
+
+
+@lru_cache(maxsize=256)
+def facet_pattern(facet):
+    # Literal phrases, with an optional trailing wildcard for inflections.
+    alternatives = []
+    for phrase in facet.split("|"):
+        words = phrase.removesuffix("*").split()
+        pattern = r"\s+".join(map(re.escape, words))
+        alternatives.append(pattern + (r"\w*" if phrase.endswith("*") else ""))
+    return re.compile(r"\b(?:" + "|".join(alternatives) + r")\b")
+
+
+def focused_guides(repo, database, question, context=None):
+    def normalize(value):
+        return " ".join(re.findall(r"[a-z0-9]+", value.lower()))
+
+    request = normalize(question)
+    try:
+        with closing(sqlite3.connect(database.resolve().as_uri()+"?mode=ro", uri=True)) as db:
+            db.row_factory = sqlite3.Row
+            if not registry_current(repo, db):
+                return []
+            rows = db.execute("SELECT e.*, f.facets FROM creator_focus f "
+                              "JOIN creator_entries e ON e.key=f.entry_key ORDER BY e.id").fetchall()
+    except sqlite3.OperationalError:
+        return []  # Older databases can still use the original retrieval route.
+
+    def match(text):
+        return [row for row in rows if any(all(facet_pattern(f).search(text) for f in rule)
+                for rule in json.loads(row["facets"]))]
+
+    matches = match(request)
+    if not matches and context and re.search(r"\bworld model\b", request) and re.search(r"\barms (?:view|model)\b", request):
+        prior = previous_entries(repo, database, context)
+        if any(e.key=="REN-NPC-WPN-001" for e in prior):
+            matches = [r for r in rows if r["key"]=="REN-NPC-WPN-001"]
+    if not matches and context and re.search(r"\b(?:that|this|the) (?:guide|wizard|tour)\b", request):
+        if re.search(r"\b(?:back|backward|previous step)\b", request):
+            previous = next((m["content"] for m in reversed(context["preceding"]) if m["role"]=="user"), "")
+            matches = [r for r in match(normalize(previous)) if r["key"]=="REN-UI-GUIDANCE-001"]
+    if not matches:
+        return []
+    # If only one subject matched but the user also asks for a different task,
+    # leave the complete request to the existing multipart evidence selector.
+    if len(matches)==1:
+        vocabulary = set(terms(matches[0]["answer"] + " " + matches[0]["aliases"]))
+        parts = re.split(r"\b(?:and (?:also )?|as well as |while |plus )", request)
+        for part in parts:
+            if part and len(parts)>1 and len(terms(part))>=3 and not match(part):
+                if not vocabulary.intersection(terms(part)):
+                    return []
+    return [entry for row in matches if (entry := checked_entry(repo,row))]
 
 
 def named_script(question, repo, database):
