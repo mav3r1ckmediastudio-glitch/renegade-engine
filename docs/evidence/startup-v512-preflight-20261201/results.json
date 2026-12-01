@@ -1,0 +1,145 @@
+{
+  "schema": 1,
+  "reviewed_on": "2026-12-01",
+  "implementation_commit": "66926128b6fca936df9e1f60c99dd44feae0f693",
+  "base_commit": "0022f475de12c743a6c69e29deac65667fc5dfe9",
+  "branch": "feature/startup-handshake-v512",
+  "result": "PASS_WITH_LIMITATIONS",
+  "toolchain": {
+    "platform": "Windows x64",
+    "generator": "Visual Studio 18 2026",
+    "compiler": "MSVC 19.51.36246.0",
+    "windows_sdk": "10.0.26100.0",
+    "cmake": "4.4.4",
+    "hosted_compiler_last_observed": "MSVC 19.52.37029.0"
+  },
+  "results": [
+    {
+      "check": "Standalone Debug build and CTest",
+      "status": "PASS",
+      "native_checks": 59,
+      "ctests_passed": 2,
+      "ctests_total": 2,
+      "build_seconds": 3.45,
+      "ctest_seconds": 2.28
+    },
+    {
+      "check": "Standalone Release build and CTest",
+      "status": "PASS",
+      "native_checks": 59,
+      "ctests_passed": 2,
+      "ctests_total": 2,
+      "build_seconds": 3.68,
+      "ctest_seconds": 2.17
+    },
+    {
+      "check": "Release explicit Media Foundation playback and skip",
+      "status": "PASS",
+      "checks": 77,
+      "failed": 0,
+      "seconds": 13.08
+    },
+    {
+      "check": "Configured Release syntax",
+      "status": "PASS",
+      "translation_units": [
+        "Studio/src/main_Windows.cpp",
+        "Studio/src/RenegadeProjectHub.cpp",
+        "Studio/src/StartupIdentityPrompt.cpp",
+        "Studio/src/StartupMediaFoundationPlayer.cpp"
+      ],
+      "linked_full_studio": false
+    },
+    {
+      "check": "Source and startup asset contracts",
+      "status": "PASS",
+      "passed": 64,
+      "total": 64
+    },
+    {
+      "check": "ProtectedImporterSourceContract",
+      "status": "PASS"
+    },
+    {
+      "check": "AssistantWorkflowSuite",
+      "status": "PASS",
+      "passed": 84,
+      "total": 84
+    },
+    {
+      "check": "AssistantPackagedKnowledgeTests",
+      "status": "PASS"
+    },
+    {
+      "check": "Native compositor visual inspection",
+      "status": "PASS",
+      "samples": [
+        "1920x1080 welcome with 32-character identity",
+        "1280x960 aspect-fitted welcome with 32-character identity",
+        "160 ms transition over labeled flat test background",
+        "400 ms transition over labeled flat test background"
+      ],
+      "scope": "Component presentation only; not the live Project Hub or full animation performance."
+    },
+    {
+      "check": "Workflow and CMake wiring",
+      "status": "PASS",
+      "coverage": [
+        "YAML parses and preserves all existing gates",
+        "Debug and Release PowerShell step parses",
+        "Windows standalone configures and generates",
+        "Small preflight executes before full Studio build"
+      ]
+    },
+    {
+      "check": "Unchanged Surface Type source anchor and refreshed architecture evidence",
+      "status": "PASS",
+      "source_hash_format": "utf8-lf-v1",
+      "architecture_sha256": "5c6f938311cf3c9106f13657b30917deaa0bf76d2f3dc240aefa5c9173508fae"
+    }
+  ],
+  "reproduction": {
+    "configure": "cmake -S Tests/StartupStandalone -B BUILD/startup-preflight-audit -G \"Visual Studio 18 2026\" -A x64",
+    "build": "cmake --build BUILD/startup-preflight-audit --config <Debug|Release> --target RenegadeStartupHandshakeTests --parallel 1 -- /nodeReuse:false /p:MultiProcessorCompilation=false",
+    "ctest": "ctest --test-dir BUILD/startup-preflight-audit -C <Debug|Release> --output-on-failure --no-tests=error --timeout 30",
+    "media": "BUILD/startup-preflight-audit/Release/RenegadeStartupHandshakeTests.exe Studio/assets/startup --media",
+    "source_contracts": "cmake -DRENEGADE_SOURCE_DIR=<repository> -P Tests/<contract>.cmake",
+    "importer": "python Tests/ProtectedImporterSourceContract.py --repo .",
+    "assistant_workflow": "python Tests/AssistantWorkflowSuite.py --repo . --output BUILD/startup-native-check/preflight-20261201/assistant-workflow",
+    "assistant_package": "python Tests/AssistantPackagedKnowledgeTests.py --repo . --output BUILD/startup-native-check/preflight-20261201/assistant-package"
+  },
+  "source_hash_format": "utf8-lf-v1",
+  "source_sha256": {
+    ".github/workflows/studio.yml": "8c0ceaf4c3847421fcb97a9a5887457ff0671e47500e0f36a3f3218f6fde7a2d",
+    "Studio/CMakeLists.txt": "cc76c6cc88181e9f2ab05ac6c6c19d5b04488f4f01b1962988ca862cabd60cee",
+    "Studio/src/RenegadeProjectHub.cpp": "9321ccbb2947c4d4918990b2047aa2b8d45b24ce8da239896c3201b97940e064",
+    "Studio/src/RenegadeProjectHub.h": "de3744e529826db0ccfec7a48d812c48e3e62f15279f88d4442a0777585ff45e",
+    "Studio/src/StartupIdentityHandshake.h": "ab4236bb5543d9edaf237425bebf0f87c6f28f0ac85224c8748cf38b157ca7ff",
+    "Studio/src/StartupIdentityPrompt.cpp": "a026999efec8ae73877c6d0561ce24b4f917982a6f57119f16fab58698f141a0",
+    "Studio/src/StartupIdentityPrompt.h": "75b2c721c065050722ccf6382eb1f7e2eb2cdbbb163b77b449f3e24d9ca69950",
+    "Studio/src/StartupIrisTransition.h": "c0d8d8504165b061c93b42a451d755c192fc092a107d1272224d28a437dcb73b",
+    "Studio/src/StartupMediaFoundationPlayer.cpp": "d9fa77e08a2fd0efd7da6846cb6c74150620860fea9736cbd634974c44b7b56b",
+    "Studio/src/StartupMediaFoundationPlayer.h": "5898e7d93e05a588232b0367e87ddb3271c1ac1ddf6caa73cea48bc48e193c8c",
+    "Studio/src/StartupPresentation.h": "969adf8a345bdd841e0fa60e711411d29f560ff9917d8fafc5899f96bda539f1",
+    "Studio/src/StartupInputRoute.h": "7060db4c95edfe62d9c0071e3fc6a9c3c658880bed54a2992250296eec894ca4",
+    "Studio/src/StudioApplication.h": "5cf78abe8b3812243261b1289ca2c8b07436691fd26c1de794c95a1df3cbd9ea",
+    "Studio/src/main_Windows.cpp": "b1ff5caf0883d9a15bc462dae5b64bd142c8817e46c88ef81914b73005df998e",
+    "Tests/CMakeLists.txt": "3b51eb15084c20788977a951b4bab00711586fa1f326e9e552bbaa09262fc50a",
+    "Tests/StartupHandshakeV512NativeTests.cpp": "2b78abc4adb34e3324c41aa024f81e1196eabefde52390f0c79d1c911c523456",
+    "Tests/StartupHandshakeTests.cmake": "e4906bcbcdd2243bd69a8778a266d271be30e04d64fc1b02811efb5ed19bb9b1",
+    "Tests/StartupAssetsContract.cmake": "2b18f731a83dac30efc0c606a2f9e0333a8ad141c65a3022008bfec952ff9dbb",
+    "Tests/StartupStandalone/CMakeLists.txt": "ba3474f6e4fae91cab648c51e25bfd39cfe516182a0f8e7f4a690705d854b2d5"
+  },
+  "assets_sha256": {
+    "Studio/assets/startup/renegade_identity_handshake_v1.mp4": "17b3e3ca81ad95872deda50e782a382bf9579d7774a350eb6b010e0ae2b1dde6",
+    "Studio/assets/startup/renegade_identity_handshake_final.bmp": "0544fd40ea95d3a30518ef0e1e9ab3ecb479c0c76a43bc1889f78b62e71bfd51"
+  },
+  "logs_root": "BUILD/startup-native-check/preflight-20261201",
+  "limitations": [
+    "Full Studio executable has not linked or run for this change; earlier local full builds failed with compiler access violations on owner-confirmed faulty CPU.",
+    "Hosted CI and complete Release package acceptance remain pending.",
+    "Component tests do not establish actual Hub rendering, full startup frame pacing, audible mix or final visual acceptance.",
+    "Existing startup-smoke mode is constructor-only.",
+    "No release verification gate or distribution approval is claimed."
+  ]
+}

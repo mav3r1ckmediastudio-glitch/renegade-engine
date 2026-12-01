@@ -1,3 +1,35 @@
+# Native startup V5.12 audit | 1 December 2026
+
+Implementation: `66926128b6fca936df9e1f60c99dd44feae0f693` on `feature/startup-handshake-v512`, based on main `0022f475de12c743a6c69e29deac65667fc5dfe9`. Use `git show --stat 66926128` for the exact 21 implementation/build/test/asset files. Documentation and assistant fingerprint reconciliation follow in the audit handoff commit.
+
+The approved V5.12 movie and decoded final bitmap replace the old assets under stable package names. Native startup restores both movie skips, saves the developer name through the existing preference service, waits for explicit Enter Hub and opens the iris over the actual Hub. The audit corrected greeting text captured in the moving iris, post-close rendering, stale window handles, minimized popup visibility, keyboard routing/focus restoration and missing CI registration. The original rendered cinematic is unchanged by the audit. No new interaction sounds are included.
+
+Three scoped reviews covered media/composition, prompt/tests and CI/packaging; integration received an additional independent review. No release verification gate is marked complete. Full Studio Release linking and live Hub visual/performance acceptance are still pending.
+
+## Verification
+
+On Windows x64 with Visual Studio 18 2026, MSVC 19.51.36246 and Windows SDK 10.0.26100.0:
+
+| Check | Result |
+|---|---|
+| Standalone Debug build + CTest | PASS; 59 native checks, asset contract; 2/2 CTests |
+| Standalone Release build + CTest | PASS; 59 native checks, asset contract; 2/2 CTests |
+| Release explicit Media Foundation mode | PASS; 77 checks including logo/identity skip and natural completion |
+| Four modified Studio translation units | PASS; Release C++17 syntax checks, no link claimed |
+| Native compositor captures | Inspected 1080p and 4:3 maximum-name welcome plus 160/400 ms transition frames; no clipping or moving welcome fragments observed |
+| Workflow and standalone build wiring | YAML preservation, Debug/Release PowerShell parsing and CMake generation passed; all existing gates retained |
+| Final source and assistant checks after documentation changes | PASS; 64/64 source/asset contracts, protected importer, 84/84 workflow tests and packaged knowledge |
+
+Reproduce the small build/tests with the commands in `docs/STARTUP_V512_NATIVE_HANDOFF.md`. Both configurations were built with `--parallel 1`; build and deterministic tests together took 11.75 seconds. Explicit Release `--media` took 13.08 seconds. Logs and source hashes are under `BUILD/startup-native-check/preflight-20261201`; the syntax response file is `BUILD/startup-native-check/studio_startup_syntax.rsp`. Screenshots are native components over an identified flat test background, not the live Project Hub.
+
+Both Studio CI configurations now run the small preflight before the expensive engine build. The default native test has no playback-device requirement; `--media` remains an explicit real playback check and fails if playback is unavailable. Tests use an exclusively created temporary profile and restore the original process environment. The existing `startup-smoke` path remains constructor-only.
+
+The architecture addition preserves the existing Surface Type instructions. Its one pinned `utf8-lf-v1` assistant evidence hash is refreshed in `Tools/assistant_knowledge/workflows.json` after checking the unchanged source anchor. Final results and the tested source/asset hashes are in `docs/evidence/startup-v512-preflight-20261201/results.json`; do not reuse the earlier pre-correction 38-check receipt.
+
+## Remaining work
+
+Run the existing hosted Windows Debug/Release Studio and baseline gates on the final PR head, then use the complete Release artifact to inspect the actual startup-to-Hub flow, focus, resizing/minimizing, close paths and animation smoothness. Confirm package assets match the recorded hashes. The owner has confirmed an Intel CPU fault; earlier incomplete local full builds and compiler access violations are retained as failures. No further full local engine build was attempted for this audit. No gameplay, NPC, inventory, unrelated workspace or Wicked gitlink changes are included.
+
 # PR 208 assistant verification | 30 November 2026
 
 At cc0b1aa6 both hosted Windows baseline builds passed. Studio Debug passed 340 of 342 tests and Studio Release passed 356 of 358. The packaged assistant and workflow suite failed in both. DESIGN reproduced both failures. The affected guide text and source anchors were reviewed against the current implementation. Refreshed 18 whole-file evidence hashes across four files for the OBJ/character importer, player prefab, equipment and surface instructions. The packaged knowledge, workflow, river knowledge, assistant source, recovery package and client routing CTests then passed in both local configurations (6/6 each). The packaged tampering rejection remains covered. Monitor all four checks on the replacement head of PR 208.

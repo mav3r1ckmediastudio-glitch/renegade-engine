@@ -22,12 +22,16 @@ namespace renegade::studio
         StartupMediaFoundationPlayer(const StartupMediaFoundationPlayer&) = delete;
         StartupMediaFoundationPlayer& operator=(const StartupMediaFoundationPlayer&) = delete;
 
-        bool Start(HWND window, const std::wstring& mediaPath);
+        bool Start(HWND window, const std::wstring& mediaPath, bool fadeAtEnd = true);
         void Pump();
         void Resize();
         void Repaint();
         void Shutdown(bool keepFadeOverlay = false);
         void ReleaseFadeOverlay();
+        [[nodiscard]] bool RequestSkip();
+        [[nodiscard]] bool IsSkipped() const noexcept { return skipped_; }
+        [[nodiscard]] static bool IsSkipKey(WPARAM key, LPARAM flags) noexcept
+        { return key == VK_ESCAPE && !(flags & (1LL << 30)); }
 
         [[nodiscard]] bool IsActive() const noexcept { return active_; }
         [[nodiscard]] bool IsFinished() const noexcept { return finished_; }
@@ -47,17 +51,26 @@ namespace renegade::studio
         void UpdateFade();
         void Fail(std::string reason, HRESULT result = S_OK);
         void EnsureFadeOverlay();
+        void EnsureSkipOverlay();
+        void UpdateSkipOverlayBounds();
+        void DestroySkipOverlay() noexcept;
+        static LRESULT CALLBACK SkipWindowProc(HWND,UINT,WPARAM,LPARAM);
         void UpdateFadeOverlayBounds();
         void SetFadeAmount(float amount);
         static std::string FormatHRESULT(HRESULT result);
 
         HWND window_ = nullptr;
         HWND fadeOverlay_ = nullptr;
+        HWND skipOverlay_ = nullptr;
+        bool skipHovered_ = false;
+        bool skipPressed_ = false;
+        bool skipped_ = false;
         std::wstring mediaPath_;
 
         bool comInitializedByUs_ = false;
         bool mediaFoundationStarted_ = false;
         bool active_ = false;
+        bool fadeAtEnd_ = true;
         bool topologyReady_ = false;
         bool playbackStarted_ = false;
         bool finished_ = false;
