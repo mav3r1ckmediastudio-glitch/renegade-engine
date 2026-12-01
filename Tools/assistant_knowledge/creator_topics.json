@@ -7,7 +7,10 @@
       "connect menu",
       "screen destination",
       "route menu",
-      "journey graph"
+      "journey graph",
+      "title screen to level",
+      "start new game button",
+      "first playable map"
     ],
     "answer": "In Story Flow, create or open the menu Screen and the destination Level. In the UI Designer select the button, choose its destination, and save the Screen. Check the connection in Story Flow and try the route in Test Game. The UI Designer Wizard can guide you through choosing a button and its destination.",
     "sources": [
@@ -22,7 +25,10 @@
       "app plays",
       "which executable",
       "edit my game",
-      "play my game"
+      "play my game",
+      "which program edits maps",
+      "application for designers",
+      "play exported executable"
     ],
     "answer": "Open Renegade Studio to create or edit the project. Use Test Game to play it from Studio. A built Windows game launches through its own executable and uses Renegade Runtime.",
     "sources": [
@@ -34,7 +40,9 @@
     "topics": [
       "DirectX 12",
       "DX12",
-      "Windows renderer"
+      "Windows renderer",
+      "graphics API",
+      "supported graphics backend"
     ],
     "answer": "The Windows x64 alpha targets DirectX 12 (DX12). Studio and Runtime use the graphics backend for rendering. Use the DX12 build for alpha testing.",
     "sources": [
@@ -46,7 +54,10 @@
     "topics": [
       "Vulkan",
       "Vulkan distribution",
-      "distribute Vulkan"
+      "distribute Vulkan",
+      "development renderer",
+      "Linux distribution",
+      "Windows Vulkan testing"
     ],
     "answer": "The supported distribution target for this alpha is Windows x64 with DX12. Vulkan is available for Windows development checks. Distributing a Vulkan game is outside the supported alpha target.",
     "sources": [
@@ -60,7 +71,9 @@
       "Metal",
       "Mac export",
       "macOS",
-      "Apple Silicon"
+      "Apple Silicon",
+      "native Mac game",
+      "Apple export target"
     ],
     "answer": "The Metal renderer is deferred for Renegade. The alpha exports Windows x64 games. There is no supported Mac export workflow in this build.",
     "sources": [
@@ -73,7 +86,9 @@
       "scene components",
       "add component",
       "attach component",
-      "specialist component"
+      "specialist component",
+      "selected entity components",
+      "specialist inspector types"
     ],
     "answer": "Select the entity you want to modify. For the component types offered by the Specialist Inspector, select the type and use Add Component. For physics use the Physics Lab's rigid-body or collider controls. Which component you want determines which Inspector owns the settings.",
     "sources": [
@@ -87,7 +102,10 @@
       "child object",
       "parent transform",
       "move child",
-      "translate object"
+      "translate object",
+      "edit individual child",
+      "grouped prefab member",
+      "local position"
     ],
     "answer": "Select the child itself in the Hierarchy. Use the Move, Rotate or Scale gizmo, or edit its local transform in the Inspector. Moving the parent carries its children with it. When editing a grouped prefab, use Edit Pieces to select an individual member.",
     "sources": [
@@ -106,7 +124,11 @@
       "wet skin",
       "glossy skin",
       "shiny mesh",
-      "material slider"
+      "material slider",
+      "oily polished skin",
+      "reduce shine",
+      "cloth too shiny",
+      "metallic surface"
     ],
     "answer": "In the Model Importer, select the model's material and adjust Roughness. Raise it for a less glossy surface. Check Metalness on cloth or skin, and use Separate maps or Packed surface map to match the texture's channel layout before judging the result in preview.",
     "sources": [
@@ -120,7 +142,9 @@
       "cast shadow",
       "shadow casting",
       "place light",
-      "lighting"
+      "lighting",
+      "shadow casting light",
+      "illuminate level"
     ],
     "answer": "Use the Level Editor Add menu to open the Light Picker. Choose the light type, colour, intensity and range, enable shadows, then place the light. Check the result on nearby geometry. Right-click ends repeated placement.",
     "sources": [
@@ -132,7 +156,10 @@
     "topics": [
       "path tracing",
       "ray tracing",
-      "path tracer"
+      "path tracer",
+      "offline reference renderer",
+      "samples and bounces",
+      "return to realtime"
     ],
     "answer": "Open Render > Path Trace // Reference Preview and click Start Path Trace Preview. Adjust Target Samples and Raytrace Bounces, or Restart Accumulation after a change. Choose Return to Realtime when finished. This is a Studio reference preview. Real-time ray-traced shadows and reflections have separate hardware-dependent controls.",
     "sources": [
@@ -147,7 +174,10 @@
       "show grid",
       "hide grid",
       "editor grid",
-      "grid lines"
+      "grid lines",
+      "floor lines",
+      "hide grid shortcut",
+      "editor guide grid"
     ],
     "answer": "In the Level Editor press G to toggle the editor grid. This is a viewport helper. NPC navigation uses its own grid and path controls.",
     "sources": [
@@ -160,7 +190,10 @@
       "window layout",
       "remember layout",
       "panel widths",
-      "workspace preferences"
+      "workspace preferences",
+      "remember drawer height",
+      "persist active tab",
+      "workspace layout"
     ],
     "answer": "Studio persists workspace preferences including Hierarchy and Inspector widths, drawer height, last drawer tab and grid state. Resize the workspace, close Studio normally and reopen it to check the restored layout.",
     "sources": [
@@ -175,7 +208,10 @@
       "shatter crate",
       "destructible",
       "explode on break",
-      "break speed"
+      "break speed",
+      "broken pieces fade",
+      "debris disappearance",
+      "breakable crate setup"
     ],
     "answer": "Prepare an intact static rigid-body root with 2 to 16 unskinned mesh pieces beneath it. Fit the intact collider, select the root and open Physics Lab > Breakables. Set a nonzero Break Speed for collision breakage, or configure weapon hit points for weapon hits. Set debris lifetime and test on the assembled object.",
     "sources": [
@@ -202,7 +238,10 @@
       "spline river",
       "riverbed",
       "terrain river",
-      "river waterfall"
+      "river waterfall",
+      "water spline",
+      "carve river bed",
+      "link bed"
     ],
     "answer": "In Terrain, use the Rivers controls to draw the spline, then Link / Update Bed to shape the terrain to it. Adjust points and width and update the bed. Waterfalls are separate placeable features in the river authoring area.",
     "sources": [
@@ -215,7 +254,9 @@
       "particle effect",
       "attach particles",
       "place particles",
-      "layered effect"
+      "layered effect",
+      "preview before placement",
+      "effect layers"
     ],
     "answer": "Choose Add > Particle in the Level Editor. Select a preset or create layers and choose their textures in the Particle Picker. Preview the draft and choose Place. For an assembly, select the effect and the intended objects together and save a prefab if they need to be reused as a unit.",
     "sources": [
@@ -229,7 +270,9 @@
       "3D sound",
       "spatial audio",
       "sound point",
-      "point sound"
+      "point sound",
+      "audition sound source",
+      "looping spatial sound"
     ],
     "answer": "Open the Audio tool and choose Add 3D Sound. Assign the sound asset, place the source at the desired position and check Spatial 3D, Volume, Loop and Play On Start. Use Preview Play/Stop to audition the asset and Test Game to listen from different positions.",
     "sources": [
@@ -260,7 +303,9 @@
     "topics": [
       "meteor strike",
       "meteor event",
-      "meteor impact"
+      "meteor impact",
+      "meteor impact target",
+      "meteor approach offset"
     ],
     "answer": "Use the Meteor Strike library action. Attach it to the intended scene entity and configure its exposed properties in the Inspector. Use Strike On Start for an immediate test or drive the action with its event trigger.",
     "sources": [
@@ -274,7 +319,9 @@
       "reopen scene",
       "save level",
       "open scene",
-      "WISCENE"
+      "WISCENE",
+      "save edited map",
+      "level scene file"
     ],
     "answer": "Use Ctrl+S to save the current Level. Save As writes a new scene, and Reopen reloads the saved scene. Use File > Open Scene to choose a .wiscene file. Resolve the Save/Discard/Cancel prompt before switching away from unsaved work.",
     "sources": [
@@ -300,7 +347,9 @@
       "Wicked Editor parity",
       "original Wicked",
       "every Wicked",
-      "Wicked tools"
+      "Wicked tools",
+      "upstream editor menus",
+      "original editor features"
     ],
     "answer": "Renegade exposes selected Wicked capabilities through its own Studio workflows. The upstream Wicked Editor is a reference for comparison. A control in the upstream editor does not guarantee that Renegade exposes it. Ask about the specific tool to find its current Renegade route.",
     "sources": [
@@ -314,7 +363,9 @@
       "create project",
       "new project",
       "open project",
-      "recent projects"
+      "recent projects",
+      "project descriptor",
+      "recent project list"
     ],
     "answer": "Open the Project Hub in Studio. Create a project or open its .renegade descriptor. Once registered it appears in the recent-project list, where you can select it to return to your work.",
     "sources": [
@@ -328,7 +379,9 @@
       "entity identity",
       "Save As identity",
       "UUIDs",
-      "level identity"
+      "level identity",
+      "identity when duplicating",
+      "level identifier"
     ],
     "answer": "A project Save As gives the new Level its own document identity and preserves the source. Entity references use persistent IDs in scene metadata. A new Level document and a duplicated scene entity are distinct identity operations.",
     "sources": [
@@ -356,7 +409,9 @@
       "menu button action",
       "wire button",
       "button destination",
-      "Resume button"
+      "Resume button",
+      "click destination",
+      "start button route"
     ],
     "answer": "Open the Screen from Story Flow. Select its button in the UI Designer, choose its action or destination and save. Use Preview to check interaction and navigation, then Test Game to check gameplay-dependent actions such as Resume.",
     "sources": [
@@ -369,7 +424,9 @@
       "document transaction",
       "cannot finish saving",
       "partial save",
-      "failed document save"
+      "failed document save",
+      "interrupted document write",
+      "failed level save"
     ],
     "answer": "Project document changes use a transaction. A failure should preserve the previous committed document and report an error. Check the failing path and message before retrying. The transaction boundary applies to the governed operation, not every document in the project at once.",
     "sources": [
@@ -383,7 +440,9 @@
       "required assets",
       "assets standalone needs",
       "missing dependency",
-      "dependency closure"
+      "dependency closure",
+      "packaged content dependencies",
+      "export missing files"
     ],
     "answer": "Build Windows Game collects dependencies from the project and its referenced content. Check the build result and Output for unresolved required items. Fix the owning asset or document, then rebuild. Copying a loose file beside the executable does not register the dependency.",
     "sources": [
@@ -396,7 +455,9 @@
       "asset registry",
       "registered assets",
       "asset catalogue",
-      "asset browser"
+      "asset browser",
+      "asset catalogue location",
+      "project owned content"
     ],
     "answer": "Browse the project's Content in Studio's Asset Browser to use registered assets. The registry associates each project-owned asset with a stable ID, project-relative path, content hash and dependency information. A loose source file and its imported product are different things.",
     "sources": [
@@ -422,7 +483,9 @@
       "asset provenance",
       "original source",
       "source imported model",
-      "import settings provenance"
+      "import settings provenance",
+      "import traceability",
+      "artist source file"
     ],
     "answer": "The registry records the relationship between the source and the imported product, including identity, project-relative path and content hash. Use that provenance to distinguish a moved source from changed contents. The original artist file and the governed project product are separate records.",
     "sources": [
@@ -435,7 +498,10 @@
       "relink asset",
       "missing asset",
       "moved project",
-      "recover moved source"
+      "recover moved source",
+      "recover missing file",
+      "move between computers",
+      "reconnect source identity"
     ],
     "answer": "Keep the project descriptor and its Content tree together when moving a project. Reopen the project and check the missing-source report. A moved asset can retain its stable ID when its source is recovered; ambiguous or unavailable sources require explicit resolution. Do not silently substitute a same-named file.",
     "sources": [
@@ -448,7 +514,9 @@
       "reimport model",
       "update imported model",
       "source update",
-      "reimport asset"
+      "reimport asset",
+      "changed original mesh",
+      "update existing placements"
     ],
     "answer": "Use the governed import/reimport workflow for the existing project asset. Review the source, materials and destination, and preserve its project identity. Save, reopen and check affected placements. Build a fresh game and launch the named executable to verify the packaged product.",
     "sources": [
@@ -462,7 +530,9 @@
       "export game",
       "standalone build",
       "distribute game",
-      "package game"
+      "package game",
+      "distribute executable",
+      "release export"
     ],
     "answer": "In Release Studio choose Build > Build Windows Game. Save pending changes when prompted and follow the build result in Output. Use the promoted output path shown there. Launch the named executable from the output folder to test what another player will receive.",
     "sources": [
@@ -475,7 +545,9 @@
       "place two copies",
       "duplicate library model",
       "repeated placements",
-      "place library model"
+      "place library model",
+      "reuse model many times",
+      "instances of the same asset"
     ],
     "answer": "Import the model once. Drag its project Asset Browser card into the scene for each placement and position each instance independently. For a saved assembly, use its Content/Prefabs card in the same way.",
     "sources": [
@@ -489,7 +561,9 @@
       "SSGI",
       "GI boost",
       "ambient occlusion",
-      "screen space reflections"
+      "screen space reflections",
+      "indirect lighting strength",
+      "ambient lighting boost"
     ],
     "answer": "Open the Render workspace for the level. Use SSGI and GI Boost for screen-space global illumination. Ambient occlusion and SSR have separate controls. Compare the same camera view with SSGI enabled and disabled to judge the result.",
     "sources": [
@@ -514,7 +588,12 @@
       "runtime logs",
       "game crash log",
       "RuntimeBootstrap",
-      "WickedRuntime"
+      "WickedRuntime",
+      "startup diagnostics",
+      "crash after exit",
+      "logfile location",
+      "RuntimeBootstrap.log",
+      "WickedRuntime.log"
     ],
     "answer": "For a packaged game look in %LOCALAPPDATA%/RenegadeEngine/<save-data ID>/Logs. RuntimeBootstrap.log records startup and WickedRuntime.log is the engine log. Runtime uses the project ID if there is no separate save-data ID.",
     "sources": [
@@ -541,7 +620,11 @@
       "scene video",
       "video object",
       "play MP4",
-      "video component"
+      "video component",
+      "adopt movie",
+      "MP4 on object",
+      "repeat movie",
+      "loop on end"
     ],
     "answer": "Select the scene entity and use the Specialist Inspector's Video controls. Use Adopt MP4 so the video becomes a governed project asset. Preview with Play, Pause, Stop and Seek, and set Loop if needed. Save before checking Test Game or a standalone build.",
     "sources": [
@@ -554,7 +637,9 @@
       "mesh blending",
       "blend mesh",
       "blend surface",
-      "mesh blend"
+      "mesh blend",
+      "blend paint visibility",
+      "mesh blend weights"
     ],
     "answer": "Enable mesh blending globally in the render path and configure the material's mesh-blend settings in the Specialist Inspector. Both the global setting and the participating material matter when checking a blended surface.",
     "sources": [
@@ -567,7 +652,9 @@
       "NPC wander",
       "wandering",
       "NPC patrol",
-      "character behaviour"
+      "character behaviour",
+      "hostile movement",
+      "wander behaviour"
     ],
     "answer": "Select the prepared character, open its Character Inspector and choose the applicable movement behaviour. Check that a traversable navigation route exists before testing Wander or a patrol in Test Game.",
     "sources": [
@@ -593,7 +680,9 @@
       "animation crossfade",
       "blend transition",
       "walk idle",
-      "blend clips"
+      "blend clips",
+      "idle walk transition",
+      "automatic animation blend"
     ],
     "answer": "Assign the character's clips to actions in the importer. Runtime crossfades between the assigned actions, including transitions to and from Idle. The audit records automatic crossfades rather than a separate per-transition blend editor.",
     "sources": [
@@ -606,7 +695,9 @@
       "first person arms",
       "choose arms",
       "arms preset",
-      "player arms rig"
+      "player arms rig",
+      "forearm rig import",
+      "first person arm model"
     ],
     "answer": "Open Add > Weapon Editor and choose an arms preset or open a saved setup. To use your own rig, choose Add > Import Model > Player Arms / Weapon, select the Player arms role, and use Use these arms in Weapon Editor. Check the fit and preview before publishing.",
     "sources": [
@@ -619,7 +710,10 @@
       "starting equipment",
       "initial loadout",
       "start with rifle",
-      "equip at spawn"
+      "equip at spawn",
+      "initial player loadout",
+      "player starts armed",
+      "spawn weapon"
     ],
     "answer": "Install or publish the weapon in the project. Select the Player Start and use Starting Equipment to assign the weapon. Test Game should start with the assigned equipment. A map pickup is a separate placement for collection during play.",
     "sources": [
@@ -631,7 +725,9 @@
     "topics": [
       "hitscan",
       "physical projectile",
-      "instant ray"
+      "instant ray",
+      "visible travelling shot",
+      "instant shot"
     ],
     "answer": "Open the weapon's firing settings. Choose Hitscan for an immediate ray or the physical projectile path for a travelling shot. For hitscan configure its range, damage, named spawn point and firing time, then preview and test against an appropriate surface.",
     "sources": [
@@ -644,7 +740,10 @@
       "Milky Way",
       "night sky",
       "aurora",
-      "night atmosphere"
+      "night atmosphere",
+      "star visibility",
+      "sun angle at night",
+      "aurora colour"
     ],
     "answer": "Open Environment and expand the night-sky groups. Use the Milky Way and night atmosphere controls independently of Stars and Aurora. Set a night-time sun position before judging visibility, then save and check the level in Test Game.",
     "sources": [
@@ -656,7 +755,9 @@
     "topics": [
       "reflection probe",
       "environment probe",
-      "capture probe"
+      "capture probe",
+      "capture sphere",
+      "probe refresh"
     ],
     "answer": "Choose Add > Environment Probe in the Level Editor and position it where it should capture the surroundings. New probes use live capture by default. Select an existing probe to change its static/live policy in the Inspector.",
     "sources": [
@@ -764,7 +865,9 @@
       "preparation indicator",
       "Test Game progress",
       "preparing snapshot",
-      "loading bar Test Game"
+      "loading bar Test Game",
+      "loading progress bar",
+      "exact progress percentage"
     ],
     "answer": "When you choose Test Game, Studio captures the current scene and prepares the Runtime snapshot. The moving bar shows activity and the caption identifies the stage. It is indeterminate, so its position is not a percentage. Initial scene capture can pause briefly.",
     "sources": [
@@ -778,7 +881,10 @@
       "several objects",
       "group selection",
       "save assembly",
-      "box select"
+      "box select",
+      "box select direction",
+      "edit group pieces",
+      "reusable group of props"
     ],
     "answer": "Shift-click objects in the viewport or Hierarchy, or drag a selection box in empty viewport space. Choose Group, then Save Prefab and enter a unique name. Drag the saved Content/Prefabs card into a scene to place a new copy. Use Edit Pieces to modify individual group members.",
     "sources": [
@@ -791,7 +897,9 @@
       "light colour preset",
       "light color preset",
       "saved light",
-      "lighting preset"
+      "lighting preset",
+      "reusable lamp",
+      "save configured light"
     ],
     "answer": "Open the Light Picker from an Add-menu light or an existing light. Set the colour and other light properties. Save a project colour for reuse or save a light preset to retain the configuration. Updating a preset does not silently change existing placed lights.",
     "sources": [
@@ -806,7 +914,9 @@
       "fire effect",
       "particle picker",
       "brazier flame",
-      "looping flame"
+      "looping flame",
+      "stationary fire sprite",
+      "brazier animation"
     ],
     "answer": "Choose Add > Particle and use the Particle Picker. For fire that animates in place, choose a stationary looping sprite layer, assign its sheet, and set rows, columns, frames and FPS to match the artwork. Preview the draft, then Place.",
     "sources": [
@@ -844,7 +954,9 @@
       "script particle",
       "stop effect",
       "start effect",
-      "particles API"
+      "particles API",
+      "destroy effect instance",
+      "particle pause resume"
     ],
     "answer": "Save a named effect in the Particle Picker. In governed Lua use renegade.particles.spawn(preset, position) and keep the returned handle. pause and resume freeze or continue it; stop stops new emission, restart starts it again, and destroy removes the instance. Placed instances and the saved preset are independent.",
     "sources": [
@@ -884,7 +996,9 @@
       "functional prefab",
       "prefab behaviour",
       "prefab scripts",
-      "group scripts"
+      "group scripts",
+      "assemble light and effect",
+      "save reusable scene assembly"
     ],
     "answer": "Group the objects that own the behaviour and its targets, then choose Save Prefab. References used by attached scripts must point inside the selection or be cleared. Place a fresh instance from Content/Prefabs and check that its scripts act on its own objects.",
     "sources": [
@@ -897,7 +1011,9 @@
       "NPC conversation",
       "dialogue editor",
       "talk NPC",
-      "start dialogue"
+      "start dialogue",
+      "attach dialogue",
+      "give character a conversation"
     ],
     "answer": "Open Add > Dialogue Editor. Write the opening line, add player replies and link their responses. Try the replies in preview, select the NPC under Attach to an NPC and choose Save & attach. In Test Game approach within three metres and press Interact (E by default).",
     "sources": [
@@ -935,7 +1051,9 @@
     "topics": [
       "wireframe",
       "shaded edges",
-      "wire overlay"
+      "wire overlay",
+      "wire-only view",
+      "solid shading"
     ],
     "answer": "Open Show > View Mode and choose Shaded plus Wireframe to see edges over the shaded level. Use Wireframe for edges alone, or Shaded to return. The editor grid has its own toggle.",
     "sources": [
@@ -978,7 +1096,9 @@
       "texture residency",
       "resident mip",
       "mip streaming",
-      "repeated prop textures"
+      "repeated prop textures",
+      "resident texture memory",
+      "per-instance residency"
     ],
     "answer": "Texture residency is measured using native resident mip counts and bytes. The T1 proof requests different resolutions on repeated prop placements and checks shared resources, mip I/O and GPU residency. This is a diagnostic proof. A creator-facing per-prop residency meter is not documented.",
     "sources": [
@@ -1016,7 +1136,9 @@
       "terrain rock material",
       "ground paint",
       "slope rock",
-      "paint ground"
+      "paint ground",
+      "rock on slopes",
+      "paint terrain material"
     ],
     "answer": "Open Vegetation / Terrain Painting. Pick a stock or custom ground material and use Paint, Erase or Soften with radius, strength and softness. For rock on steep ground use the automatic rock controls; ordinary brush strokes are available for local corrections.",
     "sources": [
@@ -1043,7 +1165,9 @@
       "wildflowers",
       "mix grasses",
       "mixed grass",
-      "additive vegetation"
+      "additive vegetation",
+      "combine flowers and grass",
+      "stock meadow layers"
     ],
     "answer": "Paint Low clover and Small wildflowers in separate stock strokes on the same ground. Stock strokes add their species alongside existing plants and each species retains its settings. Custom mix strokes replace vegetation within their footprint.",
     "sources": [
@@ -1095,7 +1219,8 @@
       "menu backgrounds",
       "background menus",
       "shared background",
-      "screen background"
+      "screen background",
+      "common screen artwork"
     ],
     "answer": "Edit the background in the Basic UI Designer Inspector. Use the destination checklist to choose the other project Screens that should receive it, then apply. Open a destination Screen and preview it to check the result.",
     "sources": [
@@ -1229,7 +1354,8 @@
       "trigger zone",
       "player trigger",
       "zone entry",
-      "gameplay zones"
+      "gameplay zones",
+      "resize trigger box"
     ],
     "answer": "Open the Scene Zones group and place the appropriate preset. Move or resize the invisible gameplay box using its faces and Inspector. Configure the attached action or project Lua enter/exit behaviour, then walk the player across the boundary in Test Game.",
     "sources": [
@@ -1245,7 +1371,9 @@
       "weapon PSP",
       "projectile spawn point",
       "muzzle",
-      "barrel PSP"
+      "barrel PSP",
+      "casing ejection marker",
+      "shell and barrel"
     ],
     "answer": "In the Level Editor choose Add > Weapon Editor. Select Weapon only and open the first-person weapon model. Place a projectile spawn point (PSP) at the muzzle of each barrel. Drag on the model surface to preview the marker and release to place it. Check that the marker points out of the barrel before saving the setup. The casing ejection marker is separate.",
     "sources": [
@@ -1340,7 +1468,9 @@
       "NPC drops",
       "enemy drops rifle",
       "collect NPC rifle",
-      "dead NPC weapon"
+      "dead NPC weapon",
+      "weapon falls on death",
+      "collect defeated enemy rifle"
     ],
     "answer": "A fitted NPC drops the separate world model of its published weapon on death. Walk up and press E, then select the numbered slot or choose Equip in inventory. The player uses the published first-person setup and the weapon's ammunition state.",
     "sources": [
@@ -1353,7 +1483,10 @@
       "gibs",
       "gib meshes",
       "death fragments",
-      "custom death pieces"
+      "custom death pieces",
+      "falling chunks",
+      "body fragments",
+      "scatter force"
     ],
     "answer": "Enable Use gibs in Character Inspector. In the collection menu add a registered model or import a local mesh. Set Scatter from 0 (gravity only) to 10, and choose the lifetime in seconds. Save a named collection for reuse.",
     "sources": [
@@ -1370,7 +1503,11 @@
       "inventory carry over",
       "item next level",
       "keep inventory between levels",
-      "carry ammunition across levels"
+      "carry ammunition across levels",
+      "return to visited map",
+      "empty chests stay empty",
+      "per-level state",
+      "carry ammo and health"
     ],
     "answer": "When Story Flow takes the player into another level, their backpack, numbered gear slots, equipped weapon, individual ammunition and health carry over automatically. Each level keeps its own chests, dead NPCs, collected pickups and remaining drops. SaveGame writes the campaign slot. Load from the title or in-game Load screen to resume that Story Flow position after a restart.",
     "sources": [
@@ -1403,7 +1540,9 @@
       "loot rolls",
       "reroll loot",
       "loot reroll",
-      "loot comes back"
+      "loot comes back",
+      "empty loot roll",
+      "persistent container contents"
     ],
     "answer": "Select the NPC, container or spawn point and open Loot Table in pickup settings. Choose the source type, add catalogue items and set chance and quantity bounds. Apply loot table. Containers roll on search, NPCs on death and spawns on level entry. Rolled sources and remaining drops persist on revisit.",
     "sources": [
@@ -1423,7 +1562,11 @@
           "swap equipped gun",
           "on contact",
           "weapon on floor",
-          "drop gun on map"
+          "drop gun on map",
+          "floor gun",
+          "manual keypress pickup",
+          "weapon on ground",
+          "proximity collection"
         ],
         "answer": "Publish the player weapon with its separate world model. Drag its Pickup from Content/Prefabs into the level, select the placement and choose Collect on touch or Press E to collect in pickup settings. Collection uses the lowest free slot 1-9. If full, Y swaps the current weapon and its remaining ammo into the world; N leaves both weapons intact. For a touch pickup, step away and return to prompt again.",
         "sources": [
@@ -1460,7 +1603,11 @@
       "fit a gun in first person",
       "first person rifle wizard",
       "guided gun fitting",
-      "FPS fitting"
+      "FPS fitting",
+      "first person fitting tour",
+      "guided firearm fitting",
+      "fit forearms and pistol",
+      "handgun rig"
     ],
     "answer": "In the Level Editor open Add > Weapon Editor. Choose an arms preset or open a saved setup, then click Wizard beside Back to Studio. Choose Firearm for a rifle or pistol, or Melee for a knife. Follow the grip, fitting and animation preview steps; set the firing or contact time, then save the editable setup and publish the weapon. To give it to the player at spawn, assign it under Player Start > Starting Equipment.",
     "sources": [
@@ -1475,7 +1622,9 @@
       "rig vehicle",
       "custom vehicle",
       "vehicle setup",
-      "rig van"
+      "rig van",
+      "build vehicle prefab",
+      "configure chassis and wheels"
     ],
     "answer": "Open Physics Lab > Vehicle > Vehicle Setup Wizard. Select the vehicle type, bring in the model and follow the live steps for its chassis, required moving parts and preview. Check alignment and orientation before publishing the vehicle prefab and testing it in a level.",
     "sources": [

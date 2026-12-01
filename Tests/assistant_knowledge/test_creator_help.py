@@ -63,10 +63,20 @@ class CreatorHelpTests(unittest.TestCase):
         self.assertIn("zone.win.enter", zone)
         self.assertIn("zone.complete", zone)
 
-    def test_semantic_topic_ids_cannot_supply_answer_text(self):
+    def test_semantic_topic_labels_cannot_supply_answer_text(self):
         for value in ([False], [-1], [100000], ["invented control"]):
             with self.subTest(value=value), patch.object(creator_help, "model_json", return_value=value):
                 self.assertEqual(creator_help.select_topics(ROOT, DB, "where do I begin?", 1), [])
+
+    def test_agreement_survives_empty_second_selection(self):
+        question = "How do I restore the visible viewport grid?"
+        with patch.object(creator_help, "model_json", return_value=["viewport grid"]):
+            topics = creator_help.select_topics(ROOT, DB, question, 1)
+        self.assertEqual([e.key for e in topics], ["REN-REN-004"])
+        with patch.object(creator_help, "choose_evidence", return_value=[]):
+            result = creator_help.answer(ROOT, DB, question, 1, topics=topics)
+        self.assertIn("press G", result)
+        self.assertIn("[Source:", result)
 
     def test_off_topic_and_unshipped_targets(self):
         self.assertEqual(chat("Can I order a pizza?")["route"],"no_engine_match")
