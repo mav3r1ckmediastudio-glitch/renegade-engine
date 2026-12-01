@@ -23,6 +23,9 @@ const KEYWORDS=new Set([
  'asset','assets','launch','player','model','import','importer','obj','terrain',
  'river','rivers','riverbed','riverbeds','waterfall','waterfalls','tributary','tributaries',
  'animation','character','characters','npcs','scripts','action','actions','lua',
+ 'widget','widgets','backdrop','layout','gizmo','prefab','prefabs','shader','viewport','renderer',
+ 'collider','colliders','colliding','collision','footstep','footsteps','underfoot','simulation',
+ 'handgun','firearm','pistol','mesh','meshes','filename','relink','mp4','vsync',
  'patrol','wander','wandering','socket','sockets','psp','timing','gravity','glass','impact','impacts','decals','decal','damage','sfx','fx'
 ]);
 const CAPABILITY=new Set(['engine','world','game','level']);

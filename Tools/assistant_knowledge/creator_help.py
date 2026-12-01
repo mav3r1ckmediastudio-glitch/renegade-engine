@@ -163,9 +163,14 @@ def index(repo, db, registry):
         if labels:
             answer += " Its exposed properties are " + ", ".join(labels) + "."
         defaults = []
-        for prop in re.findall(r"\{([^{}]*)\}", meta):
+        # Stock metadata is declarative Lua. Read literal scalar and vector
+        # defaults, including leading-dot floats, without executing the script.
+        number = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?"
+        vector = r"\{\s*[xyz]\s*=\s*"+number+r"(?:\s*,\s*[xyz]\s*=\s*"+number+r"){2}\s*\}"
+        literal = r'"(?:[^"\\]|\\.)*"|true|false|' + number + "|" + vector
+        for prop in re.findall(r'\{(\s*name\s*=\s*"(?:[^"\\]|\\.)*"(?:[^{}"]|"(?:[^"\\]|\\.)*"|\{[^{}]*\})*)\}', meta):
             label = re.search(r'\blabel\s*=\s*"([^"]+)"', prop)
-            value = re.search(r'\bdefault\s*=\s*("(?:[^"\\]|\\.)*"|true|false|[-+]?\d+(?:\.\d+)?)(?=\s*[,}]|\s*$)', prop)
+            value = re.search(r'\bdefault\s*=\s*('+literal+r')(?=\s*(?:,|$))', prop)
             if label and value:
                 defaults.append(f"{label[1]} defaults to {value[1]}")
         if defaults:
@@ -237,7 +242,8 @@ def named_script(question, repo, database):
         return " " + " ".join(re.findall(r"[a-z0-9]+", text.lower())) + " "
     query = normal(question)
     names = [(len(name), row) for row in directory(repo, database, ("script",))
-             for name in [normal(row["title"])] if name in query]
+             for name in [normal(row["title"])] if name in query and (len(name.split())>1 or
+                 re.search(r"\b(?:lua|scripts?|stock|library|behaviou?rs?|actions?)\b",question,re.I))]
     if not names:
         return None
     longest = max(size for size, _ in names)
@@ -261,14 +267,16 @@ def previous_entries(repo, database, context):
     reply = next((m["content"] for m in reversed(context["preceding"]) if m["role"]=="assistant"), "")
     if not reply:
         return []
+    reply = " ".join(reply.split())
     found = []
     for row in directory(repo, database, ("guide","detail","script","passage")):
         # Match the text actually served, then revalidate the row. Conversation
         # text by itself never becomes a manual entry or a citation.
-        if row["answer"] in reply:
+        excerpt = " ".join(row["answer"].split())
+        if excerpt in reply:
             entry = checked_entry(repo, row)
             if entry:
-                found.append((reply.index(entry.answer), entry))
+                found.append((reply.index(excerpt), entry))
     return [entry for _,entry in sorted(found, key=lambda pair:pair[0])][:5]
 
 
@@ -488,7 +496,8 @@ def answer(repo, database, question, model_port=None, timeout=8, *, topics=None,
         return format_entries(chosen)
     if agreed:
         return format_entries(agreed)
-    if ranked and ranked[0][0] >= 6 and (len(ranked)==1 or ranked[0][0] >= 1.6 * ranked[1][0]):
+    same_lexical_guide = ranked and entries and ranked[0][1].key == entries[0].key
+    if ranked and ranked[0][0] >= 6 and (same_lexical_guide or len(ranked)==1 or ranked[0][0] >= 1.6 * ranked[1][0]):
         return "The local guide for "+ranked[0][1].title+" says:\n"+format_entries([ranked[0][1]])
     if entries and entries[0].explicit and entries[0].kind in {"guide","detail"}:
         return format_entries(entries[:1])

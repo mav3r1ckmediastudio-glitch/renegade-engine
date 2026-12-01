@@ -213,9 +213,10 @@
       "debris disappearance",
       "breakable crate setup"
     ],
-    "answer": "Prepare an intact static rigid-body root with 2 to 16 unskinned mesh pieces beneath it. Fit the intact collider, select the root and open Physics Lab > Breakables. Set a nonzero Break Speed for collision breakage, or configure weapon hit points for weapon hits. Set debris lifetime and test on the assembled object.",
+    "answer": "Prepare an intact static rigid-body root with 2 to 16 unskinned mesh pieces beneath it. Fit the intact collider, select the root and open Physics Lab > Breakables. Set a nonzero Break Speed for collision breakage, or configure weapon hit points for weapon hits. Use Debris Stay (s) to set how long pieces remain visible after breaking and Debris Fade (s) to set how long they take to disappear. Test the assembled object.",
     "sources": [
-      "docs/JOLT_GAMEPLAY_COVERAGE.md"
+      "docs/JOLT_GAMEPLAY_COVERAGE.md",
+      "docs/BREAKABLE_OBJECTS_GUIDE.md"
     ]
   },
   {
@@ -305,9 +306,12 @@
       "meteor event",
       "meteor impact",
       "meteor impact target",
-      "meteor approach offset"
+      "meteor approach offset",
+      "meteor landing marker",
+      "incoming meteor direction",
+      "meteor screen shake"
     ],
-    "answer": "Use the Meteor Strike library action. Attach it to the intended scene entity and configure its exposed properties in the Inspector. Use Strike On Start for an immediate test or drive the action with its event trigger.",
+    "answer": "Use the Meteor Strike library action. Attach it to the intended scene entity and configure its exposed properties in the Inspector. Use Strike On Start for an immediate test or drive the action with its event trigger. Place the owning entity at the intended landing point. Approach Offset controls the starting direction and distance relative to that point. Shake Radius controls the area of screen shake and Shake Strength controls its intensity.",
     "sources": [
       "Library/Scripts/RenegadeAlphaActions/MeteorStrike.lua"
     ]
@@ -459,7 +463,7 @@
       "asset catalogue location",
       "project owned content"
     ],
-    "answer": "Browse the project's Content in Studio's Asset Browser to use registered assets. The registry associates each project-owned asset with a stable ID, project-relative path, content hash and dependency information. A loose source file and its imported product are different things.",
+    "answer": "Browse the project's Content in Studio's Asset Browser to use registered assets. The registry associates each project-owned asset with a stable ID, project-relative path, content hash and dependency information. A loose source file and its imported product are different things. The project registry is saved at <Project Root>/AssetRegistry.renegade-assets.",
     "sources": [
       "docs/LC01_ASSET_IDENTITY_SOURCE_TRACKING.md"
     ]
@@ -501,9 +505,13 @@
       "recover moved source",
       "recover missing file",
       "move between computers",
-      "reconnect source identity"
+      "reconnect source identity",
+      "missing model filename",
+      "relocate model file",
+      "replacement for missing source",
+      "source moved to another PC"
     ],
-    "answer": "Keep the project descriptor and its Content tree together when moving a project. Reopen the project and check the missing-source report. A moved asset can retain its stable ID when its source is recovered; ambiguous or unavailable sources require explicit resolution. Do not silently substitute a same-named file.",
+    "answer": "Keep the project descriptor and its Content tree together when moving a project. Reopen the project and check the missing-source report. A moved asset can retain its stable ID when its source is recovered; ambiguous or unavailable sources require explicit resolution. Do not silently substitute a same-named file. The project registry is saved at <Project Root>/AssetRegistry.renegade-assets.",
     "sources": [
       "docs/LC01_ASSET_IDENTITY_SOURCE_TRACKING.md"
     ]
@@ -748,6 +756,23 @@
     "answer": "Open Environment and expand the night-sky groups. Use the Milky Way and night atmosphere controls independently of Stars and Aurora. Set a night-time sun position before judging visibility, then save and check the level in Test Game.",
     "sources": [
       "docs/NIGHT_SKY_OWNER_ACCEPTANCE.md"
+    ],
+    "details": [
+      {
+        "id": "sun-preview",
+        "topics": [
+          "sun time of day",
+          "sunlight preview",
+          "daylight cycle",
+          "sun path",
+          "play a day",
+          "time slider"
+        ],
+        "answer": "In Environment open Sun // Time of Day. Set the time with the 00:00 to 24:00 slider or numeric field. Choose PLAY DAY to preview the sun path at the selected editor speed. PAUSE keeps the final time as one undoable edit.",
+        "sources": [
+          "docs/PHASE3_SUN_TIME_OF_DAY_AUTHORING.md"
+        ]
+      }
     ]
   },
   {
@@ -884,9 +909,11 @@
       "box select",
       "box select direction",
       "edit group pieces",
-      "reusable group of props"
+      "reusable group of props",
+      "box selection direction",
+      "enclose or intersect"
     ],
-    "answer": "Shift-click objects in the viewport or Hierarchy, or drag a selection box in empty viewport space. Choose Group, then Save Prefab and enter a unique name. Drag the saved Content/Prefabs card into a scene to place a new copy. Use Edit Pieces to modify individual group members.",
+    "answer": "Shift-click objects in the viewport or Hierarchy, or drag a selection box in empty viewport space. Choose Group, then Save Prefab and enter a unique name. Drag the saved Content/Prefabs card into a scene to place a new copy. Use Edit Pieces to modify individual group members. Drag from left to right to select fully enclosed objects. Drag from right to left to include intersecting objects.",
     "sources": [
       "docs/SCENE_ASSEMBLY_WORKFLOW.md"
     ]
@@ -916,9 +943,11 @@
       "brazier flame",
       "looping flame",
       "stationary fire sprite",
-      "brazier animation"
+      "brazier animation",
+      "moving particle stream",
+      "continuous emission mode"
     ],
-    "answer": "Choose Add > Particle and use the Particle Picker. For fire that animates in place, choose a stationary looping sprite layer, assign its sheet, and set rows, columns, frames and FPS to match the artwork. Preview the draft, then Place.",
+    "answer": "Choose Add > Particle and use the Particle Picker. For fire that animates in place, choose a stationary looping sprite layer, assign its sheet, and set rows, columns, frames and FPS to match the artwork. Preview the draft, then Place. Use Continuous emitter for moving particles and Stationary / looping sprite for animation at the placed position.",
     "sources": [
       "docs/PARTICLE_PICKER_AND_LAYERED_EFFECTS.md"
     ]
@@ -983,9 +1012,11 @@
       "emitter shape",
       "emitter timing",
       "effect timing",
-      "emission shape"
+      "emission shape",
+      "end emission duration",
+      "existing particles finish"
     ],
-    "answer": "Select a particle layer and open Shapes to choose Point, Box, Sphere, Cone, Disc, Ring or Cylinder. For sequence timing choose Timing beside Whole Effect, enable it and set duration, delay, burst and Loop or Play once. Stationary looping sprites do not use emission shapes.",
+    "answer": "Select a particle layer and open Shapes to choose Point, Box, Sphere, Cone, Disc, Ring or Cylinder. Pitch, Yaw and Roll aim the shape from its local +Z forward axis. Preview the layer in the Particle Picker. For sequence timing choose Timing beside Whole Effect, enable it and set duration, delay, burst and Loop or Play once. Stationary looping sprites do not use emission shapes. Duration stops new emission. Existing particles finish their lifetimes. Loop repeats the delay and duration.",
     "sources": [
       "docs/PARTICLE_SHAPES_TIMING.md"
     ]
@@ -1018,6 +1049,23 @@
     "answer": "Open Add > Dialogue Editor. Write the opening line, add player replies and link their responses. Try the replies in preview, select the NPC under Attach to an NPC and choose Save & attach. In Test Game approach within three metres and press Interact (E by default).",
     "sources": [
       "docs/DIALOGUE_EDITOR.md"
+    ],
+    "details": [
+      {
+        "id": "armed-speaker",
+        "topics": [
+          "armed NPC conversation",
+          "weapon and dialogue on a character",
+          "talking guard carries a gun",
+          "armed actor",
+          "dialogue and fitted weapon"
+        ],
+        "answer": "Attach the conversation in Add > Dialogue Editor. Select the character under Attach to an NPC and choose Save & attach. For that same character's weapon, use Character Inspector > Combat > Open Weapon Setup. Choose a published player weapon with its own world model, preview the fit and clip, then save the equipped prefab.",
+        "sources": [
+          "docs/DIALOGUE_EDITOR.md",
+          "docs/NPC_WEAPON_LOOT_AND_GIBS.md"
+        ]
+      }
     ]
   },
   {
@@ -1083,9 +1131,11 @@
       "leaves collision",
       "tree canopy collision",
       "trunk blocks",
-      "trunk capsule"
+      "trunk capsule",
+      "simple boulder collision primitive",
+      "non-colliding shrub"
     ],
-    "answer": "In Terrain Props open Collision / Scale on the tree's mix row. Choose trunk capsule and fit its centre and dimensions around the trunk using the orange preview. Use rock box for boulders or None for decoration. Apply settings and test movement past the trunk and canopy. Fit the solid capsule only to the trunk so that the leaves and canopy stay passable.",
+    "answer": "In Terrain Props open Collision / Scale on the tree's mix row. Choose trunk capsule and fit its centre and dimensions around the trunk using the orange preview. Use rock box for boulders or None for decoration. Apply settings and test movement past the trunk and canopy. Fit the solid capsule only to the trunk so that the leaves and canopy stay passable. Choose rock box for a boulder, trunk capsule for a tree trunk, or None for shrubs and decorative plants.",
     "sources": [
       "docs/TERRAIN_PROP_P3.md"
     ]
@@ -1385,9 +1435,11 @@
     "topics": [
       "ammo counter",
       "ammunition readout",
-      "ammo HUD"
+      "ammo HUD",
+      "counter disappears on knife",
+      "equipped ammunition display"
     ],
-    "answer": "On the gameplay HUD choose Elements > Basic > Ammo counter, or Gameplay > Combat > Ammo counter - equipped weapon. It follows the current slot automatically. Its name, loaded rounds, magazine capacity and slot are editable layers. Use Test Game with an equipped firearm to see live values.",
+    "answer": "On the gameplay HUD choose Elements > Basic > Ammo counter, or Gameplay > Combat > Ammo counter - equipped weapon. It follows the current slot automatically. Its name, loaded rounds, magazine capacity and slot are editable layers. Use Test Game with an equipped firearm to see live values. The readout hides when the weapon is holstered or a melee weapon or spell is equipped. An empty firearm still displays zero.",
     "sources": [
       "docs/UI_AMMO_COUNTER.md"
     ]
@@ -1423,9 +1475,12 @@
     "topics": [
       "footsteps",
       "footstep sound",
-      "metal floor"
+      "metal floor",
+      "metallic sound underfoot",
+      "floor walking sound",
+      "child overrides surface"
     ],
-    "answer": "Select the floor object in the Level Editor and choose its footstep surface in the Inspector. Assign Metal for a metal floor. Test by walking the player across it. Footstep surface is distinct from weapon hit effects.",
+    "answer": "Select the floor object in the Level Editor and choose its footstep surface in the Inspector. Assign Metal for a metal floor. Test by walking the player across it. Footstep surface is distinct from weapon hit effects. In Inspector > Surface > Footsteps, a parent surface applies to its children unless a nearer object overrides it. This footstep choice is separate from bullet impact effects. Walk and sprint in Test Game to hear the two pools.",
     "sources": [
       "docs/FOOTSTEPS.md"
     ]
@@ -1439,9 +1494,15 @@
       "give enemy gun",
       "fit soldier weapon",
       "NPC gun fit",
-      "guard rifle fit"
+      "guard rifle fit",
+      "weapon carried by a scene actor",
+      "armed dialogue character",
+      "character carries a gun",
+      "gun on placed actor",
+      "reload clip attachment preview",
+      "equipped character action cue"
     ],
-    "answer": "Place and select the prepared character, then open Character Inspector > Combat > Open Weapon Setup. Choose Wizard or Add Weapon from Library and select a published player weapon with a separate world model. Check the fit and clips, set the cues, and save or publish the equipped prefab.",
+    "answer": "Place and select the prepared character, then open Character Inspector > Combat > Open Weapon Setup. Choose Wizard or Add Weapon from Library and select a published player weapon with a separate world model. Check the fit and clips, set the cues, and save or publish the equipped prefab. In the fit preview, select the reload or attack clip and scrub to its action frame. Use Action cues to set the cue at that time.",
     "sources": [
       "docs/NPC_WEAPON_LOOT_AND_GIBS.md"
     ],

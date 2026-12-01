@@ -16,7 +16,7 @@ def is_followup(question):
     return bool(FOLLOWUP.fullmatch(question.strip()))
 
 def scope_reply(question):
-    if re.search(r"\b(?:whole|entire)\s+(?:game|world|level|scene)\b",question,re.I) or re.search(
+    if re.search(r"\b(?:create|make|build|generate|design|author)\b.{0,65}\b(?:whole|entire)\s+(?:game|world|level|scene)\b",question,re.I) or re.search(
         r"\b(?:automatically|autonomously)\b.{0,60}\b(?:create|generate|build)\b.{0,40}\b(?:game|world|level|scene)\b",
         question,re.I):
         return ("I can explain verified editor workflows and help with specific "

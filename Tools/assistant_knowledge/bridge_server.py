@@ -36,6 +36,9 @@ ENGINE_TERMS = frozenset({
     "model", "import", "importer", "obj", "terrain", "river", "rivers", "riverbed", "riverbeds",
     "waterfall", "waterfalls", "tributary", "tributaries", "animation",
     "character", "characters", "npcs", "scripts", "action", "actions", "lua",
+    "widget","widgets","backdrop","layout","gizmo","prefab","prefabs","shader","viewport","renderer",
+    "collider","colliders","colliding","collision","footstep","footsteps","underfoot","simulation",
+    "handgun","firearm","pistol","mesh","meshes","filename","relink","mp4","vsync",
     "patrol", "wander", "wandering", "socket", "sockets", "psp", "timing", "gravity",
 })
 CAPABILITY_TERMS = frozenset({"engine", "world", "game", "level"})
@@ -189,16 +192,21 @@ def process_chat(body: dict, repo: Path, database: Path,
         return {"answer": bounded, "route": "local_verified_knowledge", "editor_access": False}
     context = None
     changed_subject = re.search(r"\b(?:new subject|separate question|unrelated question|switch(?:ing)? topics?|different subject)\b",question,re.I)
-    if model_port and previous and not changed_subject and (is_renegade_question(previous) or knowledge.creator_help.candidates(repo,database,previous)):
-        # Previous replies identify what "it" referred to; their text is never returned as evidence.
+    if model_port and previous and not changed_subject:
+        # A model-assisted lookup can recognise a paraphrase that the lexical
+        # route misses. Recover the checked entry served on that turn as well.
         turns = [dict(role=m["role"], content=m["content"][:3000]) for m in messages[:-1]
                  if isinstance(m,dict) and m.get("role") in ("assistant","user") and isinstance(m.get("content"),str)]
-        context = {"preceding": turns[-4:], "latest_question": question}
+        previous_exchange = {"preceding": turns[-4:], "latest_question": question}
+        if (is_renegade_question(previous) or knowledge.creator_help.candidates(repo,database,previous)
+                or knowledge.creator_help.previous_entries(repo,database,previous_exchange)):
+            context = previous_exchange
     domain = is_renegade_question(question) or bool(knowledge.creator_help.candidates(repo, database, question))
     topics = None
-    if model_port and not domain and (context or body.get("lookup_only")):
+    if model_port and not domain:
         topics = knowledge.creator_help.select_topics(repo, database, knowledge.creator_help.search_request(context, question), model_port)
-    if domain or topics:
+    if domain or topics or (context and knowledge.creator_help.adjacent_control(question,
+            knowledge.creator_help.previous_entries(repo,database,context))):
         return {"answer": knowledge_reply(question, repo, database, model_port, context=context, topics=topics),
                 "route": "local_verified_knowledge", "editor_access": False}
     if body.get("lookup_only") is True:

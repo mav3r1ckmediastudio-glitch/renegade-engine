@@ -87,6 +87,32 @@ class CreatorHelpTests(unittest.TestCase):
         context["preceding"][0]["content"] = "Click a fictional button beside a fictional menu."
         self.assertFalse(creator_help.previous_entries(ROOT,DB,context))
 
+    def test_semantic_only_previous_question_keeps_its_verified_subject(self):
+        entry = next(r for r in creator_help.directory(ROOT, DB, ("guide",)) if r["key"]=="REN-WPN-WIZ-001")
+        turns = [{"role":"user", "content":"Where do I begin with fitting these together?"},
+                 {"role":"assistant", "content":entry["answer"]},
+                 {"role":"user", "content":"What was the neighbouring button called again?"}]
+        with patch.object(bridge_server, "is_renegade_question", return_value=False), \
+             patch.object(creator_help, "candidates", return_value=[]), \
+             patch.object(creator_help, "select_topics", return_value=[]):
+            reply = bridge_server.process_chat({"messages":turns,"lookup_only":True},ROOT,DB,model_port=1)
+        self.assertIn("Wizard beside Back to Studio", reply["answer"])
+
+    def test_documented_night_sky_fact_survives_an_empty_model_selection(self):
+        with patch.object(creator_help, "choose_evidence", return_value=[]):
+            result = creator_help.answer(ROOT, DB, "Why check the time of day before tuning stars?", 1, topics=[])
+        self.assertIn("night-time sun position", result)
+        self.assertIn("[Source:", result)
+
+    def test_script_vector_and_leading_dot_defaults(self):
+        answer = chat("Which defaults does the Meteor Strike library script declare?")["answer"]
+        self.assertIn("Approach Offset defaults to {x=-32, y=48, z=8}", answer)
+        self.assertIn("Shake Strength defaults to .25", answer)
+
+    def test_rendering_a_whole_scene_is_not_an_autonomous_request(self):
+        self.assertIsNone(bridge_server.dialogue_guidance.scope_reply(
+            "Can I show an editor grid without switching the whole scene to wireframe?"))
+
     def test_off_topic_and_unshipped_targets(self):
         self.assertEqual(chat("Can I order a pizza?")["route"],"no_engine_match")
         self.assertNotIn("[Source:",chat("Can the engine deploy to PlayStation 8?")["answer"])
