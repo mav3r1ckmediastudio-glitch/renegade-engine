@@ -1225,4 +1225,5 @@ struct Preview:wi::RenderPath3D {
 
 #include "WeaponPublish.inc"
 #include "UpdateWeapon.inc"
+#include "StockSoldier.inc"
 #include "WorkspaceSession.inc"

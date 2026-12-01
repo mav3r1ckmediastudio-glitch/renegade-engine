@@ -511,7 +511,7 @@ static bool RuntimeAssemblyProof(const fs::path& input, const fs::path& output, 
   if(!ProjectService().InspectProject(snapshot.descriptorPath,snapshotProject,error))return false;
   FirstPersonAssemblySettings expectedSettings;
   if(!FirstPersonAssemblyService().ReadSettings(project.rootPath,projectId,assetId,expectedSettings,error))return false;
-  RuntimePlayerViewRigState snapshotRig;RuntimePlayerViewRigSettings snapshotRigSettings;snapshotRigSettings.createProofGeometry=false;
+  RuntimePlayerViewRigState snapshotRig;RuntimePlayerViewRigSettings snapshotRigSettings;
   const auto snapshotPlayer=reopened.GetScene().Entity_CreateTransform("Snapshot player");
   if(!SpawnRuntimePlayerViewRig(reopened.GetScene(),snapshotRig,snapshotPlayer,1.65f,error,snapshotRigSettings) ||
      !LoadRuntimePlayerViewAsset(reopened.GetScene(),snapshotRig,snapshotProject.rootPath,projectId,assetId,error))return false;
@@ -538,7 +538,7 @@ static bool RuntimeAssemblyProof(const fs::path& input, const fs::path& output, 
  }
  wi::scene::Scene scene;const auto player=scene.Entity_CreateTransform("Runtime proof player");
  scene.transforms.GetComponent(player)->Translate(XMFLOAT3(0,-1.65f,0));scene.transforms.GetComponent(player)->UpdateTransform();
- RuntimePlayerViewRigState rig;RuntimePlayerViewRigSettings rigSettings;rigSettings.createProofGeometry=false;
+ RuntimePlayerViewRigState rig;RuntimePlayerViewRigSettings rigSettings;
  if(!SpawnRuntimePlayerViewRig(scene,rig,player,1.65f,error,rigSettings))return false;
  bool loaded=packaged?LoadPackagedRuntimePlayerViewAsset(scene,rig,root.generic_u8string(),projectId,assetId,error):
   LoadRuntimePlayerViewAsset(scene,rig,root.generic_u8string(),projectId,assetId,error);
@@ -782,7 +782,7 @@ static bool JumpPlaygroundProof(const fs::path& input,const fs::path& output)
  wi::physics::SetFrameRate(120);
  auto& test=reopened.GetScene();auto retainedStart=ResolvePlayerStart(test);
  RuntimePlayerState player;renegade::runtime::RuntimePlayerViewRigState rig;
- renegade::runtime::RuntimePlayerViewRigSettings rigSettings;rigSettings.createProofGeometry=false;
+ renegade::runtime::RuntimePlayerViewRigSettings rigSettings;
  if(!SpawnRuntimePlayer(test,retainedStart.start,player,error) ||
     !renegade::runtime::SpawnRuntimePlayerViewRig(test,rig,player.entity,retainedStart.start.settings.eyeHeight,error,rigSettings) ||
     !renegade::runtime::LoadRuntimePlayerViewAsset(test,rig,project.rootPath,project.projectId,
@@ -989,7 +989,6 @@ static bool EquipmentSnapshotProof(const fs::path& input, const fs::path& output
  if(!equipment.Load(snapshot.sessionDirectory,project.projectId,settings) ||
     equipment.Presentation("")!=item.presentationAssetId)return false;
  RuntimePlayerViewRigState rig;RuntimePlayerViewRigSettings rigSettings;
- rigSettings.createProofGeometry=false;
  const auto player=reopened.GetScene().Entity_CreateTransform("Equipment runtime proof");
  if(!SpawnRuntimePlayerViewRig(reopened.GetScene(),rig,player,settings.eyeHeight,error,rigSettings) ||
     !LoadRuntimePlayerViewAsset(reopened.GetScene(),rig,snapshot.sessionDirectory,project.projectId,

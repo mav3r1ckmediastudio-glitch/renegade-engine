@@ -2497,7 +2497,7 @@ namespace renegade::runtime
                         "player.view_rig.asset_failed",
                         armsError);
                     wi::backlog::post(
-                        "Renegade Runtime: first-person arms asset could not be loaded; retaining P1 proxy geometry: " +
+                        "Renegade Runtime: first-person arms asset could not be loaded: " +
                             armsError,
                         wi::backlog::LogLevel::Error);
                 }

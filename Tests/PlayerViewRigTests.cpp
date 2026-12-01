@@ -506,7 +506,6 @@ int main()
 
     RuntimePlayerViewRigState rig;
     RuntimePlayerViewRigSettings settings;
-    settings.createProofGeometry = false;
 
     constexpr float eyeHeight = 1.72f;
     std::string error;
@@ -690,7 +689,6 @@ int main()
 
         RuntimePlayerViewRigState packagedRig;
         RuntimePlayerViewRigSettings packagedSettings;
-        packagedSettings.createProofGeometry = false;
         if (!SpawnRuntimePlayerViewRig(
                 packagedScene,
                 packagedRig,
@@ -702,16 +700,8 @@ int main()
             Fail("packaged View Rig spawn failed: " + error);
         }
 
-        const auto proofPrimary =
-            packagedScene.Entity_CreateTransform("__p1_proxy_primary");
-        const auto proofOff =
-            packagedScene.Entity_CreateTransform("__p1_proxy_off");
-        packagedScene.Component_Attach(
-            proofPrimary, packagedRig.presentationRoot, true);
-        packagedScene.Component_Attach(
-            proofOff, packagedRig.presentationRoot, true);
-        packagedRig.primaryArmProof = proofPrimary;
-        packagedRig.offHandArmProof = proofOff;
+        if (packagedScene.objects.GetCount() || packagedScene.meshes.GetCount() || packagedScene.materials.GetCount())
+            Fail("An unarmed rig created renderable content");
 
         const fs::path packageRoot = WritePackagedViewAssetFixture();
         if (!LoadPackagedRuntimePlayerViewAsset(
@@ -729,13 +719,6 @@ int main()
             packagedRig.viewModelAssetId != P1ArmsAssetId)
         {
             Fail("governed first-person arms identity was not retained");
-        }
-        if (packagedRig.primaryArmProof != wi::ecs::INVALID_ENTITY ||
-            packagedRig.offHandArmProof != wi::ecs::INVALID_ENTITY ||
-            packagedScene.transforms.Contains(proofPrimary) ||
-            packagedScene.transforms.Contains(proofOff))
-        {
-            Fail("real governed arms did not replace the P1 proxy geometry");
         }
 
         const auto* viewHierarchy =
@@ -940,7 +923,6 @@ int main()
         const auto boundPlayer = boundScene.Entity_CreateTransform("Socket test Player");
         RuntimePlayerViewRigState boundRig;
         RuntimePlayerViewRigSettings boundSettings;
-        boundSettings.createProofGeometry = false;
         if (!SpawnRuntimePlayerViewRig(boundScene, boundRig, boundPlayer, 1.65f, error, boundSettings) ||
             !CommitRuntimePlayerViewAsset(boundScene, boundRig, reopened, P1ArmsAssetId, error))
             Fail("serialized native skeleton socket binding failed: " + error);

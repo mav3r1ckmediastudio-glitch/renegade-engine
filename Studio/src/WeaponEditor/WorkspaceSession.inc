@@ -37,6 +37,8 @@ static void ChooseWorkspace(const fs::path& project, const fs::path& model,bool 
     }
     if (available) AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(stockMenu),L"Add stock weapon to project");
     else if (stockMenu) DestroyMenu(stockMenu);
+    if (fs::is_regular_file(stock/"Rifle Soldier/Soldier.rcharprefab"))
+        AppendMenuW(menu,MF_STRING,23,L"Add stock SG553 rifle soldier to project");
     if(active && lastProject==project)AppendMenuW(menu,MF_STRING,3,L"Resume last edit");
     std::vector<fs::path> presets;
     std::error_code error;
@@ -57,23 +59,19 @@ static void ChooseWorkspace(const fs::path& project, const fs::path& model,bool 
     if (choice>=20 && choice<20+int(std::size(stockNames))) {
         try {
             const auto name=fs::u8path(stockNames[choice-20]);
-            const auto setup=project/"Content/Player/Weapons"/name/"setup.weapon";
-            const auto receipt=setup.parent_path()/"stock-equipment.id";
-            if (fs::is_regular_file(receipt)) {
-                std::string id; std::ifstream(receipt)>>id;
-                requirePublish(bridge::IsValidStableId(id), "Invalid stock equipment identity.");
-                auto slots=bridge::ReadWeaponSlots(project,id);
-                requirePublish(std::any_of(slots.begin(),slots.end(),[&](const auto& slot){
-                    return slot.equipment==id && (project/fs::u8path(slot.setup)).lexically_normal()==setup.lexically_normal();
-                }) && fs::is_regular_file(setup), "The installed stock weapon's loadout or setup is missing.");
-            } else {
-                requirePublish(!fs::exists(setup.parent_path()),"A weapon with this name already exists in the project.");
-                installWeaponPrefab(project,stock/(name.wstring()+L".weaponprefab"),true);
-            }
+            ensureStockWeapon(project,stock,name);
             const auto message=L"Available in Player Start > Starting Equipment. Drag "+name.wstring()+
                 L" Pickup from Content/Prefabs onto your map.";
             MessageBoxW(editorWindow,message.c_str(),L"Stock weapon",MB_OK);
         } catch (const std::exception& e) { MessageBoxA(editorWindow,e.what(),"Stock weapon",MB_OK|MB_ICONERROR); }
+        return;
+    }
+    if (choice==23) {
+        try {
+            installStockSoldier(project,stock);
+            MessageBoxW(editorWindow,L"Drag SG553 Rifle Soldier from Content/Prefabs onto your map.",
+                L"Stock rifle soldier",MB_OK);
+        } catch (const std::exception& e) { MessageBoxA(editorWindow,e.what(),"Stock rifle soldier",MB_OK|MB_ICONERROR); }
         return;
     }
     if(choice==7){

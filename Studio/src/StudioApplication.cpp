@@ -1495,7 +1495,7 @@ namespace renegade::studio
         playerFirstPersonArms_.Create("Player First Person Arms");
         playerFirstPersonArms_.SetTooltip(
             "Choose a governed imported .rasset for the first-person arms View Rig. "
-            "NONE keeps the temporary P1 proxy proof geometry.");
+            "Choose NONE to leave the unarmed first-person view empty.");
         playerFirstPersonArms_.OnSelect([this](const wi::gui::EventArgs& args)
         {
             CommitSelectedPlayerArmsAsset(
@@ -6092,7 +6092,7 @@ namespace renegade::studio
             playerFirstPersonArms_.ClearItems();
             playerFirstPersonArmsChoices_.clear();
             playerFirstPersonArmsChoices_.push_back({});
-            playerFirstPersonArms_.AddItem("NONE // PROXY PROOF", 0);
+            playerFirstPersonArms_.AddItem("NONE", 0);
 
             std::size_t selectedArmsChoice = 0;
             bool currentArmsFound = settings.firstPersonArmsAssetId.empty();

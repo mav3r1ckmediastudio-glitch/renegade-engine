@@ -171,7 +171,7 @@ namespace grass_palette_proof
             const bool supported = world->UpdateSceneInterests(dt);
             scene.Update(supported ? dt : 0.f);
             ApplyRuntimePlayerCamera(scene,player,camera,start.settings);
-            const float handY = scene.transforms.GetComponent(rig.primaryArmProof)->GetPosition().y-camera.Eye.y;
+            const float handY = scene.transforms.GetComponent(rig.primaryHandSocket)->GetPosition().y-camera.Eye.y;
             if (previousZ >= -9 && previousZ < 14)
             {
                 if (!supported || !ready)

@@ -84,7 +84,6 @@ namespace renegade::bridge
                 scene->transforms.GetComponent(anchor)->UpdateTransform();
                 runtime::RuntimePlayerViewRigState rig;
                 runtime::RuntimePlayerViewRigSettings rigSettings;
-                rigSettings.createProofGeometry=false;
                 if(!runtime::SpawnRuntimePlayerViewRig(*scene,rig,anchor,settings.eyeHeight,error,rigSettings) ||
                     !runtime::LoadRuntimePlayerViewAsset(*scene,rig,root,project,presentation,error)) return false;
                 runtime::RuntimePlayerViewAnimationState animations;
