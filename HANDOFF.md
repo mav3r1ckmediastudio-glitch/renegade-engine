@@ -1,3 +1,13 @@
+# Alpha example and Test Game CI preflight
+
+Includes editable Hub examples with reuse, selection, path and Open Project, Render headings and theme, stock Canopy and Kestrel collision, grounded 1.25x Canopy instances and lookout ramp, automatic terrain and mesh footsteps, Test Game pointer confinement including the caption, and updated Assistant guidance.
+
+Local preflight on implementation bb3d4bffa877ab2dbe0cfd3bc1c8e31922e1f462 passed all 61 Tests/*SourceContract.cmake scripts with cmake -DRENEGADE_SOURCE_DIR=<repo> -P <script>. Built a fresh index with python -B Tools/assistant_knowledge/knowledge.py build --repo . --db <db> and ran python -B -m unittest discover -s Tests/assistant_knowledge with RENEGADE_KNOWLEDGE_TEST_DB=<db>. All 108 passed. Rebuilt RenegadeAlphaExampleAuthor Release and ran repair-canopy and repair-kestrel <input> <temporary-output> on the preview scenes. Reload, collision and lookout player walk passed.
+
+After CI, regenerate examples and Assistant index with optimised binaries. Verify a fresh profile and reuse of edited projects. Existing copies keep their edits. Hub and Render visuals, caption clicks, audio playback and ladder climbing still need live checks. No tester release or merge authorised.
+
+Changed files are listed by `git diff --name-only 5089bb51 bb3d4bff`, plus `docs/FEATURE_MATRIX.csv`.
+
 # Shipped example scene repair and Hub review | 2 December 2026
 
 The four-green PR 211 tester alpha contained example scenes saved before automatic stock collision. Audit of the actual archive found no physics bodies in any of the six Canopy Village or three Kestrel Station reusable placements. Their nine existing bodies per scene were terrain chunks. Medieval Docks and Moonlit Ruins had 397 and 552 bodies respectively. Coin Pusher and Pinball had 156 and 73. Blockfall uses its scripted board, so a native rigid-body count does not measure its gameplay collision.
