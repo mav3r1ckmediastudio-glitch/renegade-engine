@@ -68,6 +68,7 @@ namespace renegade::bridge
             const std::string& currentFolder = "Content",
             bool includeFolderTree = true) const;
 
+        [[nodiscard]] static bool IsHiddenBrowserFile(const std::string& filename);
         [[nodiscard]] static AssetType Classify(
             const std::string& projectRelativePath) noexcept;
         [[nodiscard]] static const char* TypeLabel(AssetType type) noexcept;

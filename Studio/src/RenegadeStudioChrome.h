@@ -686,6 +686,8 @@ namespace renegade::studio
                 const std::string&,
                 float,
                 float)> callback);
+        bool BrowseInstalledFolder(const std::string& path);
+        std::function<void(const std::string&, bool, float, float)> onInstalledAssetUse;
         [[nodiscard]] bool RevealCreatorAsset(
             const bridge::StableId& assetId,
             const std::string& relativePath,
@@ -704,6 +706,11 @@ namespace renegade::studio
         }
 
     private:
+        std::vector<AssetCard> installedAssets_;
+        std::vector<AssetFolderRow> installedFolders_;
+        std::string installedFolder_, installedSelection_;
+        void IndexInstalledAssets();
+        const AssetCard* InstalledCard(const std::string& path) const;
         void CreateCreatorAssetControls();
         void LayoutCreatorAssetControls();
         void UpdateCreatorAssetControls(

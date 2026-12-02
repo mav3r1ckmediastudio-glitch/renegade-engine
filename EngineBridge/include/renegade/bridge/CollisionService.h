@@ -120,6 +120,7 @@ namespace renegade::bridge
     // Adds a rigid body to the creator-safe target. Primitive shapes auto-fit
     // by default when usable geometry exists. Advanced/native callers can opt
     // out and supply exact dimensions.
+    inline constexpr const char* StockMeshCollisionKey = "renegade.collision.stock_mesh";
     class CreateCollisionCommand final : public ICommand
     {
     public:
@@ -137,6 +138,7 @@ namespace renegade::bridge
         wi::ecs::Entity entity_ = wi::ecs::INVALID_ENTITY;
         CollisionState initial_;
         bool autoFitPrimitive_ = true;
+        std::vector<std::pair<wi::ecs::Entity,wi::scene::RigidBodyPhysicsComponent>> replacedStockBodies_;
     };
 
     class SetCollisionCommand final : public ICommand
@@ -179,5 +181,6 @@ namespace renegade::bridge
         wi::ecs::Entity entity_ = wi::ecs::INVALID_ENTITY;
         wi::scene::RigidBodyPhysicsComponent removedNative_;
         bool hasRemoved_ = false;
+        bool removedProxy_ = false;
     };
 }

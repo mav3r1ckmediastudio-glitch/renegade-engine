@@ -63,13 +63,7 @@ namespace renegade::runtime
                 revision_=sceneRevision;frequency_=frequency;branchDensity_=density;glowIntensity_=authored.sheetIntensity;initialized_=true;lastEvent_=0;
             }
 
-            if(!scene.weather.IsVolumetricClouds())
-            {
-                Remove(scene);
-                forkSheetGlow_.Reset();
-                RuntimeSheetLightning::ApplyFrame(scene,{});
-                return;
-            }
+            // A fork is world geometry. Only its scattered glow needs a cloud volume.
             scheduler_.Advance(dt,observer,forward);
             const auto& strike=scheduler_.Frame();
             if(strike.id && strike.id!=lastEvent_)
