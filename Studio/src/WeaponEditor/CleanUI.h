@@ -1,7 +1,7 @@
 // Native editor shell. Reuses the fitting, handoff, undo and serialization controls.
     wi::gui::Label cleanBackground[5],cleanObjects,cleanInspector,cleanDescription,cleanInstruction,cleanCameraHint,cleanTime,cleanGripInfo,cleanAdvancedLabel,cleanNote,cleanMarkerTicks[4];
     wi::gui::Button cleanItems[5],cleanAdvanced,cleanJoint[4],cleanElbow,cleanFrame,cleanEvents[4],placementPreview;
-    wi::gui::ComboBox cleanAdvancedChoice;
+    wi::gui::ComboBox cleanAdvancedChoice, presetPicker;
     wi::gui::TextInputField cleanTimeInput;
     bool cleanAdvancedOpen=false,cleanHandleSelected=false,cleanDeferred=false;
     std::map<wi::gui::Widget*,bool> cleanVisibility;
@@ -81,6 +81,28 @@
             if(i==0)selectWeapon(true);else if(i==1)selectFit(5);else if(i==2){pauseForFit();selectWeapon(false);cleanHandleSelected=true;}else selectFit(i-2);
         });
         cleanButton(cleanAdvanced,"Advanced", "Show exact values, timed correction keys, diagnostics or initial model setup.",[this]{cleanAdvancedOpen=!cleanAdvancedOpen;});
+        if (!character)
+        {
+            presetPicker.Create("Weapon preset");
+            presetPicker.SetText("");
+            presetPicker.SetFixedDropWidth(230);
+            presetPicker.SetColor(theme::Control,wi::gui::WIDGET_ID_COMBO_DROPDOWN);
+            presetPicker.AddItem("Presets...",0);
+            for (const auto& choice : WorkspaceChoices(projectRoot))
+                if (choice.first>=20 && choice.first<=22) presetPicker.AddItem(choice.second,choice.first);
+            presetPicker.AddItem("Open saved setup...",2);
+            presetPicker.SetSelectedWithoutCallback(0);
+            presetPicker.SetTooltip("Switch to a stock weapon preset or open a saved weapon setup.");
+            presetPicker.OnSelect([this](auto& args){
+                const int choice=static_cast<int>(args.userdata);
+                presetPicker.SetSelectedWithoutCallback(0);
+                if (choice==2) {
+                    try { setupFile(false); } catch (const std::exception& error) { status.SetText(error.what()); }
+                }
+                else if (choice) inEditorPresetChoice=choice;
+            });
+            GetGUI().AddWidget(&presetPicker);
+        }
         cleanAdvancedChoice.Create("Advanced section");cleanAdvancedChoice.SetText("");cleanAdvancedChoice.AddItem("Exact values and keys");cleanAdvancedChoice.AddItem("Mesh contact checks");cleanAdvancedChoice.AddItem("Initial weapon setup");cleanAdvancedChoice.AddItem("Finger curl and spread");cleanAdvancedChoice.OnSelect([this](auto& e){cleanAdvancedPage=e.iValue;});GetGUI().AddWidget(&cleanAdvancedChoice);cleanAdvancedChoice.SetTooltip("Choose which advanced controls to show in this inspector.");
         const char* joints[]={"Base","Middle","End joint","Tip IK"};
         for(int j=0;j<4;j++)cleanButton(cleanJoint[j],joints[j],j==3?"Select the fingertip Move target. Dragging starts IK; selection does not activate it.":"Select this finger joint. Drag a Rotate ring to adjust its angle; the other joints retain their angles.",[this,j]{cleanHandleSelected=false;if(j==3)selectFingertip(fingerSide,fingerIndex);else selectFingerJoint(fingerSide,fingerIndex,j);});
@@ -106,7 +128,9 @@
         for(auto& w:armSelect)cleanSetVisible(w,false);for(auto& w:fingerLabels)cleanSetVisible(w,false);for(auto& w:fingerAngles)cleanSetVisible(w,false);for(auto& w:poseNumbers)cleanSetVisible(w,false);for(auto& w:cleanJoint)cleanSetVisible(w,false);
         cleanPlace(cleanBackground[0],0,0,width,viewportTop);cleanPlace(cleanBackground[1],0,68,left,height-68);cleanPlace(cleanBackground[2],edge,68,right,height-68);cleanPlace(cleanBackground[3],left,viewportBottom(),edge-left,height-viewportBottom());cleanPlace(cleanBackground[4],0,height-30,width,30);
         cleanSetVisible(title,false);cleanPlace(backToStudio,18,17,185,32);title.SetText("RENEGADE / WEAPONS");title.font.params.size=16;
-        cleanPlace(load,220,18,104,32);load.SetText("Open setup");cleanPlace(save,332,18,104,32);save.SetText(character && publishCharacterFit ? "Save..." : "Save setup");
+        if (character) { cleanPlace(load,220,18,104,32); load.SetText("Open setup"); }
+        else { cleanSetVisible(load,false); cleanPlace(presetPicker,220,18,104,32); styleControl(presetPicker); }
+        cleanPlace(save,332,18,104,32);save.SetText(character && publishCharacterFit ? "Save..." : "Save setup");
         for(int i=0;i<3;i++)cleanPlace(tools[i],460.f+i*109,18,103,32);
         cleanPlace(undoButton,802,18,72,32);cleanPlace(redoButton,882,18,72,32);
         cleanPlace(fullIKButton,width-130,18,112,32);

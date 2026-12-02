@@ -4,7 +4,9 @@
 #include "renegade/bridge/CreatorModelImportRecipe.h"
 #include "renegade/bridge/PackageIntegrityService.h"
 #include "renegade/bridge/AssetRegistryService.h"
+#include "renegade/bridge/CollisionService.h"
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <set>
 
@@ -12,11 +14,46 @@ namespace renegade::bridge
 {
     namespace fs = std::filesystem;
 
-    ModelImportCommitResult AdoptStockEnvironmentModel(
-        const fs::path& library, const fs::path& selection,
-        const std::string& projectRoot, const StableId& projectId)
+    void EnsureStockEnvironmentCollision(wi::scene::Scene& scene)
     {
-        ModelImportCommitResult result;
+        // Explicit collision proxies and animated assemblies own their physics.
+        if (scene.rigidbodies.GetCount() || scene.colliders.GetCount() ||
+            scene.armatures.GetCount() || scene.animations.GetCount()) return;
+        using Body = wi::scene::RigidBodyPhysicsComponent;
+        for (size_t i = 0; i < scene.objects.GetCount(); ++i)
+        {
+            const auto entity = scene.objects.GetEntity(i);
+            if (!scene.objects[i].IsRenderable() || !CanAuthorCollisionShape(scene, entity, Body::TRIANGLE_MESH)) continue;
+            if (const auto* component = scene.names.GetComponent(entity))
+            {
+                auto name = component->name;
+                std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c){ return char(std::tolower(c)); });
+                if (name.find("foliage") != std::string::npos || name.find("leaves") != std::string::npos) continue;
+            }
+            auto& body = scene.rigidbodies.Create(entity);
+            body.shape = Body::TRIANGLE_MESH;
+            body.mass = 0;
+            body.friction = 0.85f;
+            auto* metadata = scene.metadatas.GetComponent(entity);
+            if (!metadata) metadata = &scene.metadatas.Create(entity);
+            metadata->int_values.set(StockMeshCollisionKey,1);
+        }
+    }
+
+    StockEnvironmentPreparation::~StockEnvironmentPreparation()
+    {
+        if (!temporaryDirectory.empty())
+        {
+            std::error_code ec;
+            fs::remove_all(temporaryDirectory, ec);
+        }
+    }
+
+    void PrepareStockEnvironmentModel(
+        const fs::path& library, const fs::path& selection,
+        const std::string& projectRoot, const StableId& projectId, StockEnvironmentPreparation& preparation)
+    {
+        auto& result = preparation.result;
         try
         {
             const auto chosen = fs::canonical(selection);
@@ -25,7 +62,7 @@ namespace renegade::bridge
                 *relative.begin() == ".." || relative.extension() != ".rmodel")
             {
                 result.error = "Select a model inside an installed environment pack.";
-                return result;
+                return;
             }
             const auto group = relative.parent_path().filename().u8string();
             const auto pack = relative.begin()->u8string();
@@ -37,11 +74,8 @@ namespace renegade::bridge
                 !std::getline(recipe, expectedHash) || expectedHash.size() != 64)
             {
                 result.error = "The installed model description is invalid.";
-                return result;
+                return;
             }
-            AssetCatalogue catalogue;
-            if (!CreatorAssetWorkflowService().BuildCatalogueSnapshot(projectRoot, projectId, catalogue, result.error))
-                return result;
             const auto sourceFolder = "SourceAssets/Models/" + name;
             const auto bundled = sourceFolder + "/" + name + ".glb";
             const auto sourcePath = fs::is_regular_file(fs::u8path(projectRoot) / fs::u8path(bundled))
@@ -50,7 +84,7 @@ namespace renegade::bridge
             if (fs::is_regular_file(retainedPath))
             {
                 AssetRegistry registry;
-                if (!ReadAssetRegistry(projectRoot, projectId, registry, result.error)) return result;
+                if (!ReadAssetRegistry(projectRoot, projectId, registry, result.error)) return;
                 const auto source = std::find_if(registry.records.begin(), registry.records.end(),
                     [&](const auto& record) { return record.projectRelativePath == sourcePath; });
                 WindowsGamePackageFileDigest retained;
@@ -58,39 +92,37 @@ namespace renegade::bridge
                     DigestWindowsGamePackageFile(retainedPath.generic_u8string(), retained, result.error) &&
                     retained.sha256 == expectedHash)
                 {
-                    for (const auto& entry : catalogue.entries)
-                    {
-                        if (entry.sourceAssetId != source->assetId || !CanPlaceCreatorModelAsset(entry)) continue;
-                        result.assetId = entry.assetId;
-                        result.assetProjectRelativePath = entry.projectRelativePath;
-                        result.succeeded = true;
-                        return result;
-                    }
+                    preparation.request.projectRoot = projectRoot;
+                    preparation.request.projectId = projectId;
+                    preparation.retainedSourceId = source->assetId;
+                    return;
                 }
                 result.error = "A different or unavailable model already uses this source name: " + name;
-                return result;
+                return;
             }
             const auto temp = fs::temp_directory_path() / ("renegade-stock-" + GenerateStableId());
-            if (!fs::create_directory(temp)) { result.error = "Could not stage the selected model."; return result; }
-            struct Cleanup { fs::path path; ~Cleanup(){ std::error_code ec; fs::remove_all(path, ec); } } cleanup{temp};
+            if (!fs::create_directory(temp)) { result.error = "Could not stage the selected model."; return; }
+            preparation.temporaryDirectory = temp;
             const auto glb = temp / (name + ".glb");
             const auto data = chosen.parent_path().parent_path() / "Data";
             std::ofstream out(glb, std::ios::binary);
             while (std::getline(recipe, line))
             {
                 if (line.size() != 64 || line.find_first_not_of("0123456789abcdef") != std::string::npos)
-                { result.error = "Invalid stock model resource reference."; return result; }
+                { result.error = "Invalid stock model resource reference."; return; }
                 std::ifstream in(data / line, std::ios::binary);
                 if (!in || !(out << in.rdbuf()))
-                { result.error = "Could not read the installed geometry or texture for " + name; return result; }
+                { result.error = "Could not read the installed geometry or texture for " + name; return; }
             }
             out.close();
-            if (!recipe.eof() || !out) { result.error = "Could not assemble " + name; return result; }
+            if (!recipe.eof() || !out) { result.error = "Could not assemble " + name; return; }
             WindowsGamePackageFileDigest digest;
-            if (!DigestWindowsGamePackageFile(glb.generic_u8string(), digest, result.error)) return result;
-            if (digest.sha256 != expectedHash) { result.error = "Installed model integrity check failed: " + name; return result; }
-            auto candidate = ModelImportCandidateService().PrepareModel(glb.generic_u8string());
-            if (!candidate.IsReady()) { result.error = candidate.Error(); return result; }
+            if (!DigestWindowsGamePackageFile(glb.generic_u8string(), digest, result.error)) return;
+            if (digest.sha256 != expectedHash) { result.error = "Installed model integrity check failed: " + name; return; }
+            auto& candidate = preparation.candidate;
+            candidate = ModelImportCandidateService().PrepareModel(glb.generic_u8string());
+            if (!candidate.IsReady()) { result.error = candidate.Error(); return; }
+            EnsureStockEnvironmentCollision(*candidate.PeekMutableScene());
             // Normal scene saves can refer to texture files outside the scene archive.
             // Give each embedded GLB image a durable name in the project import transaction.
             std::set<std::string> textures;
@@ -103,7 +135,7 @@ namespace renegade::bridge
                     if (!slot.resource.IsValid() || slot.resource.GetFileData().empty())
                     {
                         result.error = "The stock model is missing texture data for " + slot.name;
-                        return result;
+                        return;
                     }
                     ModelImportDependency image;
                     image.referenceName = slot.name;
@@ -115,21 +147,54 @@ namespace renegade::bridge
                     candidate.RetainMaterialInput(std::move(image));
                 }
             }
-            ModelImportCommitRequest request;
+            auto& request = preparation.request;
             request.projectRoot = projectRoot;
             request.projectId = projectId;
             request.assetName = name;
             request.destinationFolder = folder;
             request.creatorTags = {pack, group};
-            CreatorModelTransformRecipe transform;
-            transform.authored = true; // glTF metres and the supplied assembly origin are intentional.
-            const bool animated = candidate.Summary().animations != 0 || candidate.PeekScene()->armatures.GetCount() != 0;
-            return ModelImportCommitService().CommitModel(request, candidate, transform, animated);
         }
         catch (const fs::filesystem_error& failure)
         {
             result.error = failure.what();
-            return result;
+            return;
         }
     }
+    ModelImportCommitResult CommitStockEnvironmentModel(StockEnvironmentPreparation& preparation)
+    {
+        if (!preparation.retainedSourceId.empty())
+        {
+            AssetCatalogue catalogue;
+            auto& result = preparation.result;
+            if (!CreatorAssetWorkflowService().BuildCatalogueSnapshot(preparation.request.projectRoot,
+                    preparation.request.projectId, catalogue, result.error)) return result;
+            for (const auto& entry : catalogue.entries)
+            {
+                if (entry.sourceAssetId != preparation.retainedSourceId || !CanPlaceCreatorModelAsset(entry)) continue;
+                result.assetId = entry.assetId;
+                result.assetProjectRelativePath = entry.projectRelativePath;
+                result.succeeded = true;
+                return result;
+            }
+            result.error = "The retained model has no placeable project asset.";
+            return result;
+        }
+        if (preparation.result.succeeded || !preparation.result.error.empty() || !preparation.candidate.IsReady())
+            return preparation.result;
+        CreatorModelTransformRecipe transform;
+        transform.authored = true;
+        const auto& candidate = preparation.candidate;
+        const bool animated = candidate.Summary().animations || candidate.PeekScene()->armatures.GetCount();
+        return ModelImportCommitService().CommitModel(preparation.request, preparation.candidate, transform, animated);
+    }
+
+    ModelImportCommitResult AdoptStockEnvironmentModel(
+        const fs::path& library, const fs::path& selection,
+        const std::string& projectRoot, const StableId& projectId)
+    {
+        StockEnvironmentPreparation preparation;
+        PrepareStockEnvironmentModel(library, selection, projectRoot, projectId, preparation);
+        return CommitStockEnvironmentModel(preparation);
+    }
+
 }

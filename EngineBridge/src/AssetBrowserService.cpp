@@ -112,6 +112,15 @@ namespace
 
 namespace renegade::bridge
 {
+    bool AssetBrowserService::IsHiddenBrowserFile(const std::string& filename)
+    {
+        const auto name = Lower(filename);
+        for (const std::string suffix : {".meta", ".thumbnail.png", ".rasset.json"})
+            if (name.size() >= suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0)
+                return true;
+        return false;
+    }
+
     AssetBrowserSnapshot AssetBrowserService::Scan(
         const std::string& projectRoot,
         const std::string& currentFolder,
@@ -246,34 +255,8 @@ namespace renegade::bridge
 
                 const fs::path path = childIterator->path().lexically_normal();
                 const std::string filename = path.filename().u8string();
-                if (!directory && filename.size() >= 5 &&
-                    Lower(filename.substr(filename.size() - 5)) == ".meta")
-                {
+                if (!directory && IsHiddenBrowserFile(filename))
                     continue;
-                }
-                const std::string lowerFilename = Lower(filename);
-                constexpr const char* ThumbnailSuffix = ".thumbnail.png";
-                if (!directory &&
-                    lowerFilename.size() >= std::char_traits<char>::length(ThumbnailSuffix) &&
-                    lowerFilename.compare(
-                        lowerFilename.size() - std::char_traits<char>::length(ThumbnailSuffix),
-                        std::char_traits<char>::length(ThumbnailSuffix),
-                        ThumbnailSuffix) == 0)
-                {
-                    continue;
-                }
-                constexpr const char* ManagedProjectionSuffix = ".rasset.json";
-                if (!directory &&
-                    lowerFilename.size() >=
-                        std::char_traits<char>::length(ManagedProjectionSuffix) &&
-                    lowerFilename.compare(
-                        lowerFilename.size() -
-                            std::char_traits<char>::length(ManagedProjectionSuffix),
-                        std::char_traits<char>::length(ManagedProjectionSuffix),
-                        ManagedProjectionSuffix) == 0)
-                {
-                    continue;
-                }
 
                 AssetEntry entry;
                 entry.name = filename;

@@ -50,6 +50,7 @@ HWND editorWindow;
 namespace { void saveNativePart(Scene&,const fs::path&); }
 fs::path home, projectRoot, requestedModel, presetFile, requestedSetup, requestedArms;
 bool enterRequested = false, leaveRequested = false;
+int inEditorPresetChoice = 0;
 static fs::path choose(bool save,const wchar_t* filter,const wchar_t* ext,const fs::path& dialogProject=projectRoot){
     wchar_t path[32768]={};
     OPENFILENAMEW d={sizeof(d)};

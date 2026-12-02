@@ -21,9 +21,11 @@ inline void ConfigureWeatherDiagnostic(wi::scene::Scene& scene){
     bridge::LightningAuthoringState light;
     light.mode=which=="sheet"?bridge::LightningMode::Sheet:
                which=="fork"?bridge::LightningMode::Fork:
-               (which=="both" || which=="storm")?bridge::LightningMode::Both:bridge::LightningMode::Off;
+               (which=="both" || which=="both-clear" || which=="storm")?bridge::LightningMode::Both:bridge::LightningMode::Off;
     light.sheetPerMinute=20;light.forkPerMinute=20;light.distanceDelay=false;
     for(auto* w:{&scene.weather,&scene.weathers[0]}){bridge::ApplyWeather(*w,sky);bridge::ApplyPrecipitation(*w,rain);}
+    if (which=="both" || which=="both-clear")
+        for(auto* w:{&scene.weather,&scene.weathers[0]}) w->SetVolumetricClouds(which=="both");
     bridge::StoreLightning(scene,scene.weathers.GetEntity(0),light);
 }
 inline void RecordWeatherDiagnostic(const wi::scene::Scene& scene,float dt){

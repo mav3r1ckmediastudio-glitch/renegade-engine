@@ -13,6 +13,7 @@
 #include <cctype>
 #include <filesystem>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <utility>
 
@@ -105,9 +106,95 @@ namespace renegade::studio
     void CreatorAssetStudioChrome::Create()
     {
         RenegadeStudioChrome::Create();
+        IndexInstalledAssets();
         CreateCreatorAssetControls();
         creatorAssetRefreshPending_ = true;
         creatorAssetCatalogueDirty_ = true;
+    }
+
+    void CreatorAssetStudioChrome::IndexInstalledAssets()
+    {
+        const auto content = fs::u8path(wi::helper::GetExecutablePath()).parent_path() / "Content";
+        std::set<std::string> folders;
+        for (const auto& library : {"EnvironmentPacks", "Vehicles", "WeaponEditor/Stock"})
+        {
+            std::error_code ec;
+            const auto root = content / library;
+            fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end;
+            while (!ec && it != end)
+            {
+                const auto path = it->path();
+                if (it->is_directory(ec) && path.filename() == "Data") it.disable_recursion_pending();
+                const auto ext = path.extension();
+                if (ext == ".rmodel" || ext == ".rvehicle" || ext == ".weaponprefab" || ext == ".rcharprefab")
+                {
+                    const auto group = ext == ".rmodel" ? "Environments" : ext == ".rvehicle" ? "Vehicles" : "Weapons";
+                    auto key = fs::path("Stock") / group / path.lexically_relative(root);
+                    AssetCard card;
+                    card.relativePath = key.generic_u8string();
+                    card.name = ext == ".rcharprefab" ? "SG553 Rifle Soldier" : path.stem().u8string();
+                    card.typeLabel = ext == ".rmodel" ? "MODEL" : ext == ".rvehicle" ? "VEHICLE" : ext == ".rcharprefab" ? "CHARACTER" : "WEAPON PICKUP";
+                    installedAssets_.push_back(std::move(card));
+                    for (auto folder = key.parent_path(); !folder.empty(); folder = folder.parent_path())
+                        folders.insert(folder.generic_u8string());
+                }
+                it.increment(ec);
+            }
+        }
+        const std::set<fs::path> mediaExtensions = {".png",".jpg",".jpeg",".tga",".dds",".svg",
+            ".wav",".ogg",".mp4",".ttf",".lua",".glb",".wiscene"};
+        for (const auto& library : {"Audio","UI","ScriptLibrary","Particles","terrain","luts","Models",
+                "river","waterfall","weather","WeaponEditor/FlashEffects"})
+        {
+            std::error_code ec;
+            fs::recursive_directory_iterator it(content/library,fs::directory_options::skip_permission_denied,ec), end;
+            for (; !ec && it!=end; it.increment(ec))
+            {
+                const auto& item = *it;
+                if (!item.is_regular_file(ec)) continue;
+                const auto& source = item.path();
+                const bool uiPackage = source.filename()=="renegade-ui-package.json";
+                if (!uiPackage && !mediaExtensions.count(source.extension())) continue;
+                const auto key = fs::path("Stock/Resources") / source.lexically_relative(content);
+                AssetCard card;
+                card.relativePath = key.generic_u8string();
+                card.name = uiPackage ? source.parent_path().filename().u8string() : source.stem().u8string();
+                card.typeLabel = uiPackage ? "UI PREFAB" : UpperAscii(source.extension().u8string().substr(1));
+                installedAssets_.push_back(std::move(card));
+                for (auto folder=key.parent_path(); !folder.empty(); folder=folder.parent_path())
+                    folders.insert(folder.generic_u8string());
+            }
+        }
+        for (const auto& key : folders)
+        {
+            const auto folder = fs::u8path(key);
+            installedFolders_.push_back({key == "Stock" ? "Stock Assets" : folder.filename().u8string(),
+                key, static_cast<int>(std::count(key.begin(), key.end(), '/')), false});
+        }
+        std::sort(installedAssets_.begin(), installedAssets_.end(), [](const auto& a, const auto& b) {
+            return a.relativePath < b.relativePath;
+        });
+    }
+
+    const RenegadeStudioChrome::AssetCard* CreatorAssetStudioChrome::InstalledCard(const std::string& path) const
+    {
+        const auto it = std::lower_bound(installedAssets_.begin(), installedAssets_.end(), path,
+            [](const AssetCard& card, const std::string& key){ return card.relativePath < key; });
+        return it != installedAssets_.end() && it->relativePath == path ? &*it : nullptr;
+    }
+
+    bool CreatorAssetStudioChrome::BrowseInstalledFolder(const std::string& path)
+    {
+        installedSelection_.clear();
+        if (std::none_of(installedFolders_.begin(), installedFolders_.end(),
+            [&](const AssetFolderRow& row){ return row.relativePath == path; }))
+        {
+            installedFolder_.clear();
+            return false;
+        }
+        installedFolder_ = path;
+        creatorAssetRefreshPending_ = true;
+        return true;
     }
 
     void CreatorAssetStudioChrome::SetLayout(const float width, const float height)
@@ -165,6 +252,17 @@ namespace renegade::studio
         RenegadeStudioChrome::OnAssetBrowserItemSelected(
             [this, callback = std::move(callback)](const std::string& path) mutable
             {
+                if (const auto* card = InstalledCard(path))
+                {
+                    installedSelection_ = path;
+                    creatorSelectedAssetId_.clear();
+                    creatorSelectedAssetPath_.clear();
+                    SetStatusText("STOCK ASSET // " + card->name +
+                        (path.rfind("Stock/Resources/",0)==0 ? " // USE IN PROJECT" : " // DRAG TO THE SCENE OR CHOOSE PLACE"));
+                    return;
+                }
+                if (path == "Stock" || path.rfind("Stock/", 0) == 0) { BrowseInstalledFolder(path); return; }
+                installedSelection_.clear();
                 if (!SelectCreatorAsset(path) && callback)
                     callback(path);
             });
@@ -189,6 +287,11 @@ namespace renegade::studio
         RenegadeStudioChrome::OnAssetBrowserItemDropped(
             [this](const std::string& path, const float x, const float y)
             {
+                if (InstalledCard(path))
+                {
+                    if (onInstalledAssetUse) onInstalledAssetUse(path, true, x, y);
+                    return;
+                }
                 if (!SelectCreatorAsset(path) ||
                     !bridge::IsValidStableId(creatorSelectedAssetId_) ||
                     !creatorAssetDropped_)
@@ -664,7 +767,12 @@ namespace renegade::studio
                     session->Selection().SelectedEntity()) != wi::ecs::INVALID_ENTITY;
             }
         }
-        if (textureProduct)
+        if (installedSelection_.rfind("Stock/Resources/",0)==0)
+        {
+            creatorAssetPlaceButton_.SetText("USE");
+            creatorAssetPlaceButton_.SetTooltip("Use the selected stock resource in this project.");
+        }
+        else if (textureProduct)
         {
             creatorAssetPlaceButton_.SetText("ASSIGN BASE");
             creatorAssetPlaceButton_.SetTooltip(
@@ -676,7 +784,7 @@ namespace renegade::studio
             creatorAssetPlaceButton_.SetTooltip(
                 "Place the selected registered model .rasset without reconverting its source.");
         }
-        creatorAssetPlaceButton_.SetEnabled(modelProduct || textureAssignable);
+        creatorAssetPlaceButton_.SetEnabled(!installedSelection_.empty() || modelProduct || textureAssignable);
         creatorAssetSaveTagsButton_.SetEnabled(registered);
         creatorAssetMoveButton_.SetEnabled(modelProduct && selected->type != bridge::AssetType::Player);
         creatorAssetMoveButton_.Update(canvas,dt);
@@ -791,7 +899,7 @@ namespace renegade::studio
         std::vector<AssetCard> cards;
         creatorVisibleAssetPaths_.clear();
         creatorVisibleThumbnailPaths_.clear();
-        if (!globalSearch)
+        if (!globalSearch && installedFolder_.empty())
         {
             for (const auto& existing : creatorFilesystemAssets_)
             {
@@ -804,6 +912,7 @@ namespace renegade::studio
         }
         for (const auto& entry : matches)
         {
+            if (!globalSearch && !installedFolder_.empty()) continue;
             if (!globalSearch && ParentPath(entry.projectRelativePath) !=
                     fs::u8path(creatorCurrentPath_).lexically_normal().generic_u8string())
                 continue;
@@ -836,8 +945,42 @@ namespace renegade::studio
             creatorVisibleAssetPaths_.push_back(card.relativePath);
             cards.push_back(std::move(card));
         }
-        RenegadeStudioChrome::SetAssetBrowserData(
-            creatorFilesystemFolders_, std::move(cards), creatorCurrentPath_);
+        auto folders = creatorFilesystemFolders_;
+        if (!installedFolder_.empty())
+            for (auto& folder : folders) folder.selected = false;
+        std::vector<AssetFolderRow> stockRows;
+        for (auto folder : installedFolders_)
+        {
+            const auto parent = ParentPath(folder.relativePath);
+            if (folder.relativePath != "Stock" && (installedFolder_.empty() ||
+                (parent != installedFolder_ && installedFolder_.rfind(parent+"/",0)!=0))) continue;
+            folder.selected = folder.relativePath == installedFolder_;
+            stockRows.push_back(folder);
+            const bool top = folder.relativePath == "Stock" && installedFolder_.empty() && creatorCurrentPath_ == "Content";
+            if (!globalSearch && (top || (!installedFolder_.empty() && ParentPath(folder.relativePath) == installedFolder_)))
+            {
+                AssetCard card;
+                card.name = folder.name; card.relativePath = folder.relativePath; card.directory = true;
+                cards.insert(cards.begin(), card);
+                creatorVisibleAssetPaths_.insert(creatorVisibleAssetPaths_.begin(), card.relativePath);
+            }
+        }
+        folders.insert(folders.begin(), stockRows.begin(), stockRows.end());
+        const auto needle = UpperAscii(query.text);
+        for (const auto& card : installedAssets_)
+        {
+            if (globalSearch ? UpperAscii(card.relativePath).find(needle) == std::string::npos :
+                ParentPath(card.relativePath) != installedFolder_) continue;
+            if (creatorAssetStateFilter_>1 || creatorAssetRigFilter_) continue;
+            if (creatorAssetFormatFilter_ && UpperAscii(query.sourceFormat) != card.typeLabel &&
+                !(query.sourceFormat=="glb" && card.typeLabel=="MODEL")) continue;
+            cards.push_back(card);
+            creatorVisibleAssetPaths_.push_back(card.relativePath);
+        }
+        if (!installedSelection_.empty() && std::find(creatorVisibleAssetPaths_.begin(), creatorVisibleAssetPaths_.end(),
+            installedSelection_) == creatorVisibleAssetPaths_.end()) installedSelection_.clear();
+        RenegadeStudioChrome::SetAssetBrowserData(folders, std::move(cards),
+            installedFolder_.empty() ? creatorCurrentPath_ : installedFolder_);
         wi::backlog::post("[IMPORT-PERF] browser cards and thumbnails ms=" + std::to_string(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - browserStarted).count()));
 
         // Warm the first visible page worth of placeable model products before
@@ -850,7 +993,7 @@ namespace renegade::studio
             fs::u8path(creatorCurrentPath_).lexically_normal().generic_u8string();
         for (const auto& entry : matches)
         {
-            if (warmedPlacements >= CreatorPlacementWarmLimit)
+            if (!installedFolder_.empty() || warmedPlacements >= CreatorPlacementWarmLimit)
                 break;
             if (!globalSearch &&
                 ParentPath(entry.projectRelativePath) != normalizedCurrentPath)
@@ -961,6 +1104,11 @@ namespace renegade::studio
 
     void CreatorAssetStudioChrome::PlaceSelectedCreatorAsset()
     {
+        if (!installedSelection_.empty() && onInstalledAssetUse)
+        {
+            onInstalledAssetUse(installedSelection_, false, 0, 0);
+            return;
+        }
         auto* session = bridge::StudioSession::Current();
         if (session == nullptr || !session->Projects().HasProject() ||
             !bridge::IsValidStableId(creatorSelectedAssetId_))

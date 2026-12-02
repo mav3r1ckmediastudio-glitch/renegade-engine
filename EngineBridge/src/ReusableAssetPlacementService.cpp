@@ -1,3 +1,4 @@
+#include "renegade/bridge/StockEnvironmentModel.h"
 #include "renegade/bridge/ReusableAssetService.h"
 #include "WisceneEmbeddedResources.h"
 
@@ -84,21 +85,20 @@ namespace renegade::bridge
             std::string& error)
         {
             bytes.clear();
-            std::ifstream stream(path, std::ios::binary);
-            if (!stream)
+            std::ifstream stream(path, std::ios::binary | std::ios::ate);
+            const auto length = stream.tellg();
+            if (length < 0 || static_cast<uint64_t>(length) > bytes.max_size())
             {
-                error = "Could not read registered reusable asset: " +
-                    path.generic_u8string();
+                error = "Could not read registered reusable asset: " + path.generic_u8string();
                 return false;
             }
-            bytes.assign(
-                std::istreambuf_iterator<char>(stream),
-                std::istreambuf_iterator<char>());
-            if (!stream && !stream.eof())
+            bytes.resize(static_cast<size_t>(length));
+            stream.seekg(0);
+            if ((!bytes.empty() && !stream.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))) ||
+                stream.peek() != std::char_traits<char>::eof() || stream.bad())
             {
                 bytes.clear();
-                error = "Could not read complete registered reusable asset: " +
-                    path.generic_u8string();
+                error = "Could not read complete registered reusable asset: " + path.generic_u8string();
                 return false;
             }
             error.clear();
@@ -357,6 +357,28 @@ namespace renegade::bridge
             return prepared;
         }
         archive.Close();
+        // Alpha stock buildings already saved as project assets predate the collision defaults.
+        // Recognize the original package namespace and its tagged GLB geometry.
+        const auto packFolder = fs::u8path(productRecord->projectRelativePath).parent_path().parent_path();
+        if (prepared.scene_->rigidbodies.GetCount() == 0 && packFolder.parent_path() == "Content/Models")
+        {
+            const auto pack = packFolder.filename().u8string();
+            if (pack=="Canopy Village" || pack=="Kestrel Station" || pack=="Medieval Docks" || pack=="Moonlit Ruins")
+            {
+                std::string tag=pack;
+                std::transform(tag.begin(),tag.end(),tag.begin(),[](unsigned char c){return char(std::tolower(c));});
+                AssetCatalogueMetadataDocument metadata;
+                std::string detail;
+                if (ReadAssetCatalogueMetadata(request.projectRoot,request.projectId,metadata,detail))
+                {
+                    const auto entry=std::find_if(metadata.records.begin(),metadata.records.end(),
+                        [&](const auto& record){return record.assetId==request.assetId;});
+                    if (entry!=metadata.records.end() &&
+                        std::find(entry->creatorTags.begin(),entry->creatorTags.end(),tag)!=entry->creatorTags.end())
+                        EnsureStockEnvironmentCollision(*prepared.scene_);
+                }
+            }
+        }
         const auto sceneDone = std::chrono::steady_clock::now();
 
         // Character classification belongs to the durable import recipe, not

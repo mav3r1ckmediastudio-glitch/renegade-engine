@@ -4,6 +4,7 @@
 #include "renegade/bridge/ProjectService.h"
 #include "renegade/bridge/ReusableAssetInstanceService.h"
 #include "renegade/bridge/CommandService.h"
+#include "renegade/bridge/CollisionService.h"
 #include "renegade/bridge/PlayerService.h"
 #include "renegade/bridge/StockVehiclePrefab.h"
 #include "renegade/bridge/VehiclePhysicsService.h"
@@ -12,6 +13,7 @@
 #include "renegade/bridge/SceneDocumentService.h"
 #include <Windows.h>
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <iostream>
 #include <set>
@@ -165,7 +167,9 @@ int main(int argc, char** argv)
     const bool docks = mode == "docks", fullCastle = mode == "castle-full";
     const bool castle = mode == "castle" || fullCastle;
     const bool vehicles = mode == "vehicles";
-    if (!vehicles && !docks && !castle && mode != "canopy") return 2;
+    const bool profile = mode == "profile-project";
+    const bool house = mode == "round-house";
+    if (!vehicles && !docks && !castle && !house && !profile && mode != "canopy") return 2;
     const std::string pack = castle ? "Moonlit Ruins" : docks ? "Medieval Docks" : "Canopy Village";
     const auto root = fs::absolute(fs::u8path(argv[1]));
     const auto library = fs::absolute(fs::u8path(argv[2]));
@@ -185,6 +189,29 @@ int main(int argc, char** argv)
         wi::initializer::InitializeComponentsImmediate();
         struct Drain { ~Drain(){ while(wi::renderer::IsPipelineCreationActive()) Sleep(10);
             wi::graphics::GetDevice()->WaitForGPU(); } } drain;
+        if (profile)
+        {
+            ProjectMetadata project;
+            std::string error;
+            Check(ProjectService().InspectProject(library.u8string(),project,error),error);
+            CreatorAssetWorkflowService workflow;
+            for (int i=0;i<3;++i)
+            {
+                const auto begin=std::chrono::steady_clock::now();
+                AssetCatalogue catalog;
+                Check(workflow.BuildCatalogueSnapshot(project.rootPath,project.projectId,catalog,error),error);
+                auto end=std::chrono::steady_clock::now();
+                const auto ms=[](auto d){return std::chrono::duration<double,std::milli>(d).count();};
+                auto file=std::find_if(catalog.entries.begin(),catalog.entries.end(),[](const auto& entry){
+                    return fs::u8path(entry.projectRelativePath).filename()=="P03_Two_Storey_Round_House.rasset";});
+                Check(file!=catalog.entries.end(),"round house unavailable");
+                auto ready=workflow.PrepareModelPlacement(project.rootPath,project.projectId,file->assetId);
+                Check(ready.IsReady(),ready.Result().error);
+                std::cout<<"sample "<<i<<" catalogue_ms="<<ms(end-begin)<<" placement_ms="<<ms(std::chrono::steady_clock::now()-end)
+                         <<" entries="<<catalog.entries.size()<<" collision_bodies="<<ready.PeekScene()->rigidbodies.GetCount()<<std::endl;
+            }
+            return 0;
+        }
         wi::scene::Scene scene;
         Check(CreateEnvironment(scene, WeatherState{}, "Environment") != wi::ecs::INVALID_ENTITY, "Missing sky");
         if (vehicles) {
@@ -217,10 +244,10 @@ int main(int argc, char** argv)
             body.mass = 0;
             body.shape = wi::scene::RigidBodyPhysicsComponent::TRIANGLE_MESH;
         }
-        if (docks || castle || vehicles)
+        if (docks || castle || vehicles || house)
         {
             TransformState start;
-            start.translation = vehicles ? XMFLOAT3(13.8f,.15f,9) : castle ? XMFLOAT3(0,.15f,-2) : XMFLOAT3(1,.10f,.65f);
+            start.translation = house ? XMFLOAT3(2.7f,.15f,0) : vehicles ? XMFLOAT3(13.8f,.15f,9) : castle ? XMFLOAT3(0,.15f,-2) : XMFLOAT3(1,.10f,.65f);
             CreatePlayerStartCommand marker(scene, start);
             Check(marker.Execute(), "Could not place the walkthrough start");
         }
@@ -231,7 +258,7 @@ int main(int argc, char** argv)
         Check(projects.CreateProject(root.generic_u8string(), castle ? "CastleReview" : docks ? "DockReview" : "CanopyReview", seed), projects.LastError());
         const auto project = projects.CurrentProject();
         using Layout = std::vector<std::pair<std::string,XMFLOAT3>>;
-        const Layout entries = fullCastle ? Layout{{"Assemblies/Ashenward Castle", {0,0,0}}} : castle ? Layout{
+        const Layout entries = house ? Layout{{"Buildings/P03_Two_Storey_Round_House",{0,0,0}}} : fullCastle ? Layout{{"Assemblies/Ashenward Castle", {0,0,0}}} : castle ? Layout{
             {"Modules/Portal SixMetre Intact", {0,0,0}},
             {"Modules/Wall SixMetre Intact", {5.5f,0,0}},
             {"Assemblies/West watchtower", {-18,0,22}},
@@ -313,6 +340,162 @@ int main(int argc, char** argv)
         Check(instances.size() == ids.size(), "Unexpected instance count after reopen");
         for (const auto& i : instances) Check(ids.erase(i.assetId) == 1, "Unexpected asset ID");
         Check(ids.empty(), "Lost placed asset");
+        if (house)
+        {
+            wi::physics::SetSimulationEnabled(true);
+            for (int frame=0;frame<8;++frame) reopened.Update(1.f/60.f);
+            size_t walls=0, floors=0, stairs=0, openings=0;
+            XMFLOAT3 floorPoint{}, wallDirection{}, exteriorDirection{};
+            float exteriorWallRadius=0;
+            const auto hitName=[&](const XMFLOAT3& origin,const XMFLOAT3& dir,float distance) {
+                auto hit=wi::physics::Intersects(reopened,wi::primitive::Ray(origin,dir,0,distance));
+                const auto* name=reopened.names.GetComponent(hit.entity);
+                return name ? name->name : std::string{};
+            };
+            for (int n=0;n<72;++n)
+            {
+                const auto angle=n*DirectX::XM_2PI/72.f;
+                const float x=std::cos(angle), z=std::sin(angle);
+                const auto wall=hitName({5*x,1.3f,5*z},{-x,0,-z},2.2f);
+                if (wall.find("Wall")!=std::string::npos) { ++walls; wallDirection={x,0,z}; }
+                if (!exteriorWallRadius)
+                {
+                    const auto hit=wi::physics::Intersects(reopened,wi::primitive::Ray(
+                        XMFLOAT3(8*x,1.25f,8*z),XMFLOAT3(-x,0,-z),0,5.3f));
+                    const auto* target=reopened.names.GetComponent(hit.entity);
+                    if (target && target->name.find("Wall")!=std::string::npos &&
+                        hitName({8*x,.45f,8*z},{-x,0,-z},5.3f).find("Wall")!=std::string::npos)
+                    {
+                        exteriorWallRadius=hit.position.x*x+hit.position.z*z;
+                        exteriorDirection={x,0,z};
+                    }
+                }
+                if (wall.empty()) ++openings;
+                const auto floor=hitName({2.8f*x,3.8f,2.8f*z},{0,-1,0},1.2f);
+                if (floor.find("Floor")!=std::string::npos) { ++floors; floorPoint={2.8f*x,3.4f,2.8f*z}; }
+            }
+            // Probe the actual tread positions on each of the three curved stair
+            // modules. A ray from above the eaves can hit the roof or decking first.
+            for (size_t i=0;i<reopened.objects.GetCount();++i)
+            {
+                const auto entity=reopened.objects.GetEntity(i);
+                const auto* name=reopened.names.GetComponent(entity);
+                if (!name || name->name.find("Stair")==std::string::npos) continue;
+                const auto* mesh=reopened.meshes.GetComponent(reopened.objects[i].meshID);
+                const auto world=reopened.transforms.GetComponent(entity)->GetWorldMatrix();
+                for (size_t j=0;mesh && j+2<mesh->indices.size();j+=3)
+                {
+                    const auto vertex=[&](size_t k) {
+                        return XMVector3TransformCoord(XMLoadFloat3(&mesh->vertex_positions[mesh->indices[j+k]]),world);
+                    };
+                    const auto a=vertex(0), b=vertex(1), c=vertex(2);
+                    const auto normal=XMVector3Normalize(XMVector3Cross(b-a,c-a));
+                    if (std::abs(XMVectorGetY(normal))<.85f) continue;
+                    XMFLOAT3 sample;
+                    XMStoreFloat3(&sample,(a+b+c)/3.f);
+                    sample.y+=.07f;
+                    if (hitName(sample,{0,-1,0},.14f)==name->name) {++stairs;break;}
+                }
+            }
+            std::cout<<"round house Jolt queries: walls="<<walls<<" upper floor="<<floors
+                     <<" stairs="<<stairs<<" openings="<<openings<<std::endl;
+            Check(walls && floors && stairs==3 && openings && exteriorWallRadius>0,"Round house lacks playable triangle geometry after save/reopen.");
+
+            const auto verifyPlayer = [&](wi::scene::Scene& testScene) {
+                auto start = ResolvePlayerStart(testScene).start;
+                if (!start.IsValid())
+                {
+                    CreatePlayerStartCommand createStart(testScene, {});
+                    Check(createStart.Execute(), "Could not create player start");
+                    start = ResolvePlayerStart(testScene).start;
+                }
+                start.transform.translation = floorPoint;
+                RuntimePlayerState player;
+                Check(SpawnRuntimePlayer(testScene,start,player,error),error);
+                for (int frame=0; frame<90; ++frame) testScene.Update(1.f/60.f);
+                auto* body=testScene.rigidbodies.GetComponent(player.entity);
+                const auto pos=testScene.transforms.GetComponent(player.entity)->GetPosition();
+                std::cout<<"Player on upper floor y="<<pos.y<<std::endl;
+                Check(body && wi::physics::IsCharacterGroundSupported(*body) && pos.y>2.8f && pos.y<3.5f,
+                      "Runtime player fell through upper floor");
+                DespawnRuntimePlayer(testScene,player);
+                start.transform.translation = {2.65f*wallDirection.x,0.35f,2.65f*wallDirection.z};
+                Check(SpawnRuntimePlayer(testScene,start,player,error),error);
+                for (int frame=0; frame<35; ++frame) testScene.Update(1.f/60.f);
+                player.yaw = std::atan2(wallDirection.x,wallDirection.z);
+                PlayerInputFrame input;
+                input.moveForward = 1;
+                for (int frame=0; frame<90; ++frame)
+                {
+                    Check(UpdateRuntimePlayer(testScene,player,input),"Runtime player movement failed");
+                    testScene.Update(1.f/60.f);
+                }
+                const auto stopped=testScene.transforms.GetComponent(player.entity)->GetPosition();
+                const auto radius=stopped.x*wallDirection.x+stopped.z*wallDirection.z;
+                std::cout<<"Player after 1.5 s walking at wall: radius="<<radius<<" y="<<stopped.y<<std::endl;
+                Check(radius>2.7f && radius<3.9f && stopped.y>-.4f && stopped.y<1.2f,
+                      "Runtime player crossed the wall or failed to approach it");
+                DespawnRuntimePlayer(testScene,player);
+
+                const auto ground=testScene.Entity_CreateCube("QA approach ground");
+                auto& groundTransform=*testScene.transforms.GetComponent(ground);
+                groundTransform.Scale(XMFLOAT3(12,.5f,12));
+                groundTransform.Translate(XMFLOAT3(0,-.56f,0));
+                groundTransform.UpdateTransform();
+                auto& groundBody=testScene.rigidbodies.Create(ground);
+                groundBody.mass=0;
+                groundBody.shape=wi::scene::RigidBodyPhysicsComponent::TRIANGLE_MESH;
+                start.transform.translation={7.5f*exteriorDirection.x,.15f,7.5f*exteriorDirection.z};
+                Check(SpawnRuntimePlayer(testScene,start,player,error),error);
+                for (int frame=0; frame<35; ++frame) testScene.Update(1.f/60.f);
+                player.yaw=std::atan2(-exteriorDirection.x,-exteriorDirection.z);
+                for (int frame=0;frame<90;++frame)
+                {
+                    Check(UpdateRuntimePlayer(testScene,player,input),"Runtime player could not approach from outside");
+                    testScene.Update(1.f/60.f);
+                }
+                const auto outside=testScene.transforms.GetComponent(player.entity)->GetPosition();
+                const auto exteriorRadius=outside.x*exteriorDirection.x+outside.z*exteriorDirection.z;
+                std::cout<<"Player approaching from outside: radius="<<exteriorRadius<<" wall="<<exteriorWallRadius<<" y="<<outside.y<<std::endl;
+                Check(exteriorRadius>exteriorWallRadius-.1f && exteriorRadius<exteriorWallRadius+1.2f && outside.y>-.4f,
+                      "Exterior wall failed to stop the incoming player");
+                DespawnRuntimePlayer(testScene,player);
+                testScene.Entity_Remove(ground);
+            };
+            verifyPlayer(reopened);
+
+            // Recreate the alpha product with no child bodies and author a
+            // triangle through the same prefab-root command as the inspector.
+            const auto rootEntity = instances.front().instanceRoot;
+            CollisionState triangle;
+            triangle.shape = wi::scene::RigidBodyPhysicsComponent::TRIANGLE_MESH;
+            triangle.mass = 0;
+            const size_t defaults = reopened.rigidbodies.GetCount();
+            CreateCollisionCommand replaceDefaults(reopened,rootEntity,triangle);
+            Check(replaceDefaults.Execute() && reopened.rigidbodies.GetCount()==1,
+                  "Explicit root collision retained duplicate generated child bodies");
+            replaceDefaults.Undo();
+            Check(reopened.rigidbodies.GetCount()==defaults,"Undo failed to restore stock collisions");
+            reopened.rigidbodies.Clear();
+            CreateCollisionCommand author(reopened,rootEntity,triangle);
+            Check(author.Execute(),"Triangle Mesh on the whole house was refused");
+            author.Undo();
+            Check(!reopened.objects.Contains(rootEntity),"Undo retained generated root geometry");
+            Check(author.Execute(),"Redo whole-house Triangle Mesh failed");
+            RemoveCollisionCommand remove(reopened,rootEntity);
+            Check(remove.Execute() && !reopened.objects.Contains(rootEntity),"Remove retained triangle proxy");
+            remove.Undo();
+            const auto explicitSave=(root/"AuthoredHouse.wiscene").u8string();
+            Save(reopened,explicitSave);
+            wi::scene::Scene authored;
+            wi::Archive authoredArchive(explicitSave,true);
+            authored.Serialize(authoredArchive);
+            for (int frame=0;frame<8;++frame) authored.Update(1.f/60.f);
+            auto wall=wi::physics::Intersects(authored,wi::primitive::Ray(
+                XMFLOAT3(5*wallDirection.x,1.3f,5*wallDirection.z),XMFLOAT3(-wallDirection.x,0,-wallDirection.z),0,2.2f));
+            Check(wall.entity!=wi::ecs::INVALID_ENTITY,"Explicit triangle mesh lost exterior wall");
+            verifyPlayer(authored);
+        }
         std::cout << "PASS native project placement, repeat adoption, undo/redo and save/reopen" << std::endl;
         return 0;
     }

@@ -132,6 +132,72 @@ namespace
         return false;
     }
 
+    constexpr const char* TriangleProxyKey = "renegade.collision.wrapper_triangle_proxy";
+
+    void RemoveTriangleProxy(wi::scene::Scene& scene, wi::ecs::Entity root)
+    {
+        auto* metadata = scene.metadatas.GetComponent(root);
+        if (!metadata || !metadata->int_values.has(TriangleProxyKey)) return;
+        scene.objects.Remove(root);
+        scene.meshes.Remove(root);
+        metadata->int_values.erase(TriangleProxyKey);
+    }
+
+    // Jolt reads triangle geometry from the rigid body's own object. Prefab
+    // placement roots have only a transform; assemble their children locally
+    // so open doorways and the upper floor retain their authored topology.
+    bool PrepareTriangleProxy(wi::scene::Scene& scene, wi::ecs::Entity root)
+    {
+        if (scene.objects.Contains(root)) return true;
+        if (!IsReusableAssetWrapper(scene, root) || scene.meshes.Contains(root)) return false;
+        wi::scene::MeshComponent combined;
+        for (size_t i = 0; i < scene.objects.GetCount(); ++i)
+        {
+            const auto& object = scene.objects[i];
+            const auto entity = scene.objects.GetEntity(i);
+            if (!object.IsRenderable() || !scene.Entity_IsDescendant(entity, root)) continue;
+            const auto* mesh = scene.meshes.GetComponent(object.meshID);
+            XMMATRIX local;
+            if (!mesh || mesh->indices.empty() || !RelativeMatrixToTarget(scene, entity, root, local)) continue;
+            const auto base = static_cast<uint32_t>(combined.vertex_positions.size());
+            for (const auto& vertex : mesh->vertex_positions)
+            {
+                XMFLOAT3 transformed;
+                XMStoreFloat3(&transformed, XMVector3TransformCoord(XMLoadFloat3(&vertex), local));
+                combined.vertex_positions.push_back(transformed);
+            }
+            uint32_t first = 0, last = 0;
+            mesh->GetLODSubsetRange(0, first, last);
+            const bool mirrored = XMVectorGetX(XMMatrixDeterminant(local)) < 0;
+            for (size_t j = first; j < last; ++j)
+            {
+                const auto& subset = mesh->subsets[j];
+                const size_t stop = size_t(subset.indexOffset) + subset.indexCount;
+                if (stop > mesh->indices.size()) return false;
+                for (size_t k = subset.indexOffset; k + 2 < stop; k += 3)
+                {
+                    for (int corner : {0, mirrored ? 2 : 1, mirrored ? 1 : 2})
+                    {
+                        auto index = mesh->indices[k+corner];
+                        if (index >= mesh->vertex_positions.size()) return false;
+                        combined.indices.push_back(base + index);
+                    }
+                }
+            }
+        }
+        if (combined.indices.empty()) return false;
+        combined.subsets.emplace_back().indexCount = static_cast<uint32_t>(combined.indices.size());
+        combined.CreateRenderData();
+        auto& mesh = scene.meshes.Create(root);
+        mesh = std::move(combined);
+        auto& object = scene.objects.Create(root);
+        object.meshID = root;
+        object.SetRenderable(false);
+        object.SetCastShadow(false);
+        scene.metadatas.GetComponent(root)->int_values.set(TriangleProxyKey,1);
+        return true;
+    }
+
     bool MeasureTargetGeometryBounds(
         const wi::scene::Scene& scene,
         const wi::ecs::Entity target,
@@ -397,6 +463,8 @@ namespace renegade::bridge
             return CollisionTargetStatus::Supported;
 
         const auto* object = scene.objects.GetComponent(entity);
+        if (!object && shape == Shape::TRIANGLE_MESH && IsReusableAssetWrapper(scene, entity))
+            return CollisionTargetStatus::Supported;
         if (object == nullptr || object->meshID == wi::ecs::INVALID_ENTITY)
             return CollisionTargetStatus::MissingMesh;
         const auto* mesh = scene.meshes.GetComponent(object->meshID);
@@ -568,15 +636,47 @@ namespace renegade::bridge
         {
             return false;
         }
+        if (initial_.shape == wi::scene::RigidBodyPhysicsComponent::TRIANGLE_MESH &&
+            !PrepareTriangleProxy(*scene_, entity_)) return false;
+        replacedStockBodies_.clear();
+        if (IsReusableAssetWrapper(*scene_,entity_))
+        {
+            for (size_t i = 0; i < scene_->rigidbodies.GetCount(); ++i)
+            {
+                const auto child = scene_->rigidbodies.GetEntity(i);
+                const auto* metadata = scene_->metadatas.GetComponent(child);
+                if (metadata && metadata->int_values.has(StockMeshCollisionKey) &&
+                    ResolveCollisionAuthoringTarget(*scene_,child) == entity_)
+                {
+                    replacedStockBodies_.emplace_back(child,scene_->rigidbodies[i]);
+                    replacedStockBodies_.back().second.physicsobject.reset();
+                }
+            }
+            for (const auto& body : replacedStockBodies_) scene_->rigidbodies.Remove(body.first);
+        }
         auto& rigidbody = scene_->rigidbodies.Create(entity_);
-        ApplyCollision(rigidbody, initial_);
+        auto state = initial_;
+        if (state.shape == wi::scene::RigidBodyPhysicsComponent::TRIANGLE_MESH && IsReusableAssetWrapper(*scene_,entity_))
+            state.mass = 0;
+        ApplyCollision(rigidbody, state);
         return true;
     }
 
     void CreateCollisionCommand::Undo()
     {
         if (scene_ != nullptr)
+        {
             scene_->rigidbodies.Remove(entity_);
+            RemoveTriangleProxy(*scene_,entity_);
+            for (const auto& body : replacedStockBodies_)
+            {
+                if (!scene_->transforms.Contains(body.first) || scene_->rigidbodies.Contains(body.first)) continue;
+                auto& restored = scene_->rigidbodies.Create(body.first);
+                restored = body.second;
+                restored.SetRefreshParametersNeeded(true);
+            }
+            replacedStockBodies_.clear();
+        }
     }
 
     SetCollisionCommand::SetCollisionCommand(
@@ -623,7 +723,15 @@ namespace renegade::bridge
         auto* rigidbody = scene_->rigidbodies.GetComponent(entity_);
         if (rigidbody == nullptr)
             return false;
-        ApplyCollision(*rigidbody, state);
+        if (state.shape == wi::scene::RigidBodyPhysicsComponent::TRIANGLE_MESH)
+        {
+            if (!PrepareTriangleProxy(*scene_, entity_)) return false;
+        }
+        else if (!IsMeshDerivedShape(state.shape)) RemoveTriangleProxy(*scene_,entity_);
+        auto applied = state;
+        if (applied.shape == wi::scene::RigidBodyPhysicsComponent::TRIANGLE_MESH && IsReusableAssetWrapper(*scene_,entity_))
+            applied.mass = 0;
+        ApplyCollision(*rigidbody, applied);
         return true;
     }
 
@@ -643,11 +751,14 @@ namespace renegade::bridge
         if (existing == nullptr)
             return false;
 
+        const auto* metadata = scene_->metadatas.GetComponent(entity_);
+        removedProxy_ = metadata && metadata->int_values.has(TriangleProxyKey);
         removedNative_ = *existing;
         removedNative_.physicsobject.reset();
         removedNative_.SetRefreshParametersNeeded(true);
         hasRemoved_ = true;
         scene_->rigidbodies.Remove(entity_);
+        if (removedProxy_) RemoveTriangleProxy(*scene_, entity_);
         return true;
     }
 
@@ -660,6 +771,7 @@ namespace renegade::bridge
             return;
         }
 
+        if (removedProxy_ && !PrepareTriangleProxy(*scene_, entity_)) return;
         auto& rigidbody = scene_->rigidbodies.Create(entity_);
         rigidbody = removedNative_;
         rigidbody.physicsobject.reset();

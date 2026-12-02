@@ -96,7 +96,7 @@ namespace renegade::studio
                 lightPicker_.IsVisible() || particlePicker_.IsVisible() || lightPickerFrameSuspended_ ||
                 modelImportPanel_.IsVisible() || assemblyPanel_.IsVisible() ||
                 assemblyHandPanel_.IsVisible() || assemblyFirearmPanel_.IsVisible() ||
-                handGripPanel_.IsVisible() || equipmentPanel_.IsVisible() ||
+                handGripPanel_.IsVisible() || equipmentPanel_.IsVisible() || weaponWorkspacePanel_.IsVisible() ||
                 weaponProjectilePanel_.IsVisible() || projectileCreatePanel_.IsVisible() ||
                 projectileTimingPanel_.IsVisible() || launchSocketPanel_.IsVisible() ||
                 pickupPanel_.IsVisible() || lootPanel_.IsVisible() || scenePrefabSavePanel_.IsVisible();
@@ -171,6 +171,13 @@ namespace renegade::studio
         std::string playerCameraPreviewPendingKey_;
         float playerCameraPreviewRefreshDelay_ = 0;
         void CreateEquipmentEditor();
+        void OpenWeaponWorkspacePicker();
+        wi::gui::Window weaponWorkspacePanel_;
+        RenegadeComboBox weaponWorkspaceOptions_;
+        RenegadeButton weaponWorkspaceOpen_, weaponWorkspaceCancel_;
+        bridge::StableId weaponWorkspaceProject_, installedAssetProject_;
+        std::map<std::string, bridge::StableId> installedAssetIds_;
+
         void OpenEquipmentEditor();
         void RefreshEquipmentEditor();
         void CreateAssemblyEditor();

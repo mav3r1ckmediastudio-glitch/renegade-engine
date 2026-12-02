@@ -793,47 +793,36 @@ namespace renegade::bridge
             return false;
         }
 
-        AssetBrowserService browser;
-        const AssetBrowserSnapshot rootSnapshot = browser.Scan(
-            root.generic_u8string(), "Content");
-        if (!rootSnapshot.succeeded)
-        {
-            error = rootSnapshot.error;
-            return false;
-        }
-
+        // Enumerate once. Reopening the browser for each folder used to repeat
+        // root resolution and directory enumeration on the editor thread.
         std::map<std::string, AssetEntry> filesystemFiles;
-        for (const auto& folder : rootSnapshot.folders)
+        fs::recursive_directory_iterator cursor(canonicalContent, fs::directory_options::skip_permission_denied, pathError), end;
+        while (!pathError && cursor != end)
         {
-            const AssetBrowserSnapshot snapshot = browser.Scan(
-                root.generic_u8string(), folder.projectRelativePath, false);
-            if (!snapshot.succeeded ||
-                snapshot.currentFolder != folder.projectRelativePath)
+            const auto& item = *cursor;
+            const auto physical = fs::weakly_canonical(item.path(), pathError);
+            if (pathError || !IsWithin(physical, canonicalContent))
             {
-                error = snapshot.error.empty()
-                    ? "Asset catalogue folder resolved outside project Content."
-                    : snapshot.error;
+                error = "Asset catalogue refused a filesystem entry outside project Content.";
                 return false;
             }
-            for (const auto& asset : snapshot.assets)
+            if (item.is_regular_file(pathError))
             {
-                if (asset.directory || IsInternalMetadataPath(asset.projectRelativePath))
-                    continue;
-                const fs::path canonicalFile = fs::weakly_canonical(
-                    root / fs::u8path(asset.projectRelativePath), pathError);
-                if (pathError || !IsWithin(canonicalFile, canonicalContent))
+                AssetEntry asset;
+                asset.name = item.path().filename().u8string();
+                asset.projectRelativePath = (fs::path("Content") / item.path().lexically_relative(canonicalContent)).generic_u8string();
+                if (!AssetBrowserService::IsHiddenBrowserFile(asset.name) && !IsInternalMetadataPath(asset.projectRelativePath))
                 {
-                    error =
-                        "Asset catalogue refused a filesystem entry outside project Content.";
-                    return false;
-                }
-                if (!filesystemFiles.emplace(
-                        asset.projectRelativePath, asset).second)
-                {
-                    error = "Asset catalogue discovered a duplicate project path.";
-                    return false;
+                    asset.type = AssetBrowserService::Classify(asset.projectRelativePath);
+                    filesystemFiles.emplace(asset.projectRelativePath, asset);
                 }
             }
+            if (!pathError) cursor.increment(pathError);
+        }
+        if (pathError)
+        {
+            error = "Could not enumerate project Content: " + pathError.message();
+            return false;
         }
 
         for (const auto& missing : registry.missingAssets)
@@ -894,18 +883,39 @@ namespace renegade::bridge
             else
                 entry.state = AssetCatalogueState::Current;
 
-            if (entry.type == AssetType::Player && foundOnDisk)
+            // A browser label is stored in the small creator document. The
+            // gameplay load path can instantiate an entire arms/weapon scene
+            // to validate sockets, which belongs at equip/place time.
+            const bool player = entry.type == AssetType::Player;
+            const bool equipment = fs::u8path(record.projectRelativePath).extension() == EquipmentAssetExtension;
+            if (foundOnDisk && (player || equipment))
             {
-                PlayerPrefabDocument prefab; std::string prefabError;
-                if (LoadPlayerPrefab(projectRoot, expectedProjectId, record.assetId, prefab, prefabError))
-                    entry.name = prefab.name;
-                else entry.state = AssetCatalogueState::Invalid;
-            }
-            if(fs::u8path(record.projectRelativePath).extension()==EquipmentAssetExtension&&foundOnDisk) {
-                EquipmentAssetDocument item;std::string itemError;
-                if(LoadEquipmentAsset(projectRoot,expectedProjectId,record.assetId,item,itemError))
-                    entry.name=item.equipment.name;
-                else entry.state=AssetCatalogueState::Invalid;
+                const auto file = (root / fs::u8path(record.projectRelativePath)).u8string();
+                std::string detail;
+                bool valid = record.dependencyClass == DependencyClass::Data;
+                if (player)
+                {
+                    PlayerPrefabDocument doc;
+                    valid = valid && ReadPlayerPrefabFile(file,doc,detail) &&
+                        doc.projectId == expectedProjectId && doc.assetId == record.assetId;
+                    if (valid) entry.name = doc.name;
+                }
+                else
+                {
+                    EquipmentAssetDocument doc;
+                    valid = valid && (record.provider == "renegade.equipment" || record.provider == "lp07.rasset") &&
+                        ReadEquipmentAssetFile(file,doc,detail) && doc.projectId == expectedProjectId &&
+                        doc.equipment.assetId == record.assetId;
+                    if (valid) entry.name = doc.equipment.name;
+                }
+                for (const auto& id : record.dependencyAssetIds)
+                {
+                    const auto dep = activeById.find(id);
+                    if (dep == activeById.end() || !dep->second->sourceAvailable ||
+                        !fs::is_regular_file(root / fs::u8path(dep->second->projectRelativePath),pathError))
+                        valid = false;
+                }
+                if (!valid) entry.state = AssetCatalogueState::Invalid;
             }
             const auto imported = importedByProduct.find(record.assetId);
             if (imported != importedByProduct.end())

@@ -22,9 +22,9 @@ Studio and standalone Runtime each start in a fresh process. The test compares t
 
 ## Guided weapon setup
 
-In the internal alpha, open the Weapon Editor toolbar menu and choose **Add stock weapon to project**. Choose **Knife**, **Beretta M9** or **SG553**. Studio installs that weapon's editable setup, fitted arms and world model in the project. Assign it through **Player Start > Starting Equipment**, or drag its **Pickup** from **Content/Prefabs** onto a map. The pickup inspector offers Press E and walk-over collection. Selecting the same installed stock weapon again preserves local edits.
+In the internal alpha, open the **Weapon Editor**, then choose **Knife**, **Beretta M9** or **SG553**. Studio installs that weapon's editable setup, fitted arms and world model in the project. Assign it through **Player Start > Starting Equipment**, or drag it from **Asset Browser > Stock Assets > Weapons** onto a map. The pickup inspector offers Press E and walk-over collection. Selecting the same installed stock weapon again preserves local edits.
 
-Choose **Add stock SG553 rifle soldier to project** from the same menu, then drag **SG553 Rifle Soldier** from **Content/Prefabs** into the level. The soldier uses the project?s SG553 and launches its projectile cue 0.05 seconds into the Fire clip. Idle has no weapon cues. An unarmed player sees an empty first-person view until they equip a weapon with a presentation.
+Drag **SG553 Rifle Soldier** from **Asset Browser > Stock Assets > Weapons** into the level. The soldier uses the project?s SG553 and launches its projectile cue 0.05 seconds into the Fire clip. Idle has no weapon cues. An unarmed player sees an empty first-person view until they equip a weapon with a presentation.
 
 For private release staging, place the three approved portable files in `Content/WeaponEditor/Stock` beside the installed editor's other content. Their filenames are `Knife.weaponprefab`, `Beretta M9.weaponprefab` and `SG553.weaponprefab`. Stage the separately approved soldier recipe with Python 3.14 and `Tools/Stage-AlphaRifleSoldier.py --source <approved-input-folder> --output "<stock-folder>/Rifle Soldier"`. The submenu lists each available file and is hidden when the stock folder is absent.
 

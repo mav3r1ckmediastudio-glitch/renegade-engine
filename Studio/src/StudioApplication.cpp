@@ -17,6 +17,11 @@
 #include "StudioTheme.h"
 #include "MarkerIconOverlay.h"
 #include "CreatorAssetFrameBoundary.h"
+#include "renegade/bridge/ScreenLibraryService.h"
+#include "renegade/bridge/ScriptLibraryService.h"
+#include "renegade/bridge/DependencyService.h"
+#include <deque>
+#include <future>
 #include "PlayerStartFrameCache.h"
 #include "TerrainInspectorEntity.h"
 #include "../../Tools/night_sky/CloudStudioReplay.h"
@@ -335,6 +340,31 @@ namespace
     // the source mesh is intact. Y=2048 keeps sub-millimetre precision while
     // retaining render isolation from the authored scene at the origin.
     }
+
+namespace
+{
+    using StockCompletion = std::function<void()>;
+    using StockPreparation = std::function<StockCompletion()>;
+    std::deque<StockPreparation> pendingStockPreparations;
+    std::future<StockCompletion> stockPreparation;
+    renegade::studio::detail::CreatorAssetFrameMutation stockCommit;
+
+    void TickStockPreparations()
+    {
+        if (stockCommit.IsPending()) return;
+        if (stockPreparation.valid())
+        {
+            if (stockPreparation.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+            auto complete = stockPreparation.get();
+            stockCommit = renegade::studio::detail::QueueCreatorAssetFrameMutation(
+                [complete = std::move(complete)](uint64_t){ complete(); });
+            return;
+        }
+        if (pendingStockPreparations.empty()) return;
+        stockPreparation = std::async(std::launch::async, std::move(pendingStockPreparations.front()));
+        pendingStockPreparations.pop_front();
+    }
+}
 
 namespace renegade::studio
 {
@@ -3425,7 +3455,7 @@ namespace renegade::studio
                 break;
             case RenegadeStudioChrome::Action::OpenWeaponEditor:
                 if(session_ && session_->Projects().HasProject() && !testLevelRuntime_.IsActive())
-                    weapons::Choose(session_->Projects().CurrentProject().rootPath);
+                    OpenWeaponWorkspacePicker();
                 break;
             case RenegadeStudioChrome::Action::PlaceVehiclePrefab:
             case RenegadeStudioChrome::Action::PlaceEnvironmentModel:
@@ -3544,6 +3574,144 @@ namespace renegade::studio
         {
             BeginCreatorAssetPlacement(assetId, label);
         });
+        studioChrome_.onInstalledAssetUse = [this](const std::string& key, bool drop, float x, float y)
+        {
+            if (!session_ || !session_->Projects().HasProject() || testLevelRuntime_.IsActive() ||
+                (drop && !IsPointerOverViewport(XMFLOAT4(x,y,0,0)))) return;
+            const auto project=session_->Projects().CurrentProject();
+            const auto revision=session_->Scenes().Revision();
+            const auto path=fs::u8path(key);
+            auto part=path.begin();
+            if(part==path.end() || *part++!="Stock" || part==path.end()) return;
+            const auto kind=*part++;
+            fs::path relative;
+            for(;part!=path.end();++part) relative/=*part;
+            const auto content=fs::u8path(wi::helper::GetExecutablePath()).parent_path()/"Content";
+            studioChrome_.SetStatusText("PREPARING // "+relative.stem().u8string());
+            detail::QueueCreatorAssetFrameMutation([this,project,revision,kind,relative,content,drop,x,y](uint64_t)
+            {
+                if (!session_ || !session_->Projects().HasProject() || session_->Projects().CurrentProject().projectId!=project.projectId ||
+                    session_->Scenes().Revision()!=revision || testLevelRuntime_.IsActive()) return;
+                if (kind == "Resources")
+                {
+                    const auto source = content/relative;
+                    std::string selected, error;
+                    try
+                    {
+                        if (relative.filename()=="renegade-ui-package.json")
+                        {
+                            bridge::ScreenPortableAdoptionResult adopted;
+                            if (bridge::AdoptPortableScreenPackage(project.rootPath,project.projectId,
+                                    source.parent_path().u8string(),adopted,error)) selected = adopted.pathHint;
+                        }
+                        else if (*relative.begin()=="ScriptLibrary" && relative.extension()==".lua")
+                        {
+                            auto folder=source.parent_path();
+                            while (folder!=content/"ScriptLibrary" && !fs::is_regular_file(folder/bridge::ScriptLibraryPackageFilename))
+                                folder=folder.parent_path();
+                            bridge::ScriptLibraryAdoptionResult adopted;
+                            if (bridge::ScriptLibraryService().AdoptEntry(project.rootPath,
+                                    (folder/bridge::ScriptLibraryPackageFilename).u8string(),
+                                    source.lexically_relative(folder).generic_u8string(),adopted,error))
+                                selected=adopted.projectSourcePath;
+                        }
+                        else
+                        {
+                            const auto hint=fs::path("Content/Stock Resources")/relative;
+                            const auto resolved=bridge::ResolveDependencyPath(project.rootPath,hint.generic_u8string());
+                            if (!resolved.accepted) throw std::runtime_error("Stock resource destination is outside this project.");
+                            const auto destination=fs::u8path(resolved.absolutePath);
+                            if (!fs::is_regular_file(destination))
+                            {
+                                fs::create_directories(destination.parent_path());
+                                const auto staged=destination.parent_path()/fs::u8path(".stock-"+bridge::GenerateStableId()+".tmp");
+                                struct Cleanup { fs::path file; ~Cleanup(){std::error_code ec;fs::remove(file,ec);} } cleanup{staged};
+                                fs::copy_file(source,staged);
+                                if (!MoveFileExW(staged.c_str(),destination.c_str(),MOVEFILE_WRITE_THROUGH) &&
+                                    !fs::is_regular_file(destination)) throw std::runtime_error("Could not publish stock resource.");
+                            }
+                            selected=hint.generic_u8string();
+                        }
+                    }
+                    catch (const std::exception& failure) { error=failure.what(); }
+                    if (selected.empty()) studioChrome_.SetStatusText("STOCK RESOURCE // "+error);
+                    else
+                    {
+                        SelectAssetBrowserFolder(fs::u8path(selected).parent_path().generic_u8string());
+                        SelectAssetBrowserItem(selected);
+                    }
+                    return;
+                }
+                bridge::ModelImportCommitResult result;
+                if (installedAssetProject_ != project.projectId)
+                {
+                    installedAssetIds_.clear();
+                    installedAssetProject_ = project.projectId;
+                }
+                const auto key = (kind/relative).generic_u8string();
+                const auto cached = installedAssetIds_.find(key);
+                if (cached != installedAssetIds_.end())
+                {
+                    bridge::AssetRegistry registry;
+                    if (bridge::ReadAssetRegistry(project.rootPath,project.projectId,registry,result.error))
+                    {
+                        for (const auto& record : registry.records)
+                            if (record.assetId == cached->second && record.sourceAvailable &&
+                                fs::is_regular_file(fs::u8path(project.rootPath)/fs::u8path(record.projectRelativePath)))
+                            {
+                                result.assetId = record.assetId;
+                                result.assetProjectRelativePath = record.projectRelativePath;
+                                result.succeeded = true;
+                                break;
+                            }
+                    }
+                    if (!result.succeeded) installedAssetIds_.erase(cached);
+                }
+                const auto finish = [this,project,revision,key,relative,drop,x,y](const bridge::ModelImportCommitResult& adopted)
+                {
+                    if (!adopted.succeeded) { studioChrome_.SetStatusText("STOCK ASSET // "+adopted.error); return; }
+                    installedAssetIds_[key] = adopted.assetId;
+                    if (drop) detail::QueueCreatorAssetDrop(adopted.assetId,adopted.assetProjectRelativePath,x,y);
+                    else BeginCreatorAssetPlacement(adopted.assetId,relative.stem().u8string());
+                };
+                if (!result.succeeded && kind == "Environments")
+                {
+                    const auto library = content/"EnvironmentPacks";
+                    pendingStockPreparations.push_back([this,project,revision,library,relative,finish]() -> StockCompletion {
+                        auto prepared = std::make_shared<bridge::StockEnvironmentPreparation>();
+                        try {
+                            bridge::PrepareStockEnvironmentModel(library,library/relative,
+                                project.rootPath,project.projectId,*prepared);
+                        } catch (const std::exception& error) { prepared->result.error = error.what(); }
+                        return [this,project,revision,prepared,finish]{
+                            if (!session_ || !session_->Projects().HasProject() || testLevelRuntime_.IsActive() ||
+                                session_->Projects().CurrentProject().projectId != project.projectId ||
+                                session_->Scenes().Revision() != revision) return;
+                            try { finish(bridge::CommitStockEnvironmentModel(*prepared)); }
+                            catch (const std::exception& error) { studioChrome_.SetStatusText(error.what()); }
+                        };
+                    });
+                    return;
+                }
+                try
+                {
+                    if (!result.succeeded && kind=="Weapons")
+                    {
+                        const auto stock=content/"WeaponEditor/Stock";
+                        result.assetId=weapons::AdoptStockPickup(project.rootPath,stock,stock/relative,result.assetProjectRelativePath);
+                        result.succeeded=true;
+                    }
+                    else if (!result.succeeded)
+                    {
+                        if (kind != "Vehicles") return;
+                        const auto root = content/"Vehicles";
+                        result = bridge::AdoptStockVehiclePrefab(root,root/relative,project.rootPath,project.projectId);
+                    }
+                }
+                catch(const std::exception& e){result.error=e.what();}
+                finish(result);
+            });
+        };
         studioChrome_.OnCreatorAssetDropped(
             [this](
                 const bridge::StableId& assetId,
@@ -3843,6 +4011,30 @@ namespace renegade::studio
         CreatePickupEditor();
         CreateAssemblyEditor();
         CreateEquipmentEditor();
+        weaponWorkspacePanel_.Create("Weapon Editor");
+        weaponWorkspacePanel_.SetSize({470,160});
+        weaponWorkspaceOptions_.Create("Preset or setup");
+        weaponWorkspaceOptions_.SetPos({132,22}); weaponWorkspaceOptions_.SetSize({310,29});
+        weaponWorkspacePanel_.AddWidget(&weaponWorkspaceOptions_);
+        weaponWorkspaceOpen_.Create("OPEN"); weaponWorkspaceOpen_.SetText("OPEN");
+        weaponWorkspaceOpen_.SetPos({204,80}); weaponWorkspaceOpen_.SetSize({110,30});
+        weaponWorkspacePanel_.AddWidget(&weaponWorkspaceOpen_);
+        weaponWorkspaceCancel_.Create("CANCEL"); weaponWorkspaceCancel_.SetText("CANCEL");
+        weaponWorkspaceCancel_.SetPos({332,80}); weaponWorkspaceCancel_.SetSize({110,30});
+        weaponWorkspacePanel_.AddWidget(&weaponWorkspaceCancel_);
+        weaponWorkspaceCancel_.OnClick([this](const wi::gui::EventArgs&){ weaponWorkspacePanel_.SetVisible(false); });
+        weaponWorkspaceOpen_.OnClick([this](const wi::gui::EventArgs&){
+            const int choice=static_cast<int>(weaponWorkspaceOptions_.GetSelectedUserdata());
+            const auto projectId=weaponWorkspaceProject_;
+            weaponWorkspacePanel_.SetVisible(false);
+            detail::QueueCreatorAssetFrameMutation([this,choice,projectId](uint64_t){
+                if (!session_ || !session_->Projects().HasProject() || testLevelRuntime_.IsActive()) return;
+                const auto& project=session_->Projects().CurrentProject();
+                if (project.projectId==projectId) weapons::OpenWorkspaceChoice(project.rootPath,choice);
+            });
+        });
+        weaponWorkspacePanel_.SetVisible(false);
+        GetGUI().AddWidget(&weaponWorkspacePanel_);
         dialogueEditor_.Create();dialogueGui_.AddWidget(&dialogueEditor_);
         lightPicker_.Create();
         GetGUI().AddWidget(&lightPicker_);
@@ -4151,6 +4343,7 @@ namespace renegade::studio
         theme.shadow=1.f;
         theme.shadow_color=wi::Color(65,73,79,255);
         applyWorkspaceTheme(modelImportPanel_);
+        applyWorkspaceTheme(weaponWorkspacePanel_);
         modelImportPanel_.SetColor(wi::Color(15,18,20,255),wi::gui::WIDGET_ID_WINDOW_BASE);
         modelImportPreviewImage_.SetColor(wi::Color::White());
 
@@ -4705,6 +4898,7 @@ namespace renegade::studio
         }
 
         {ScopedCPUProfiling("Studio vegetation tick");TickWd01Vegetation();}
+        TickStockPreparations();
         TickTerrainProps();
 
         // Process the asset browser's drag release after GUI callbacks and
@@ -13092,6 +13286,19 @@ bool StudioRenderPath::HandleCameraSceneIcons(
         studioChrome_.SetActiveBottomTab(2, true);
     }
 
+    void StudioRenderPath::OpenWeaponWorkspacePicker()
+    {
+        const auto& project=session_->Projects().CurrentProject();
+        weaponWorkspaceProject_=project.projectId;
+        weaponWorkspaceOptions_.ClearItems();
+        for (const auto& choice:weapons::WorkspaceChoices(project.rootPath))
+            weaponWorkspaceOptions_.AddItem(choice.second,choice.first);
+        weaponWorkspaceOptions_.SetSelectedWithoutCallback(0);
+        weaponWorkspacePanel_.SetPos({std::max(4.f,(GetLogicalWidth()-470)*.5f),std::max(40.f,(GetLogicalHeight()-160)*.5f)});
+        weaponWorkspacePanel_.SetVisible(true);
+        weaponWorkspacePanel_.SetMinimized(false);
+    }
+
     void StudioRenderPath::RefreshAssetBrowser()
     {
         std::vector<RenegadeStudioChrome::AssetFolderRow> folders;
@@ -13173,6 +13380,7 @@ bool StudioRenderPath::HandleCameraSceneIcons(
         {
             return;
         }
+        if (studioChrome_.BrowseInstalledFolder(relativePath)) return;
         assetBrowserCurrentFolder_ = relativePath;
         RefreshAssetBrowser();
     }
