@@ -66,6 +66,8 @@ namespace renegade::bridge
             const std::string& projectName,
             bool seedUiScaffold = true);
         bool OpenProject(const std::string& descriptorPath);
+        // Register a project for the Hub without activating it or opening a scene.
+        bool RememberProject(const std::string& descriptorPath, std::string& error);
 
         // Read-only descriptor validation for Runtime/bootstrap tooling.
         // Unlike OpenProject(), this does not backfill folders, update recents

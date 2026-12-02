@@ -1,15 +1,10 @@
 #include "StudioApplication.h"
+#include "StudioTheme.h"
 #include <filesystem>
 
 #include <algorithm>
 #include <cmath>
 #include <memory>
-
-namespace
-{
-    constexpr wi::Color RenderPanel = wi::Color(8, 12, 16, 255);
-    constexpr wi::Color RenderMuted = wi::Color(178, 178, 176, 255);
-}
 
 namespace renegade::studio
 {
@@ -21,14 +16,14 @@ namespace renegade::studio
         renderWorkspacePanel_.SetShadowRadius(0.0f);
         renderWorkspacePanel_.SetColor(wi::Color::Transparent());
         renderWorkspacePanel_.SetColor(
-            RenderPanel,
+            theme::Canvas,
             wi::gui::WIDGET_ID_WINDOW_BASE);
         renderWorkspacePanel_.scrollbar_vertical.SetVisible(true);
         GetGUI().AddWidget(&renderWorkspacePanel_);
 
         renderWorkspaceTitle_.Create("Render Workspace Title");
-        renderWorkspaceTitle_.SetText("RENDER // NATIVE WICKED");
-        renderWorkspaceTitle_.font.params.size = 16;
+        renderWorkspaceTitle_.SetText("RENDER SETTINGS");
+        renderWorkspaceTitle_.font.params.size = theme::HeadingSize;
         renderWorkspaceTitle_.font.params.h_align = wi::font::WIFALIGN_LEFT;
         renderWorkspaceTitle_.SetColor(wi::Color::Transparent());
         renderWorkspacePanel_.AddWidget(&renderWorkspaceTitle_);
@@ -40,8 +35,8 @@ namespace renegade::studio
         {
             label.Create(name);
             label.SetText(text);
-            label.font.params.size = 13;
-            label.font.params.color = RenderMuted;
+            label.font.params.size = theme::CaptionSize;
+            label.font.params.color = theme::Muted;
             label.font.params.h_align = wi::font::WIFALIGN_LEFT;
             label.SetColor(wi::Color::Transparent());
             renderWorkspacePanel_.AddWidget(&label);
@@ -58,7 +53,7 @@ namespace renegade::studio
         createSection(
             renderImageLabel_,
             "Render Image Section",
-            "IMAGE // TONEMAPPING");
+            "IMAGE AND TONEMAPPING");
         renderTonemap_.Create("Render Tonemap");
         renderTonemap_.AddItem(
             "ACES",
@@ -227,7 +222,7 @@ namespace renegade::studio
         createSection(
             renderPostFxLabel_,
             "Render Post FX Section",
-            "POST FX // CAMERA IMAGE");
+            "CAMERA EFFECTS");
         createToggle(
             renderDepthOfFieldEnabled_, "Depth of field: ",
             "Run Wicked depth of field. It requires the active view camera aperture to be greater than zero; focal distance/aperture are authored on scene cameras.",
@@ -266,7 +261,7 @@ namespace renegade::studio
         createSection(
             renderAmbientOcclusionLabel_,
             "Render Ambient Occlusion Section",
-            "AMBIENT OCCLUSION // NATIVE WICKED");
+            "AMBIENT OCCLUSION");
         renderAmbientOcclusion_.Create("Render Ambient Occlusion");
         renderAmbientOcclusion_.AddItem("OFF", static_cast<std::uint64_t>(bridge::RenderAmbientOcclusion::Off));
         renderAmbientOcclusion_.AddItem("SSAO", static_cast<std::uint64_t>(bridge::RenderAmbientOcclusion::SSAO));
@@ -302,7 +297,7 @@ namespace renegade::studio
         createSection(
             renderGlobalIlluminationLabel_,
             "Render Global Illumination Section",
-            "GLOBAL ILLUMINATION // SCREEN SPACE");
+            "GLOBAL ILLUMINATION");
         createToggle(
             renderSsgiEnabled_, "SSGI: ",
             "Enable Wicked screen-space global illumination.", RenderToggle::Ssgi);
@@ -736,7 +731,7 @@ namespace renegade::studio
             ClearSelectionOutline();
             RefreshRenderWorkspace();
             LayoutRenderWorkspace();
-            studioChrome_.SetStatusText("RENDER // NATIVE WICKED");
+            studioChrome_.SetStatusText("RENDER SETTINGS");
         }
         else
         {

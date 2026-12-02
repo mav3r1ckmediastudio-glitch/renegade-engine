@@ -1527,6 +1527,14 @@ namespace renegade::bridge
         return true;
     }
 
+    bool ProjectService::RememberProject(const std::string& descriptorPath, std::string& error)
+    {
+        ProjectMetadata metadata;
+        if (!InspectProject(descriptorPath, metadata, error)) return false;
+        AddRecent(metadata);
+        return true;
+    }
+
     void ProjectService::AddRecent(const ProjectMetadata& metadata)
     {
         recentProjects_.erase(
