@@ -85,6 +85,8 @@
         {
             presetPicker.Create("Weapon preset");
             presetPicker.SetText("");
+            presetPicker.SetFixedDropWidth(230);
+            presetPicker.SetColor(theme::Control,wi::gui::WIDGET_ID_COMBO_DROPDOWN);
             presetPicker.AddItem("Presets...",0);
             for (const auto& choice : WorkspaceChoices(projectRoot))
                 if (choice.first>=20 && choice.first<=22) presetPicker.AddItem(choice.second,choice.first);
