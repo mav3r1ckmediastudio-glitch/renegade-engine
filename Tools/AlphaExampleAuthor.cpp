@@ -323,6 +323,105 @@ namespace
         }
     }
 
+    // Canopy has a flat terrain. Align the walking surfaces, allowing roots
+    // and the underside of the timber landings to extend below the surface.
+    void GroundAccess(Scene& scene, bool adjust)
+    {
+        std::vector<ReusableAssetInstanceRecord> placements;
+        std::string error;
+        Require(InspectReusableAssetInstances(scene,placements,error),error);
+        Require(scene.terrains.GetCount()==1,"Expected Canopy terrain");
+        const auto ground=MeshBounds(scene,scene.terrains.GetEntity(0));
+        Require(std::abs(ground.high.y)<.015f && std::abs(ground.low.y)<.015f,
+                "Canopy access repair requires the flat example terrain");
+        unsigned checked=0;
+        for(const auto& p:placements)
+        {
+            const auto root=p.instanceRoot;
+            const auto id=scene.names.GetComponent(root)->name.substr(0,3);
+            const bool tower=id=="I03", loose=id=="CV_";
+            if(id!="I01" && id!="I02" && !tower && !loose) continue;
+            const std::string anchor=tower?"Warden_Deck_Lower":loose?"RusticRamp90_Rise":
+                id=="I01"?"CV_Landing_200":"TrunkStair_GroundLanding";
+            Entity entry=invalid, ramp=invalid;
+            for(size_t i=0;i<scene.objects.GetCount();++i)
+            {
+                auto e=scene.objects.GetEntity(i);
+                auto n=scene.names.GetComponent(e);
+                if(!n || !AtOrBelow(scene,e,root)) continue;
+                if(n->name.find(anchor)!=std::string::npos) entry=e;
+                if(n->name=="Lookout approach deck") ramp=e;
+            }
+            Require(entry!=invalid,"Missing access datum: "+anchor);
+            const auto b=MeshBounds(scene,entry);
+            // The curved ramp stringer extends 338 mm below the entry tread.
+            const float base=loose?b.low.y+.33844f:b.high.y-(tower?6.f:0.f);
+            if(adjust) scene.transforms.GetComponent(root)->Translate(XMFLOAT3(0,.01f-base,0));
+            else Require(std::abs(base-.01f)<.015f,"Floating access: "+id);
+            std::cout<<"Entry datum "<<id<<" "<<base<<std::endl;
+            Require(b.low.x>ground.low.x && b.high.x<ground.high.x &&
+                b.low.z-(tower?16.f:0.f)>ground.low.z && b.high.z<ground.high.z,"Entry outside terrain");
+            if(!adjust && id=="I01")
+            {
+                float ladder=100.f, tread=100.f;
+                for(size_t i=0;i<scene.objects.GetCount();++i){
+                    auto e=scene.objects.GetEntity(i);
+                    auto n=scene.names.GetComponent(e);
+                    if(!n || !AtOrBelow(scene,e,root)) continue;
+                    if(n->name.find("RopeLadder600")!=std::string::npos)
+                        ladder=std::min(ladder,MeshBounds(scene,e).low.y);
+                    if(n->name.find("RusticRamp90")!=std::string::npos)
+                        tread=std::min(tread,MeshBounds(scene,e).low.y+.33844f);
+                }
+                Require(std::abs(ladder)<.02f && std::abs(tread)<.02f,"Floating lodge ladder or ramp");
+                std::cout<<"Lodge ladder "<<ladder<<" ramp entry "<<tread<<std::endl;
+            }
+            ++checked;
+            if(!tower) continue;
+            // The original ladder connects two upper decks. Supply a separate
+            // walkable approach through the lower deck's south railing gap.
+            const float x=b.low.x+3.4f, end=b.low.z+.025f;
+            if(adjust && ramp==invalid)
+            {
+                scene.Update(0);
+                const float angle=std::atan(.375f), length=std::sqrt(292.f);
+                auto beam=[&](const char* name,float dx,float y,float z,float w,float h,float l,float pitch){
+                    auto e=scene.Entity_CreateCube(name);
+                    auto t=scene.transforms.GetComponent(e);
+                    t->Scale(XMFLOAT3(w*.5f,h*.5f,l*.5f));
+                    t->RotateRollPitchYaw(XMFLOAT3(pitch,0,0));
+                    t->Translate(XMFLOAT3(x+dx,y,end+z));
+                    t->UpdateTransform();
+                    scene.Component_Attach(e,root);
+                    scene.objects.GetComponent(e)->color=XMFLOAT4(.24f,.13f,.065f,1);
+                    auto& body=scene.rigidbodies.Create(e);
+                    body.shape=wi::scene::RigidBodyPhysicsComponent::TRIANGLE_MESH;
+                    body.mass=0; body.friction=.85f;
+                    scene.metadatas.Create(e).int_values.set(StockMeshCollisionKey,1);
+                    return e;
+                };
+                ramp=beam("Lookout approach deck",0,3.01f-.10f*std::cos(angle),
+                    -8+.10f*std::sin(angle),2,.2f,length,-angle);
+                for(float side:{-.94f,.94f})
+                {
+                    beam("Lookout handrail",side,4,-8,.12f,.12f,length,-angle);
+                    for(int i=0;i<=8;++i){
+                        const float height=1.12f+.75f*i;
+                        beam("Lookout timber post",side,height*.5f-.1f,-16.f+2*i,.12f,height,.12f,0);
+                    }
+                }
+            }
+            Require(ramp!=invalid,"Missing lookout approach");
+            if(!adjust) for(int i=0;i<32;++i){
+                const float d=.25f+.5f*i;
+                const auto hit=wi::physics::Intersects(scene,wi::primitive::Ray(
+                    XMFLOAT3(x,.09f+.375f*d,end-16+d),XMFLOAT3(0,-1,0),0,.16f));
+                Require(hit.entity==ramp,"Missing lookout ramp collision");
+            }
+        }
+        Require(checked==4,"Unexpected Canopy access layout");
+    }
+
     void CheckExampleScenePhysics(Scene& scene, bool canopy)
     {
         std::vector<ReusableAssetInstanceRecord> placements;
@@ -382,7 +481,7 @@ namespace
         }
         if (canopy)
         {
-            Require(scene.terrains.GetCount()==1,"Canopy requires one terrain");
+            GroundAccess(scene,false); Require(scene.terrains.GetCount()==1,"Canopy requires one terrain");
             const auto terrain=scene.terrains.GetEntity(0);
             Require(AuthoredFootstepSurface(scene,terrain)==1,"Canopy terrain is missing its grass footstep profile");
             const auto start=ResolvePlayerStart(scene);
@@ -424,7 +523,7 @@ namespace
         Require(placements.size()==(canopy?6u:3u),"Unexpected environment example layout");
         for (const auto& placed : placements)
             std::cout<<"Added "<<AddExampleSceneryCollision(scene,placed.instanceRoot)<<" static bodies"<<std::endl;
-        if (canopy) SetExampleGrassFootsteps(scene);
+        if (canopy) { GroundAccess(scene,true); SetExampleGrassFootsteps(scene); }
         Save(scene,output);
         Scene reopened;
         Read(reopened,output);
@@ -505,7 +604,7 @@ namespace
             Require(std::abs(final.low.y)<.035f,"Model ground contact failed: "+descriptor.stem().string());
             std::cout<<prop.file<<" grounded at "<<final.low.y<<" top "<<final.high.y<<std::endl;
         }
-        if (canopy) SetExampleGrassFootsteps(scene);
+        if (canopy) { GroundAccess(scene,true); SetExampleGrassFootsteps(scene); }
         Start(scene,{0,0,canopy ? -21.f : -8.f},0);
         const auto path=projects.StartupScenePath();
         Save(scene,path);
