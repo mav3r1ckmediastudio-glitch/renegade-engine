@@ -176,8 +176,11 @@ require_text(asset_source
     "bridge::CanPlaceCreatorModelAsset"
     "governed model placeability policy")
 require_text(asset_source
-    "creatorAssetPlaceButton_.SetEnabled(modelProduct || textureAssignable);"
-    "honest PLACE/ASSIGN enable state")
+    "creatorAssetPlaceButton_.SetEnabled(!installedSelection_.empty() || modelProduct || textureAssignable);"
+    "PLACE/ASSIGN/USE enabled only for a selected stock item, governed model or assignable texture")
+require_text(asset_source
+    "onInstalledAssetUse(installedSelection_, false, 0, 0);"
+    "selected stock item uses the stock asset handler")
 require_text(asset_source
     "ADD > IMPORT MODEL belongs to StudioApplication's guided"
     "Asset Browser no longer intercepts the rebuilt model importer route")

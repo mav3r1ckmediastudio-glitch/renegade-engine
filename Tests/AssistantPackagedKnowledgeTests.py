@@ -91,7 +91,7 @@ def main():
             "How do I add an inventory screen?":"STARTER //",
             "How do I open Pinball?":"Editable Examples",
             "How do I add a castle module?":"Environment Model",
-            "How do I add the stock pistol?":"Add stock weapon to project",
+            "How do I add the stock pistol?":"Beretta M9",
             "How do I place a rifle pickup on the map?":"Collect on touch",
             "How do I add the SG553 rifle soldier?":"SG553 Rifle Soldier",
             "How do I fit a rifle to an NPC?":"Add Weapon from Library",

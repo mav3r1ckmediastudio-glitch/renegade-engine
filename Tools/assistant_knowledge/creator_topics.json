@@ -1966,7 +1966,7 @@
       "Beretta M9",
       "SG553"
     ],
-    "answer": "Open the Weapon Editor toolbar menu > Add stock weapon to project. Choose Knife, Beretta M9 or SG553. Studio installs the editable setup, fitted arms and world model. Assign it at Player Start > Starting Equipment or drag its Pickup from Content/Prefabs into the level.",
+    "answer": "Open the Weapon Editor and choose Knife, Beretta M9 or SG553. Use Presets to switch while editing. Studio adopts the editable setup, fitted arms and world model. Assign it at Player Start > Starting Equipment or drag its pickup from Asset Browser > Stock Assets > Weapons.",
     "sources": [
       "docs/NPC_WEAPON_LOOT_AND_GIBS.md"
     ]
@@ -2090,6 +2090,37 @@
     "answer": "On first launch, enter the developer name when prompted. Skip or Escape advances past the current movie. At the personalised welcome, click Enter Hub or press Enter to open the Project Hub.",
     "sources": [
       "docs/STARTUP_V512_NATIVE_HANDOFF.md"
+    ]
+  },
+  {
+    "id": "REN-STOCK-SHELF-001",
+    "topics": [
+      "Stock Assets in the Asset Browser",
+      "bundled environment models",
+      "stock asset packs",
+      "Canopy Village models",
+      "Medieval Docks models",
+      "Kestrel Station models",
+      "Moonlit Ruins models",
+      "stock weapon presets"
+    ],
+    "answer": "Open the bottom Asset Browser and choose Stock Assets. Browse Environments, Vehicles, or Weapons, or search by name. Drag a model or pickup straight into the level. On first use Studio adds the selected model to the active project. In the Weapon Editor, use Presets to open Knife, Beretta M9 or SG553.",
+    "sources": [
+      "HANDOFF.md"
+    ]
+  },
+  {
+    "id": "REN-STOCK-COLLISION-001",
+    "topics": [
+      "Static collision on stock prefabs",
+      "triangle mesh on a house",
+      "walk through a house",
+      "house moves when touched",
+      "whole prefab triangle mesh"
+    ],
+    "answer": "Static stock environment models without authored physics get automatic collision on solid meshes when placed. Existing authored collision is preserved. For a previously placed round house, select the whole prefab and apply Triangle Mesh to keep the building fixed as the player walks into it. Animated and rigged assets still depend on their authored collision.",
+    "sources": [
+      "HANDOFF.md"
     ]
   }
 ]

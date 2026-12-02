@@ -175,17 +175,17 @@
       ],
       "prerequisites": "Open a project in an internal alpha installation with the stock weapon pack.",
       "steps": [
-        "Open the **Weapon Editor** toolbar menu and choose **Add stock weapon to project**.",
-        "Choose **Knife**, **Beretta M9** or **SG553**. Studio installs its editable setup, fitted arms and world model.",
-        "For starting equipment, select **Player Start > Starting Equipment**. For a collectible, drag the matching **Pickup** from **Content/Prefabs** into the level."
+        "Open the **Weapon Editor** from the toolbar or use **Presets** inside the editor.",
+        "Choose **Beretta M9** for the stock pistol. The same picker offers **Knife** and **SG553**. Studio adopts the chosen setup and opens it for editing.",
+        "For starting equipment, select **Player Start > Starting Equipment**. For a collectible, drag the weapon from **Asset Browser > Stock Assets > Weapons** into the level."
       ],
       "follow_up": "Save the level and check the equipped weapon or collect the placement in Test Game.",
-      "limit": "The menu lists the stock weapons supplied with this installation.",
+      "limit": "The picker lists the stock weapons supplied with this installation.",
       "evidence": [
         {
           "path": "Studio/src/WeaponEditor/WorkspaceSession.inc",
-          "needle": "Add stock weapon to project",
-          "sha256": "4dbda077d8ee306637dc5bff68f3206f21a0b1ff7131a1386001ec23c2dc4a9a"
+          "needle": "WorkspaceChoices",
+          "sha256": "23c3ad8a289602f5d9e324d8274ea1b93f567756aec9a1a4b1f4a7d626d17412"
         }
       ],
       "provenance": [
@@ -245,20 +245,20 @@
       ],
       "prerequisites": "Open a level in an internal alpha installation with the stock rifle soldier.",
       "steps": [
-        "Open the **Weapon Editor** toolbar menu and choose **Add stock SG553 rifle soldier to project**.",
-        "Drag **SG553 Rifle Soldier** from **Content/Prefabs** into the level. Save the level."
+        "Open **Asset Browser > Stock Assets > Weapons**, then browse the Rifle Soldier folder or search for **SG553 Rifle Soldier**.",
+        "Drag **SG553 Rifle Soldier** into the level. Studio adds its project copy on first use. Save the level."
       ],
       "follow_up": "Run the level and check that the soldier fires with the fitted rifle.",
       "limit": "The soldier uses the project's SG553. Additional placements own separate weapon instances.",
       "evidence": [
         {
-          "path": "Studio/src/WeaponEditor/WorkspaceSession.inc",
-          "needle": "Add stock SG553 rifle soldier to project",
-          "sha256": "4dbda077d8ee306637dc5bff68f3206f21a0b1ff7131a1386001ec23c2dc4a9a"
+          "path": "Studio/src/RenegadeStudioChromeAssets.cpp",
+          "needle": "SG553 Rifle Soldier",
+          "sha256": "a89910c13d5a01cd01723c75b2eeb6ec94fd97720b95aa9b759981195ab0b839"
         }
       ],
       "provenance": [
-        "Studio/src/WeaponEditor/WorkspaceSession.inc",
+        "Studio/src/RenegadeStudioChromeAssets.cpp",
         "docs/NPC_WEAPON_LOOT_AND_GIBS.md"
       ]
     },
@@ -291,7 +291,7 @@
         {
           "path": "Studio/src/WeaponEditor/CleanUI.h",
           "needle": "Add Weapon from Library",
-          "sha256": "78bc03e36c7d61b0125ea218838bb715e751599b291e3183c68e9ed5518d5503"
+          "sha256": "8c3af054dcf60ddf731482fa0bd4e257782c5c2bcc04a19e036e92637773c64c"
         }
       ],
       "provenance": [
@@ -642,7 +642,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "modelImportAddAnimation_.SetText(\"Add animation clips...\");",
-          "sha256": "1ed35e7394fa6147be8116e05ab34d5e5bc4a602817d08e27e8092b661d3ea53"
+          "sha256": "c4786ca78f54e6e66e4d1732e97eb060b92dd89713afc48ace13f35b8715881c"
         },
         {
           "path": "EngineBridge/src/ModelImportCandidateService.cpp",
@@ -1637,7 +1637,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "params.extensions = {\"glb\", \"fbx\", \"obj\"};",
-          "sha256": "1ed35e7394fa6147be8116e05ab34d5e5bc4a602817d08e27e8092b661d3ea53"
+          "sha256": "c4786ca78f54e6e66e4d1732e97eb060b92dd89713afc48ace13f35b8715881c"
         },
         {
           "path": "Studio/src/UnifiedImportWorkspace.inc",
@@ -1647,7 +1647,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "modelImportClip_.AddItem(\"REFERENCE POSE\");",
-          "sha256": "1ed35e7394fa6147be8116e05ab34d5e5bc4a602817d08e27e8092b661d3ea53"
+          "sha256": "c4786ca78f54e6e66e4d1732e97eb060b92dd89713afc48ace13f35b8715881c"
         },
         {
           "path": "docs/CHARACTER_WORKFLOW_PROGRESS.md",
@@ -2164,7 +2164,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "playerPrefabSave_.SetText(\"SAVE AS PLAYER PREFAB\")",
-          "sha256": "1ed35e7394fa6147be8116e05ab34d5e5bc4a602817d08e27e8092b661d3ea53"
+          "sha256": "c4786ca78f54e6e66e4d1732e97eb060b92dd89713afc48ace13f35b8715881c"
         },
         {
           "path": "Studio/src/PlayerPrefabEditor.cpp",
@@ -2230,7 +2230,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "playerPrefabReset_.SetText(\"RESET TO PREFAB\")",
-          "sha256": "1ed35e7394fa6147be8116e05ab34d5e5bc4a602817d08e27e8092b661d3ea53"
+          "sha256": "c4786ca78f54e6e66e4d1732e97eb060b92dd89713afc48ace13f35b8715881c"
         },
         {
           "path": "Studio/src/PlayerPrefabEditor.cpp",
@@ -2311,7 +2311,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "playerEquipment_.SetText(\"STARTING EQUIPMENT\")",
-          "sha256": "1ed35e7394fa6147be8116e05ab34d5e5bc4a602817d08e27e8092b661d3ea53"
+          "sha256": "c4786ca78f54e6e66e4d1732e97eb060b92dd89713afc48ace13f35b8715881c"
         },
         {
           "path": "Studio/src/PlayerEquipmentEditor.cpp",
@@ -2396,7 +2396,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "playerEquipment_.SetText(\"STARTING EQUIPMENT\")",
-          "sha256": "1ed35e7394fa6147be8116e05ab34d5e5bc4a602817d08e27e8092b661d3ea53"
+          "sha256": "c4786ca78f54e6e66e4d1732e97eb060b92dd89713afc48ace13f35b8715881c"
         },
         {
           "path": "EngineBridge/src/EquipmentAssetService.cpp",
@@ -2481,22 +2481,22 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "params.extensions = {\"glb\", \"fbx\", \"obj\"};",
-          "sha256": "1ed35e7394fa6147be8116e05ab34d5e5bc4a602817d08e27e8092b661d3ea53"
+          "sha256": "c4786ca78f54e6e66e4d1732e97eb060b92dd89713afc48ace13f35b8715881c"
         },
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "modelImportName_.SetDescription(\"Asset name: \");",
-          "sha256": "1ed35e7394fa6147be8116e05ab34d5e5bc4a602817d08e27e8092b661d3ea53"
+          "sha256": "c4786ca78f54e6e66e4d1732e97eb060b92dd89713afc48ace13f35b8715881c"
         },
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "modelImportFolder_.SetDescription(\"Import to: \");",
-          "sha256": "1ed35e7394fa6147be8116e05ab34d5e5bc4a602817d08e27e8092b661d3ea53"
+          "sha256": "c4786ca78f54e6e66e4d1732e97eb060b92dd89713afc48ace13f35b8715881c"
         },
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "modelImportCommit_.SetText(\"Add to Library\");",
-          "sha256": "1ed35e7394fa6147be8116e05ab34d5e5bc4a602817d08e27e8092b661d3ea53"
+          "sha256": "c4786ca78f54e6e66e4d1732e97eb060b92dd89713afc48ace13f35b8715881c"
         },
         {
           "path": "docs/MODEL_IMPORT_DESTINATIONS.md",
@@ -2511,7 +2511,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "could not be revealed. Do not import it again.",
-          "sha256": "1ed35e7394fa6147be8116e05ab34d5e5bc4a602817d08e27e8092b661d3ea53"
+          "sha256": "c4786ca78f54e6e66e4d1732e97eb060b92dd89713afc48ace13f35b8715881c"
         },
         {
           "path": "Tests/ModelImporterRebuildGraphicsProof.cpp",

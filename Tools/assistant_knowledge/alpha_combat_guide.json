@@ -26,7 +26,7 @@
       "sources": [
         {
           "path": "Studio/src/WeaponEditor/WorkspaceSession.inc",
-          "needle": "Add stock weapon to project"
+          "needle": "WorkspaceChoices"
         }
       ]
     },
@@ -43,8 +43,8 @@
       "id": "stock-soldier",
       "sources": [
         {
-          "path": "Studio/src/WeaponEditor/WorkspaceSession.inc",
-          "needle": "Add stock SG553 rifle soldier to project"
+          "path": "Studio/src/RenegadeStudioChromeAssets.cpp",
+          "needle": "SG553 Rifle Soldier"
         }
       ]
     },
