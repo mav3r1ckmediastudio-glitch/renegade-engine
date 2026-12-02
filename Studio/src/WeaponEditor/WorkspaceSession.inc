@@ -158,8 +158,16 @@ void Choose(const fs::path& project,const fs::path& model,bool useAsArms){Choose
 
 bool Run(wi::Application& app)
 {
+    if (inEditorPresetChoice)
+    {
+        const int choice=inEditorPresetChoice;
+        inEditorPresetChoice=0;
+        if (active && app.GetActivePath()==active.get()) OpenWorkspaceChoice(projectRoot,choice);
+    }
     if(enterRequested){
         enterRequested=false;
+        auto* returnPath=active && app.GetActivePath()==active.get() ? previousPath : app.GetActivePath();
+        std::unique_ptr<Preview> retired;
         WorkspaceSelection last={projectRoot,requestedModel,presetFile,requestedSetup,requestedArms};
         try{
             if(!resume){
@@ -174,10 +182,11 @@ bool Run(wi::Application& app)
                 next->publishCharacterFit=std::move(pending.publish);
                 next->init(app.canvas);
                 next->Load();
+                retired=std::move(active);
                 active=std::move(next);
                 lastProject=projectRoot;
             }
-            previousPath=app.GetActivePath();
+            previousPath=returnPath;
             app.ActivatePath(active.get());
         }catch(const std::exception& e){
             projectRoot=last.project;requestedModel=last.model;presetFile=last.preset;
