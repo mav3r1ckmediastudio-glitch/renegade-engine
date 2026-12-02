@@ -6,6 +6,11 @@
 #include "renegade/bridge/TerrainService.h"
 #include "renegade/bridge/PreparedSceneAssembly.h"
 #include "renegade/bridge/FlightVehicleService.h"
+#include "renegade/bridge/CollisionService.h"
+#include "renegade/bridge/FootstepSurface.h"
+#include "renegade/bridge/TerrainPropPhysicsAdapter.h"
+#include <cctype>
+#include <set>
 #include <Windows.h>
 #include <algorithm>
 #include <cmath>
@@ -260,6 +265,197 @@ namespace
         fs::remove_all(previous);
     }
 
+    bool AtOrBelow(const Scene& scene, Entity entity, Entity root)
+    {
+        return entity==root || scene.Entity_IsDescendant(entity,root);
+    }
+
+    std::size_t AddExampleSceneryCollision(Scene& scene, Entity root)
+    {
+        for (std::size_t i=0;i<scene.rigidbodies.GetCount();++i)
+            if (AtOrBelow(scene,scene.rigidbodies.GetEntity(i),root)) return 0;
+        for (std::size_t i=0;i<scene.colliders.GetCount();++i)
+            if (AtOrBelow(scene,scene.colliders.GetEntity(i),root)) return 0;
+        for (std::size_t i=0;i<scene.armatures.GetCount();++i)
+            if (AtOrBelow(scene,scene.armatures.GetEntity(i),root)) return 0;
+
+        std::set<Entity> animated;
+        for (std::size_t i=0;i<scene.animations.GetCount();++i)
+        {
+            for (const auto& channel : scene.animations[i].channels)
+                if (channel.target!=invalid && AtOrBelow(scene,channel.target,root))
+                    animated.insert(channel.target);
+        }
+        std::size_t added=0;
+        using Body=wi::scene::RigidBodyPhysicsComponent;
+        for (std::size_t i=0;i<scene.objects.GetCount();++i)
+        {
+            const auto object=scene.objects.GetEntity(i);
+            if (!scene.objects[i].IsRenderable() || !AtOrBelow(scene,object,root) ||
+                std::any_of(animated.begin(),animated.end(),[&](Entity moving){ return AtOrBelow(scene,object,moving); }) ||
+                !CanAuthorCollisionShape(scene,object,Body::TRIANGLE_MESH)) continue;
+            const auto* label=scene.names.GetComponent(object);
+            auto name=label ? label->name : std::string{};
+            std::transform(name.begin(),name.end(),name.begin(),[](unsigned char c){ return char(std::tolower(c)); });
+            if (name.find("foliage")!=std::string::npos || name.find("leaves")!=std::string::npos ||
+                name.find("leaf")!=std::string::npos || name.find("needles")!=std::string::npos) continue;
+            auto& body=scene.rigidbodies.Create(object);
+            body.shape=Body::TRIANGLE_MESH;
+            body.mass=0;
+            body.friction=.85f;
+            auto* metadata=scene.metadatas.GetComponent(object);
+            if (!metadata) metadata=&scene.metadatas.Create(object);
+            metadata->int_values.set(StockMeshCollisionKey,1);
+            ++added;
+        }
+        return added;
+    }
+
+    void SetExampleGrassFootsteps(Scene& scene)
+    {
+        for (std::size_t i=0;i<scene.terrains.GetCount();++i)
+        {
+            const auto entity=scene.terrains.GetEntity(i);
+            auto* metadata=scene.metadatas.GetComponent(entity);
+            if (!metadata) metadata=&scene.metadatas.Create(entity);
+            if (!metadata->string_values.has(FootstepSurfaceKey))
+                metadata->string_values.set(FootstepSurfaceKey,"grass");
+        }
+    }
+
+    void CheckExampleScenePhysics(Scene& scene, bool canopy)
+    {
+        std::vector<ReusableAssetInstanceRecord> placements;
+        std::string error;
+        Require(InspectReusableAssetInstances(scene,placements,error),error);
+        Require(placements.size()==(canopy?6u:3u),"Unexpected stock scenery count");
+        wi::physics::SetSimulationEnabled(true);
+        for(int frame=0;frame<12;++frame) scene.Update(1.f/60.f);
+        for (const auto& placed : placements)
+        {
+            std::size_t live=0;
+            for(std::size_t i=0;i<scene.rigidbodies.GetCount();++i)
+            {
+                auto entity=scene.rigidbodies.GetEntity(i);
+                if (!AtOrBelow(scene,entity,placed.instanceRoot))continue;
+                Require(scene.rigidbodies[i].mass==0,"A scenery body can move");
+                if (wi::physics::terrain_props::HasLiveBody(scene,entity))++live;
+            }
+            const auto* name=scene.names.GetComponent(placed.instanceRoot);
+            const auto label=name ? name->name : placed.assetId;
+            Require(live>0,"Missing live collision for "+label);
+            bool rayContact=false;
+            for (std::size_t i=0;i<scene.objects.GetCount() && !rayContact;++i)
+            {
+                const auto entity=scene.objects.GetEntity(i);
+                if (!scene.rigidbodies.Contains(entity) || !AtOrBelow(scene,entity,placed.instanceRoot)) continue;
+                const auto* mesh=scene.meshes.GetComponent(scene.objects[i].meshID);
+                const auto* transform=scene.transforms.GetComponent(entity);
+                if (!mesh || !transform) continue;
+                const auto world=transform->GetWorldMatrix();
+                for (std::size_t tri=0;tri+2<mesh->indices.size() && tri<360 && !rayContact;tri+=3)
+                {
+                    const auto vertex=[&](std::size_t k){
+                        return XMVector3TransformCoord(XMLoadFloat3(&mesh->vertex_positions[mesh->indices[tri+k]]),world);
+                    };
+                    const auto a=vertex(0),b=vertex(1),c=vertex(2);
+                    const auto cross=XMVector3Cross(b-a,c-a);
+                    if (XMVectorGetX(XMVector3LengthSq(cross))<1e-8f) continue;
+                    const auto normal=XMVector3Normalize(cross);
+                    const auto center=(a+b+c)/3.f;
+                    for (float side : {-1.f,1.f})
+                    {
+                        XMFLOAT3 origin,direction;
+                        XMStoreFloat3(&origin,center+normal*.05f*side);
+                        XMStoreFloat3(&direction,-normal*side);
+                        const auto hit=wi::physics::Intersects(scene,wi::primitive::Ray(origin,direction,0,.1f));
+                        if (hit.entity!=invalid && AtOrBelow(scene,hit.entity,placed.instanceRoot))
+                        {
+                            rayContact=true;
+                            break;
+                        }
+                    }
+                }
+            }
+            Require(rayContact,"Jolt surface ray missed "+label);
+            std::cout<<label<<": "<<live<<" live static bodies, Jolt contact verified"<<std::endl;
+        }
+        if (canopy)
+        {
+            Require(scene.terrains.GetCount()==1,"Canopy requires one terrain");
+            const auto terrain=scene.terrains.GetEntity(0);
+            Require(AuthoredFootstepSurface(scene,terrain)==1,"Canopy terrain is missing its grass footstep profile");
+            const auto start=ResolvePlayerStart(scene);
+            Require(start.resolution==PlayerStartResolution::Success,"Missing Canopy player start");
+            for (float offset : {-4.f,-2.f,0.f,2.f,4.f})
+            {
+                auto origin=start.start.transform.translation;
+                origin.x+=offset;
+                origin.y+=.15f;
+                const wi::primitive::Ray ray(origin,XMFLOAT3(0,-1,0),0,.4f);
+                const auto hit=scene.Intersects(ray,wi::enums::FILTER_OPAQUE|wi::enums::FILTER_TERRAIN);
+                Require(hit.entity!=invalid && AtOrBelow(scene,hit.entity,terrain),
+                        "Footstep ray at Canopy spawn did not hit terrain");
+                auto ancestor=hit.entity;
+                size_t surface=0;
+                for (size_t i=0;ancestor!=invalid && i<=scene.hierarchy.GetCount();++i)
+                {
+                    surface=AuthoredFootstepSurface(scene,ancestor);
+                    if (surface) break;
+                    const auto* link=scene.hierarchy.GetComponent(ancestor);
+                    ancestor=link ? link->parentID : invalid;
+                }
+                Require(surface==1,"Runtime terrain ray failed to resolve the grass footstep profile");
+            }
+            std::cout<<"Canopy spawn footstep rays selected Grass at five ground positions"<<std::endl;
+        }
+        wi::physics::SetSimulationEnabled(false);
+    }
+
+    void RepairExampleScenery(const fs::path& input,const fs::path& output,bool canopy)
+    {
+        Require(!fs::exists(output),"Repair output already exists");
+        Require(input.parent_path()==output.parent_path(),"Keep the repaired scene beside the source for relative resources");
+        Scene scene;
+        Read(scene,input);
+        std::vector<ReusableAssetInstanceRecord> placements;
+        std::string error;
+        Require(InspectReusableAssetInstances(scene,placements,error),error);
+        Require(placements.size()==(canopy?6u:3u),"Unexpected environment example layout");
+        for (const auto& placed : placements)
+            std::cout<<"Added "<<AddExampleSceneryCollision(scene,placed.instanceRoot)<<" static bodies"<<std::endl;
+        if (canopy) SetExampleGrassFootsteps(scene);
+        Save(scene,output);
+        Scene reopened;
+        Read(reopened,output);
+        CheckExampleScenePhysics(reopened,canopy);
+    }
+
+    void InspectExample(const fs::path& path)
+    {
+        Scene scene;
+        Read(scene,path);
+        std::vector<ReusableAssetInstanceRecord> instances;
+        std::string error;
+        Require(InspectReusableAssetInstances(scene,instances,error),error);
+        std::cout<<path.generic_u8string()<<" terrain="<<scene.terrains.GetCount()
+                 <<" render_objects="<<scene.objects.GetCount()<<" rigid_bodies="
+                 <<scene.rigidbodies.GetCount()<<" colliders="<<scene.colliders.GetCount()
+                 <<" animations="<<scene.animations.GetCount()
+                 <<" reusable_placements="<<instances.size()<<std::endl;
+        for (const auto& instance : instances)
+        {
+            const auto root=instance.instanceRoot;
+            const auto under=[&](Entity entity){ return entity==root || scene.Entity_IsDescendant(entity,root); };
+            std::size_t bodies=0, colliders=0;
+            for (std::size_t i=0;i<scene.rigidbodies.GetCount();++i) bodies+=under(scene.rigidbodies.GetEntity(i));
+            for (std::size_t i=0;i<scene.colliders.GetCount();++i) colliders+=under(scene.colliders.GetEntity(i));
+            const auto* label=scene.names.GetComponent(root);
+            std::cout<<"  "<<(label ? label->name : instance.assetId)<<" rigid_bodies="<<bodies
+                     <<" colliders="<<colliders<<std::endl;
+        }
+    }
+
     void Environment(const fs::path& destination,const fs::path& pack,bool canopy)
     {
         const std::string name=canopy ? "Canopy Village" : "Kestrel Station";
@@ -304,14 +500,19 @@ namespace
             Require(InspectReusableAssetInstances(scene,placed,error),error);
             const auto item=std::find_if(placed.begin(),placed.end(),[&](const auto& v){return v.assetId==adopted.assetId;});
             Require(item!=placed.end(),"Missing placed instance");
+            AddExampleSceneryCollision(scene,item->instanceRoot);
             const auto final=MeshBounds(scene,item->instanceRoot);
             Require(std::abs(final.low.y)<.035f,"Model ground contact failed: "+descriptor.stem().string());
             std::cout<<prop.file<<" grounded at "<<final.low.y<<" top "<<final.high.y<<std::endl;
         }
+        if (canopy) SetExampleGrassFootsteps(scene);
         Start(scene,{0,0,canopy ? -21.f : -8.f},0);
         const auto path=projects.StartupScenePath();
         Save(scene,path);
         Validate(path);
+        Scene reopened;
+        Read(reopened,path);
+        CheckExampleScenePhysics(reopened,canopy);
     }
 }
 
@@ -333,6 +534,9 @@ int main(int argc,char** argv)
         else if(mode=="vehicles" && argc==4) Vehicles(fs::absolute(fs::u8path(argv[2])),fs::absolute(fs::u8path(argv[3])));
         else if(mode=="castle" && argc==3) PrepareCastle(fs::absolute(fs::u8path(argv[2])));
         else if(mode=="validate" && argc==3) Validate(fs::absolute(fs::u8path(argv[2])));
+        else if(mode=="inspect-example" && argc==3) InspectExample(fs::absolute(fs::u8path(argv[2])));
+        else if((mode=="repair-canopy" || mode=="repair-kestrel") && argc==4)
+            RepairExampleScenery(fs::absolute(fs::u8path(argv[2])),fs::absolute(fs::u8path(argv[3])),mode=="repair-canopy");
         else return 2;
         return 0;
     }
