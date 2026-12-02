@@ -405,12 +405,67 @@ namespace
         return 0;
     }
 
+    // ClipCursor is shared by the desktop. Release only our own rectangle.
+    struct PreviewPointer
+    {
+        RECT bounds{};
+        bool held = false;
+        void Release()
+        {
+            RECT current{};
+            if (held && GetClipCursor(&current) && EqualRect(&current, &bounds))
+                ClipCursor(nullptr);
+            held = false;
+        }
+        void Update(HWND window)
+        {
+            RECT r{}, current{};
+            POINT origin{};
+            if (GetForegroundWindow() != window || GetFocus() != window ||
+                IsIconic(window) || !GetClientRect(window, &r) ||
+                IsRectEmpty(&r) || !ClientToScreen(window, &origin))
+            {
+                Release();
+                return;
+            }
+            OffsetRect(&r, origin.x, origin.y);
+            // Include the caption, excluding the invisible resize margins.
+            RECT frame{};
+            if ((GetWindowLongPtrW(window, GWL_STYLE) & WS_CAPTION) == WS_CAPTION &&
+                GetWindowRect(window, &frame))
+            {
+                const LONG inset = r.left - frame.left;
+                const LONG top = frame.top + (inset > 0 ? inset : 0);
+                if (top < r.top) r.top = top;
+                if (IsZoomed(window))
+                {
+                    MONITORINFO monitor{};
+                    monitor.cbSize = sizeof(monitor);
+                    if (GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor))
+                    {
+                        RECT visible{};
+                        if (IntersectRect(&visible, &r, &monitor.rcWork)) r = visible;
+                    }
+                }
+            }
+            if (held && EqualRect(&r, &bounds) && GetClipCursor(&current) &&
+                EqualRect(&current, &bounds)) return;
+            if (ClipCursor(&r)) { bounds = r; held = true; }
+        }
+        ~PreviewPointer() { Release(); }
+    } previewPointer;
+
     LRESULT CALLBACK RenegadeRuntimeWindowProc(
         const HWND window,
         const UINT message,
         const WPARAM wParam,
         const LPARAM lParam)
     {
+        if (message == WM_KILLFOCUS || message == WM_DESTROY ||
+            message == WM_ENTERSIZEMOVE || message == WM_ENTERMENULOOP ||
+            (message == WM_ACTIVATEAPP && !wParam) ||
+            (message == WM_SIZE && wParam == SIZE_MINIMIZED))
+            previewPointer.Release();
         switch (message)
         {
         case WM_SIZE:
@@ -617,7 +672,14 @@ int APIENTRY wWinMain(
                std::getenv("RENEGADE_G13E14_PLAYER_TRACE"))
                 application.is_window_active=true;
             const auto g13e14LoopStart=std::chrono::steady_clock::now();
+            if (testLevelLaunch) previewPointer.Update(window);
             application.Run();
+            if (testLevelLaunch && previewPointer.held)
+            {
+                POINT pointer{};
+                if (GetCursorPos(&pointer) && ScreenToClient(window, &pointer) && pointer.y < 0)
+                    wi::input::HidePointer(false);
+            }
             if(const char* trace=std::getenv("RENEGADE_G13E14_STAGE_TRACE")){
                 static std::uint64_t iteration=0;
                 const double elapsed=std::chrono::duration<double,std::milli>(

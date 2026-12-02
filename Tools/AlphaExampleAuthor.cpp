@@ -8,6 +8,8 @@
 #include "renegade/bridge/FlightVehicleService.h"
 #include "renegade/bridge/CollisionService.h"
 #include "renegade/bridge/FootstepSurface.h"
+#include <set>
+#include "../Runtime/src/RuntimeFootsteps.h"
 #include "renegade/bridge/TerrainPropPhysicsAdapter.h"
 #include <cctype>
 #include <set>
@@ -325,7 +327,7 @@ namespace
 
     // Canopy has a flat terrain. Align the walking surfaces, allowing roots
     // and the underside of the timber landings to extend below the surface.
-    void GroundAccess(Scene& scene, bool adjust)
+    XMFLOAT3 GroundAccess(Scene& scene, bool adjust)
     {
         std::vector<ReusableAssetInstanceRecord> placements;
         std::string error;
@@ -334,11 +336,13 @@ namespace
         const auto ground=MeshBounds(scene,scene.terrains.GetEntity(0));
         Require(std::abs(ground.high.y)<.015f && std::abs(ground.low.y)<.015f,
                 "Canopy access repair requires the flat example terrain");
+        XMFLOAT3 landing{};
         unsigned checked=0;
         for(const auto& p:placements)
         {
             const auto root=p.instanceRoot;
             const auto id=scene.names.GetComponent(root)->name.substr(0,3);
+            const float scale=scene.transforms.GetComponent(root)->scale_local.y;
             const bool tower=id=="I03", loose=id=="CV_";
             if(id!="I01" && id!="I02" && !tower && !loose) continue;
             const std::string anchor=tower?"Warden_Deck_Lower":loose?"RusticRamp90_Rise":
@@ -355,12 +359,12 @@ namespace
             Require(entry!=invalid,"Missing access datum: "+anchor);
             const auto b=MeshBounds(scene,entry);
             // The curved ramp stringer extends 338 mm below the entry tread.
-            const float base=loose?b.low.y+.33844f:b.high.y-(tower?6.f:0.f);
+            const float base=loose?b.low.y+.33844f*scale:b.high.y-(tower?6.f*scale:0.f);
             if(adjust) scene.transforms.GetComponent(root)->Translate(XMFLOAT3(0,.01f-base,0));
             else Require(std::abs(base-.01f)<.015f,"Floating access: "+id);
             std::cout<<"Entry datum "<<id<<" "<<base<<std::endl;
             Require(b.low.x>ground.low.x && b.high.x<ground.high.x &&
-                b.low.z-(tower?16.f:0.f)>ground.low.z && b.high.z<ground.high.z,"Entry outside terrain");
+                b.low.z-(tower?16.f*scale:0.f)>ground.low.z && b.high.z<ground.high.z,"Entry outside terrain");
             if(!adjust && id=="I01")
             {
                 float ladder=100.f, tread=100.f;
@@ -371,7 +375,7 @@ namespace
                     if(n->name.find("RopeLadder600")!=std::string::npos)
                         ladder=std::min(ladder,MeshBounds(scene,e).low.y);
                     if(n->name.find("RusticRamp90")!=std::string::npos)
-                        tread=std::min(tread,MeshBounds(scene,e).low.y+.33844f);
+                        tread=std::min(tread,MeshBounds(scene,e).low.y+.33844f*scale);
                 }
                 Require(std::abs(ladder)<.02f && std::abs(tread)<.02f,"Floating lodge ladder or ramp");
                 std::cout<<"Lodge ladder "<<ladder<<" ramp entry "<<tread<<std::endl;
@@ -380,7 +384,8 @@ namespace
             if(!tower) continue;
             // The original ladder connects two upper decks. Supply a separate
             // walkable approach through the lower deck's south railing gap.
-            const float x=b.low.x+3.4f, end=b.low.z+.025f;
+            const float x=b.low.x+3.4f*scale, end=b.low.z+.025f*scale;
+            landing=XMFLOAT3(x,6.f*scale,end);
             if(adjust && ramp==invalid)
             {
                 scene.Update(0);
@@ -388,9 +393,9 @@ namespace
                 auto beam=[&](const char* name,float dx,float y,float z,float w,float h,float l,float pitch){
                     auto e=scene.Entity_CreateCube(name);
                     auto t=scene.transforms.GetComponent(e);
-                    t->Scale(XMFLOAT3(w*.5f,h*.5f,l*.5f));
+                    t->Scale(XMFLOAT3(w*.5f*scale,h*.5f*scale,l*.5f*scale));
                     t->RotateRollPitchYaw(XMFLOAT3(pitch,0,0));
-                    t->Translate(XMFLOAT3(x+dx,y,end+z));
+                    t->Translate(XMFLOAT3(x+dx*scale,.01f+(y-.01f)*scale,end+z*scale));
                     t->UpdateTransform();
                     scene.Component_Attach(e,root);
                     scene.objects.GetComponent(e)->color=XMFLOAT4(.24f,.13f,.065f,1);
@@ -413,13 +418,32 @@ namespace
             }
             Require(ramp!=invalid,"Missing lookout approach");
             if(!adjust) for(int i=0;i<32;++i){
-                const float d=.25f+.5f*i;
+                const float d=(.25f+.5f*i)*scale;
                 const auto hit=wi::physics::Intersects(scene,wi::primitive::Ray(
-                    XMFLOAT3(x,.09f+.375f*d,end-16+d),XMFLOAT3(0,-1,0),0,.16f));
+                    XMFLOAT3(x,.09f+.375f*d,end-16*scale+d),XMFLOAT3(0,-1,0),0,.16f));
                 Require(hit.entity==ramp,"Missing lookout ramp collision");
             }
         }
         Require(checked==4,"Unexpected Canopy access layout");
+        // Scale each instance about the entry plane, including attached ramps.
+        // Use an absolute target so repeated staging never compounds the scale.
+        for (const auto& p : placements)
+        {
+            auto* t = scene.transforms.GetComponent(p.instanceRoot);
+            constexpr float target = 1.25f;
+            if (adjust)
+            {
+                Require(t->scale_local.y > 0, "Invalid Canopy scale");
+                t->translation_local.y = .01f + (t->translation_local.y-.01f)*target/t->scale_local.y;
+                t->scale_local = XMFLOAT3(target,target,target);
+                t->SetDirty();
+            }
+            else Require(std::abs(t->scale_local.x-target)<.001f &&
+                         std::abs(t->scale_local.y-target)<.001f &&
+                         std::abs(t->scale_local.z-target)<.001f,"Unexpected Canopy prefab scale");
+        }
+        if (adjust) scene.Update(0);
+        return landing;
     }
 
     void CheckExampleScenePhysics(Scene& scene, bool canopy)
@@ -481,7 +505,7 @@ namespace
         }
         if (canopy)
         {
-            GroundAccess(scene,false); Require(scene.terrains.GetCount()==1,"Canopy requires one terrain");
+            const auto landing=GroundAccess(scene,false); Require(scene.terrains.GetCount()==1,"Canopy requires one terrain");
             const auto terrain=scene.terrains.GetEntity(0);
             Require(AuthoredFootstepSurface(scene,terrain)==1,"Canopy terrain is missing its grass footstep profile");
             const auto start=ResolvePlayerStart(scene);
@@ -508,7 +532,7 @@ namespace
             }
             std::cout<<"Canopy spawn footstep rays selected Grass at five ground positions"<<std::endl;
             auto approach=start.start;
-            approach.transform.translation=XMFLOAT3(38.35f,.05f,18.f);
+            approach.transform.translation=XMFLOAT3(landing.x,.05f,landing.z-22.f);
             RuntimePlayerState player;
             std::string spawnError;
             Require(SpawnRuntimePlayer(scene,approach,player,spawnError,approach.settings),spawnError);
@@ -519,11 +543,11 @@ namespace
                 input.moveForward=i<20?0.f:1.f;
                 UpdateRuntimePlayer(scene,player,input,approach.settings);
                 position=scene.transforms.GetComponent(player.entity)->GetPosition();
-                if(position.z>35.85f) break;
+                if(position.z>landing.z+.4f) break;
             }
             DespawnRuntimePlayer(scene,player);
             std::cout<<"Lookout player "<<position.x<<" "<<position.y<<" "<<position.z<<std::endl;
-            Require(position.z>35.85f && position.y>5.9f,"Player could not walk to lookout deck");
+            Require(position.z>landing.z+.4f && position.y>landing.y-.1f,"Player could not walk to lookout deck");
         }
         wi::physics::SetSimulationEnabled(false);
     }
@@ -554,6 +578,34 @@ namespace
         std::vector<ReusableAssetInstanceRecord> instances;
         std::string error;
         Require(InspectReusableAssetInstances(scene,instances,error),error);
+        for(size_t i=0;i<scene.terrains.GetCount();++i){
+            const auto& land=scene.terrains[i];
+            std::cout<<"Terrain override "<<AuthoredFootstepSurface(scene,scene.terrains.GetEntity(i))<<std::endl;
+            for(auto e:land.materialEntities){
+                auto n=scene.names.GetComponent(e);
+                auto m=scene.materials.GetComponent(e);
+                std::cout<<"Layer "<<(n?n->name:"")<<" "<<(m?fs::path(m->textures[0].name).filename().string():"")<<std::endl;
+            }
+        }
+        scene.Update(0);
+        auto start=ResolvePlayerStart(scene);
+        if(start.resolution==PlayerStartResolution::Success){
+            std::set<std::string> seen;
+            for(int dx=-4;dx<=4;++dx) for(int dz=-4;dz<=4;++dz){
+                auto pos=start.start.transform.translation;
+                pos.x+=dx*2;pos.z+=dz*2;pos.y+=1;
+                auto hit=scene.Intersects(wi::primitive::Ray(pos,{0,-1,0},0,50),wi::enums::FILTER_OPAQUE|wi::enums::FILTER_TERRAIN);
+                if(hit.entity==invalid) continue;
+                auto n=scene.names.GetComponent(hit.entity);
+                auto o=scene.objects.GetComponent(hit.entity);
+                auto mesh=o?scene.meshes.GetComponent(o->meshID):nullptr;
+                auto m=mesh && size_t(hit.subsetIndex)<mesh->subsets.size()?scene.materials.GetComponent(mesh->subsets[hit.subsetIndex].materialID):nullptr;
+                auto result=renegade::runtime::RuntimeFootsteps::SurfaceAt(scene,hit.position);
+                std::string key=std::string(FootstepSurfaces[result].prefix)+" "+(m?fs::path(m->textures[0].name).filename().string():"");
+                if(m) if(auto label=scene.names.GetComponent(mesh->subsets[hit.subsetIndex].materialID)) key+=" "+label->name;
+                if(seen.insert(key).second) std::cout<<"Sample "<<key<<" "<<(n?n->name:"")<<std::endl;
+            }
+        }
         std::cout<<path.generic_u8string()<<" terrain="<<scene.terrains.GetCount()
                  <<" render_objects="<<scene.objects.GetCount()<<" rigid_bodies="
                  <<scene.rigidbodies.GetCount()<<" colliders="<<scene.colliders.GetCount()
