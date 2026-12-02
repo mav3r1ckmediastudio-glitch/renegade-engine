@@ -881,7 +881,7 @@ namespace renegade::studio
             }
         }
 
-        text("RECENT PROJECTS", 435.0f, 154.0f, 15, TextStrong, wi::font::WIFALIGN_LEFT, 1.4f, 0.11f);
+        text("AVAILABLE PROJECTS", 435.0f, 154.0f, 15, TextStrong, wi::font::WIFALIGN_LEFT, 1.4f, 0.11f);
         const std::string countLabel = projects_.empty()
             ? "00 / 00"
             : (selectedIndex_ >= 0
@@ -932,11 +932,11 @@ namespace renegade::studio
             for (float y = Preview.y + 20.0f; y < Preview.w - 20.0f; y += 42.0f)
                 DrawRect(sx(Preview.x + 20.0f), sy(y), sw(Preview.z - Preview.x - 40.0f), std::max(1.0f, scale_ * 0.45f), wi::Color(95, 216, 255, 20), cmd);
 
-            text(hasSelected ? "NO PREVIEW LOADED" : "NO RECENT PROJECTS", 792.0f, 367.0f, 15, TextStrong, wi::font::WIFALIGN_CENTER, 1.1f, 0.11f);
+            text(hasSelected ? "NO PREVIEW LOADED" : "SELECT AN EDITABLE EXAMPLE", 792.0f, 367.0f, 15, TextStrong, wi::font::WIFALIGN_CENTER, 1.1f, 0.11f);
             text(
                 hasSelected
                     ? (selectedOpenable ? "CLICK TO SET FROM LOCAL STORAGE" : "PROJECT LOCATION IS UNAVAILABLE")
-                    : "CREATE A NEW PROJECT OR OPEN AN EXISTING RENEGADE PROJECT",
+                    : "CHOOSE AN EXAMPLE ON THE LEFT, OR CREATE OR OPEN A PROJECT",
                 792.0f,
                 401.0f,
                 9,
@@ -1098,7 +1098,7 @@ namespace renegade::studio
                 ? (hovered_ == HoverTarget::OpenSelected ? Cyan : CyanDim)
                 : Border);
         text(
-            selectedOpenable ? "OPEN PROJECT  >>" : "PROJECT UNAVAILABLE",
+            selectedOpenable ? "OPEN PROJECT  >>" : (hasSelected ? "PROJECT UNAVAILABLE" : "SELECT A PROJECT"),
             1417.0f,
             726.0f,
             selectedOpenable ? 17 : 12,
@@ -1131,7 +1131,7 @@ namespace renegade::studio
             0.45f,
             0.08f);
         text(
-            "RECENT PROJECTS // " + std::to_string(projects_.size()),
+            "AVAILABLE PROJECTS // " + std::to_string(projects_.size()),
             1620.0f,
             882.0f,
             8,

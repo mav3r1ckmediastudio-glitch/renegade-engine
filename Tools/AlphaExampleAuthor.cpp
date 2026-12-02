@@ -507,6 +507,23 @@ namespace
                 Require(surface==1,"Runtime terrain ray failed to resolve the grass footstep profile");
             }
             std::cout<<"Canopy spawn footstep rays selected Grass at five ground positions"<<std::endl;
+            auto approach=start.start;
+            approach.transform.translation=XMFLOAT3(38.35f,.05f,18.f);
+            RuntimePlayerState player;
+            std::string spawnError;
+            Require(SpawnRuntimePlayer(scene,approach,player,spawnError,approach.settings),spawnError);
+            PlayerInputFrame input;
+            XMFLOAT3 position{};
+            for(int i=0;i<600;++i){
+                scene.Update(1.f/60.f);
+                input.moveForward=i<20?0.f:1.f;
+                UpdateRuntimePlayer(scene,player,input,approach.settings);
+                position=scene.transforms.GetComponent(player.entity)->GetPosition();
+                if(position.z>35.85f) break;
+            }
+            DespawnRuntimePlayer(scene,player);
+            std::cout<<"Lookout player "<<position.x<<" "<<position.y<<" "<<position.z<<std::endl;
+            Require(position.z>35.85f && position.y>5.9f,"Player could not walk to lookout deck");
         }
         wi::physics::SetSimulationEnabled(false);
     }
