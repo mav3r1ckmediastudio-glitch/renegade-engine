@@ -882,6 +882,11 @@ namespace renegade::studio
         }
 
         text("AVAILABLE PROJECTS", 435.0f, 154.0f, 15, TextStrong, wi::font::WIFALIGN_LEFT, 1.4f, 0.11f);
+        const auto progress = statusProvider_ ? statusProvider_() : statusText_;
+        if (progress.find("Preparing ") == 0 || progress.find("Could not ") == 0 ||
+            progress.find("Example selected") == 0)
+            text(UpperAscii(Ellipsize(progress, 49u)), 640.0f, 155.0f, 11,
+                 Warning, wi::font::WIFALIGN_LEFT, 0.4f, 0.06f);
         const std::string countLabel = projects_.empty()
             ? "00 / 00"
             : (selectedIndex_ >= 0

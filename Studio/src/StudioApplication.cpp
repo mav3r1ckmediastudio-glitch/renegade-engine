@@ -14059,7 +14059,10 @@ bool StudioRenderPath::HandleCameraSceneIcons(
                 try
                 {
                     fs::create_directories(parent);
-                    staging=parent/(".renegade-example-"+bridge::GenerateStableId());
+                    const auto candidate=parent/(".rg-"+bridge::GenerateStableId().substr(0,8));
+                    if (!fs::create_directory(candidate))
+                        throw std::runtime_error("Temporary example folder is already in use.");
+                    staging=candidate;
                     fs::copy(source.parent_path(),staging,fs::copy_options::recursive);
                     std::error_code installed;
                     fs::rename(staging,destination,installed);
