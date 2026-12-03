@@ -1,6 +1,12 @@
-# Current integrated Renegade status
+# Renegade status and milestone history
 
-**Reviewed:** 10 November 2026. **Source baseline:** main at
+For the active alpha candidate, exact source revisions and open release gates,
+start with [the live handoff](../HANDOFF.md). For a feature's state and evidence,
+look up its row in [the feature matrix](FEATURE_MATRIX.csv).
+
+## Historical integration snapshot
+
+**Reviewed:** 10 November 2026. **Snapshot baseline:** main at
 [618b231](https://github.com/mav3r1ckmediastudio-glitch/renegade-engine/commit/618b2310ec7d6a7889d490e93304e39043f7e5ff), the merge of PR #193.
 **Wicked gitlink:** `82557d439a41d104f559b0d3134d160b7bf6154e`.
 This page supersedes status claims in older implementation checkpoints; it does
