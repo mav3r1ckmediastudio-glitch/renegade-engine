@@ -12,6 +12,7 @@
 #include "shaders/ShaderInterop_Renderer.h"
 #include "DiagnosticInputFrame.h"
 #include "StudioApplication.h"
+#include "EditableExamplePreparation.h"
 #include "WeaponEditor/WeaponWorkspace.h"
 #include "renegade/bridge/MatchingRigAnimationService.h"
 #include "StudioTheme.h"
@@ -347,12 +348,7 @@ namespace
     using StockPreparation = std::function<StockCompletion()>;
     std::deque<StockPreparation> pendingStockPreparations;
     std::future<StockCompletion> stockPreparation;
-    struct EditableExampleResult
-    {
-        std::string descriptor;
-        std::string projectId;
-        std::string error;
-    };
+    using renegade::studio::EditableExampleResult;
     std::future<EditableExampleResult> pendingHubExample;
     renegade::studio::detail::CreatorAssetFrameMutation stockCommit;
 
@@ -14050,34 +14046,9 @@ bool StudioRenderPath::HandleCameraSceneIcons(
         const auto destination=parent/source.parent_path().filename();
         hubMessageLabel_.SetText("Preparing " + sourceProject.name + " for editing...");
         pendingHubExample=std::async(std::launch::async,[source,parent,destination,id=sourceProject.projectId] {
-            EditableExampleResult result;
-            result.projectId=id;
-            const auto descriptor=destination/source.filename();
-            if (!fs::exists(descriptor))
-            {
-                fs::path staging;
-                try
-                {
-                    fs::create_directories(parent);
-                    const auto candidate=parent/(".rg-"+bridge::GenerateStableId().substr(0,8));
-                    if (!fs::create_directory(candidate))
-                        throw std::runtime_error("Temporary example folder is already in use.");
-                    staging=candidate;
-                    fs::copy(source.parent_path(),staging,fs::copy_options::recursive);
-                    std::error_code installed;
-                    fs::rename(staging,destination,installed);
-                    if (installed && !fs::is_regular_file(descriptor)) throw fs::filesystem_error(
-                        "Could not publish editable example",staging,destination,installed);
-                }
-                catch (const std::exception& failure) { result.error=failure.what(); }
-                if (!staging.empty())
-                {
-                    std::error_code cleanup;
-                    fs::remove_all(staging,cleanup);
-                }
-            }
-            if (result.error.empty()) result.descriptor=descriptor.u8string();
-            return result;
+            return PrepareEditableExampleFiles(source, parent, destination, id, [] {
+                return ".rg-" + bridge::GenerateStableId().substr(0, 8);
+            });
         });
     }
 

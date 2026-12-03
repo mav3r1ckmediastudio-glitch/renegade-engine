@@ -109,6 +109,8 @@ add_executable(RenegadeStudio WIN32
     src/RenegadeScreenEditorRenderPath.h
     src/RenegadeProjectHub.cpp
     src/RenegadeProjectHub.h
+    src/EditableExamplePreparation.cpp
+    src/EditableExamplePreparation.h
     src/RenegadeProjectLoadingOverlay.cpp
     src/RenegadeProjectLoadingOverlay.h
     src/StartupIdentityHandshake.h
@@ -184,6 +186,15 @@ add_executable(RenegadeStudioUiPolicyTests ../Tests/StudioUiPolicyTests.cpp)
 target_compile_features(RenegadeStudioUiPolicyTests PRIVATE cxx_std_17)
 add_dependencies(RenegadeStudio RenegadeStudioUiPolicyTests)
 add_test(NAME StudioUiPolicy COMMAND RenegadeStudioUiPolicyTests)
+
+if(BUILD_TESTING)
+    add_executable(RenegadeEditableExamplePreparationTests
+        ../Tests/EditableExamplePreparationTests.cpp
+        src/EditableExamplePreparation.cpp)
+    target_compile_features(RenegadeEditableExamplePreparationTests PRIVATE cxx_std_17)
+    add_dependencies(RenegadeStudio RenegadeEditableExamplePreparationTests)
+    add_test(NAME RenegadeEditableExamplePreparation COMMAND RenegadeEditableExamplePreparationTests)
+endif()
 
 # Use the canonical RenegadeStudio.exe output required by Studio/Runtime CI.
 # The separately built V4 inventory review candidate remains in BUILD for QA.
