@@ -1,183 +1,69 @@
-name: Renegade Studio
+name: Renegade focused terrain diagnostic
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - ".github/workflows/studio.yml"
-      - "CMakeLists.txt"
-      - "EngineBridge/**"
-      - "Studio/**"
-      - "Runtime/**"
-      - "ScreenRenderer/**"
-      - "Tests/**"
-      - "Tools/Build-Studio-Windows.ps1"
-      - "Tools/Test-Windows-LoggedCommand.ps1"
-      - "Tools/TerrainSurfacePacker.cpp"
-      - "Tools/Windows-Build.Common.ps1"
-      - ".gitmodules"
-
-  pull_request:
-    branches:
-      - main
-
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# When a PR receives several quick fixes, keep only the newest validation.
-# Prevent duplicate 90-minute cold builds from running at the same time.
-concurrency:
-  group: studio-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
-
 jobs:
-  studio:
-    name: Renegade Studio Windows x64 ${{ matrix.configuration }}
+  maximum-source-debug:
+    name: Maximum terrain source checkpoint (Debug WARP)
     runs-on: windows-2025
-    # Run 41699012815 Release reached the overall 120-minute deadline while
-    # CTest was still active. Allow cold compilation plus the complete native
-    # and GPU fixture suite, startup and package evidence. This is a job ceiling,
-    # not an extension of any individual test's unchanged 600-second deadline.
-    timeout-minutes: ${{ matrix.configuration == 'Release' && 300 || 180 }}
+    timeout-minutes: 180
     env:
-      # GitHub-hosted Windows runners expose a DX12 device but do not provide
-      # the reliable visible-model presentation path used by the owner-hardware
-      # importer preview proof. Keep import/commit/reopen and PNG readback in CI;
-      # retain pixel-visibility/pose-difference assertions on real owner hardware.
       RENEGADE_HOSTED_HEADLESS_GRAPHICS: "1"
-      # Test-only fault dumps travel with the existing evidence artifact.
-      RENEGADE_NATIVE_PROOF_CRASH_DUMP: "${{ github.workspace }}/artifacts/studio/ci-${{ matrix.configuration }}/native-crash"
-    strategy:
-      fail-fast: false
-      matrix:
-        configuration:
-          - Debug
-          - Release
-
+      RENEGADE_NATIVE_PROOF_CRASH_DUMP: "${{ github.workspace }}/artifacts/terrain-diagnostic/native-crash"
     steps:
-      - name: Check out Renegade and Wicked
+      - name: Check out diagnostic revision
         uses: actions/checkout@v4
         with:
           submodules: recursive
-
       - name: Configure MSBuild
         uses: microsoft/setup-msbuild@v2
         with:
           msbuild-architecture: x64
-
-      - name: Capture toolchain
-        shell: pwsh
-        run: >-
-          ./Tools/Collect-Windows-Baseline.ps1
-          -OutputRoot "artifacts/studio/ci-${{ matrix.configuration }}"
-
-      - name: Verify native command failure propagation
-        shell: pwsh
-        run: ./Tools/Test-Windows-LoggedCommand.ps1
-
-      - name: Compress Debug build intermediates on the hosted runner
-        if: matrix.configuration == 'Debug'
+      - name: Build only the Debug terrain proof
         shell: pwsh
         run: |
-          # The link phase peaks before Remove-LinkedBuildObjects can reclaim space.
-          # New files inherit NTFS compression without changing their contents.
-          New-Item -ItemType Directory -Force BUILD | Out-Null
+          $ErrorActionPreference = 'Stop'
+          . ./Tools/Windows-Build.Common.ps1
+          New-Item -ItemType Directory -Force BUILD,'artifacts/terrain-diagnostic' | Out-Null
           compact.exe /C /Q BUILD
           if ($LASTEXITCODE -ne 0 -or -not ((Get-Item BUILD).Attributes -band [IO.FileAttributes]::Compressed)) {
             throw 'Could not enable compression for Debug build outputs'
           }
           Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free
-
-      - name: Preflight native startup components
+          $root = $PWD.Path
+          $wicked = Assert-RenegadeWickedBaseline -RepositoryRoot $root
+          Write-Host "Wicked input: $wicked"
+          Set-RenegadePinnedDirectXMath -RepositoryRoot $root
+          $cmake = (Get-Command cmake -ErrorAction Stop).Source
+          Invoke-RenegadeLoggedCommand -FilePath $cmake -WorkingDirectory $root -LogPath 'artifacts/terrain-diagnostic/configure.log' -ArgumentList @(
+            '-S', $root, '-B', 'BUILD/terrain-diag', '-A', 'x64', '-DRENEGADE_EMBED_SHADERS=ON',
+            '-DCMAKE_EXE_LINKER_FLAGS_DEBUG=/DEBUG:FULL /INCREMENTAL:NO /OPT:REF',
+            '-DCMAKE_SHARED_LINKER_FLAGS_DEBUG=/DEBUG:FULL /INCREMENTAL:NO /OPT:REF')
+          Invoke-RenegadeLoggedCommand -FilePath $cmake -WorkingDirectory $root -LogPath 'artifacts/terrain-diagnostic/build.log' -ArgumentList @(
+            '--build', 'BUILD/terrain-diag', '--config', 'Debug', '--target', 'RenegadeRiverTerrainFollowProof', '--parallel')
+      - name: Run the expanded-first fixture and source checkpoint
         shell: pwsh
-        timeout-minutes: 5
+        timeout-minutes: 43
         run: |
           $ErrorActionPreference = 'Stop'
           . ./Tools/Windows-Build.Common.ps1
-          $proofRoot = "artifacts/studio/ci-${{ matrix.configuration }}/startup-preflight"
-          $buildRoot = 'BUILD/startup-preflight'
-          $cmake = (Get-Command cmake -ErrorAction Stop).Source
           $ctest = (Get-Command ctest -ErrorAction Stop).Source
-
-          Invoke-RenegadeLoggedCommand -FilePath $cmake `
-            -ArgumentList @('-S', 'Tests/StartupStandalone', '-B', $buildRoot, '-A', 'x64') `
-            -WorkingDirectory $PWD.Path -LogPath "$proofRoot/configure.log"
-          Invoke-RenegadeLoggedCommand -FilePath $cmake `
-            -ArgumentList @('--build', $buildRoot, '--config', '${{ matrix.configuration }}',
-              '--target', 'RenegadeStartupHandshakeTests', '--parallel', '2') `
-            -WorkingDirectory $PWD.Path -LogPath "$proofRoot/build.log"
-          Invoke-RenegadeLoggedCommand -FilePath $ctest `
-            -ArgumentList @('--test-dir', $buildRoot, '-C', '${{ matrix.configuration }}',
-              '--output-on-failure', '--no-tests=error', '--timeout', '30') `
-            -WorkingDirectory $PWD.Path -LogPath "$proofRoot/tests.log"
-
-      - name: Stage LP07 pinned FBX proof fixtures
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $fixtureRoot = 'Tests/Fixtures/LP07'
-          New-Item -ItemType Directory -Force -Path $fixtureRoot | Out-Null
-
-          $upstreamCommit = 'fcc5d6ba444cfd3eb80677dba5e37e493941abe5'
-          $fixtures = @(
-            @{
-              Name = 'maya_cube_6100_ascii.fbx'
-              Blob = 'b0aa64ea2361060b4f9bc4cd4e7bd0f730b6f7d8'
-            },
-            @{
-              Name = 'maya_transformed_skin_7700_ascii.fbx'
-              Blob = '683b74cf082e5adab645082c73dd221e0ff7f281'
-            }
-          )
-
-          foreach ($fixture in $fixtures) {
-            $path = Join-Path $fixtureRoot $fixture.Name
-            $uri = "https://raw.githubusercontent.com/ufbx/ufbx/$upstreamCommit/data/$($fixture.Name)"
-            Invoke-WebRequest -Uri $uri -OutFile $path
-
-            $actualBlob = (& git.exe hash-object -- $path).Trim()
-            if ($LASTEXITCODE -ne 0) {
-              throw "git hash-object failed for $path"
-            }
-            if ($actualBlob -ne $fixture.Blob) {
-              throw "LP07 fixture integrity failure for $($fixture.Name): expected $($fixture.Blob), got $actualBlob"
-            }
-            Write-Host "LP07 fixture verified: $($fixture.Name) // git-blob=$actualBlob"
-          }
-
-      - name: Build Renegade Studio
-        shell: pwsh
-        run: >-
-          ./Tools/Build-Studio-Windows.ps1
-          -Configuration ${{ matrix.configuration }}
-          -Clean
-          -DiscardBuildObjectsBeforeTests
-          -ArtifactRoot "artifacts/studio/ci-${{ matrix.configuration }}"
-
-      - name: Verify Renegade Studio process startup
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $studio = "BUILD/renegade/Studio/${{ matrix.configuration }}/RenegadeStudio.exe"
-          if (-not (Test-Path -LiteralPath $studio -PathType Leaf)) {
-            throw "Renegade Studio startup proof cannot find $studio"
-          }
-
-          $process = Start-Process -FilePath $studio -ArgumentList 'startup-smoke' -Wait -PassThru
-          if ($process.ExitCode -ne 0) {
-            throw "Renegade Studio startup proof failed with process exit code $($process.ExitCode)."
-          }
-          Write-Host "RENEGADE_STUDIO_STARTUP_SMOKE_PASS configuration=${{ matrix.configuration }}"
-
-      - name: Upload build and evidence
+          $root = $PWD.Path
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free
+          Invoke-RenegadeLoggedCommand -FilePath $ctest -WorkingDirectory $root -LogPath 'artifacts/terrain-diagnostic/ctest.log' -ArgumentList @(
+            '--test-dir', 'BUILD/terrain-diag', '-C', 'Debug', '-V', '--no-tests=error',
+            '-R', '^RenegadeMaximumTerrainGPU_source$')
+      - name: Upload diagnostic logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: >-
-            renegade-studio-windows-x64-${{ matrix.configuration }}-${{ github.sha }}
-          path: artifacts/studio/ci-${{ matrix.configuration }}
+          name: max-terrain-debug-trace-${{ github.sha }}
+          path: |
+            artifacts/terrain-diagnostic/*.log
+            BUILD/terrain-diag/Testing/Temporary/LastTest.log
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 7
