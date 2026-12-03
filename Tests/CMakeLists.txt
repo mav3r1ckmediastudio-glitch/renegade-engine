@@ -548,9 +548,14 @@ if(WIN32)
                 "-DRENEGADE_TERRAIN_PREVIEW_CHECKPOINT=${MAXIMUM_PREVIEW_CHECKPOINT}"
                 "-DRENEGADE_MAXIMUM_FIXTURE=${CMAKE_CURRENT_BINARY_DIR}/terrain-maximum-${MAXIMUM_FIXTURE_ORDER}-$<CONFIG>/completed-fixture.txt"
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/RunRiverDefaultRecovery.cmake")
+        # This manual-only diagnostic gives the Debug source checkpoint extra time.
+        set(diagnostic_timeout 600)
+        if(MAXIMUM_CHECKPOINT STREQUAL "source")
+            set(diagnostic_timeout "$<IF:$<CONFIG:Debug>,1200,600>")
+        endif()
         set_tests_properties(RenegadeMaximumTerrainGPU_${MAXIMUM_CHECKPOINT} PROPERTIES
             WORKING_DIRECTORY "$<TARGET_FILE_DIR:RenegadeRiverTerrainFollowProof>"
-            TIMEOUT 600
+            TIMEOUT ${diagnostic_timeout}
             FIXTURES_REQUIRED "MaximumTerrain_${MAXIMUM_FIXTURE_ORDER}")
     endforeach()
     add_test(NAME RenegadeTerrainInitializationRecovery
