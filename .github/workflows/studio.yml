@@ -91,6 +91,13 @@ jobs:
           }
           Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free
 
+      - name: Preflight recovery package contracts
+        shell: pwsh
+        timeout-minutes: 2
+        run: |
+          python -B Tests/RecoveryAlphaPackageTests.py --repo .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Preflight native startup components
         shell: pwsh
         timeout-minutes: 5
