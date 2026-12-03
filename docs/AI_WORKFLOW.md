@@ -20,13 +20,16 @@ A normal work unit should fit approximately one to three focused days.
 
 ## Implementer workflow
 
-1. Read `AGENTS.md`, the current `HANDOFF.md`, relevant architecture/ADR files,
-   and relevant feature-matrix rows.
+1. Read `AGENTS.md` and the active `HANDOFF.md`; open architecture/ADR files or
+   feature-matrix rows only for the work in scope. Follow historical evidence
+   links only when they answer a question.
 2. Confirm the exact starting commit and working tree.
 3. Implement only the bounded outcome.
 4. Add or update tests and documentation with the change.
 5. Run the required checks.
-6. Update `HANDOFF.md` with files, commands, results, risks, and next step.
+6. Keep `HANDOFF.md` to one page: record the exact candidate, verified and open
+   checks, risks, and the next action. Link detailed commands, changed files and
+   completed evidence in the PR, a dated note, or a pinned commit.
 7. Identify anything not tested rather than implying success.
 
 ## Verify claims about Wicked against the pin
