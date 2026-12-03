@@ -13,6 +13,7 @@
 #include "DiagnosticInputFrame.h"
 #include "StudioApplication.h"
 #include "EditableExamplePreparation.h"
+#include "StudioProjectLoading.h"
 #include "WeaponEditor/WeaponWorkspace.h"
 #include "renegade/bridge/MatchingRigAnimationService.h"
 #include "StudioTheme.h"
@@ -56,7 +57,6 @@
 #include "renegade/bridge/CreatorTextureWorkflowService.h"
 #include "renegade/bridge/MaterialTextureAssetService.h"
 #include "renegade/bridge/ReusableAssetInstanceService.h"
-#include "renegade/bridge/FlowService.h"
 #include "renegade/bridge/FlightVehicleService.h"
 #include "renegade/bridge/HumanoidRetargetService.h"
 #include "renegade/bridge/ModelImporterFailureAdapter.h"
@@ -377,10 +377,7 @@ namespace renegade::studio
         std::string descriptorPath;
         std::string startupScenePath;
         bridge::ProjectMetadata project;
-        bridge::PreparedSceneOpen preparedScene;
-        bridge::MaterialTextureRestoreResult textureRestore;
-        bool storyFlowNative = false;
-        std::string error;
+        StudioProjectStartup startup;
     };
 
     void StudioRenderPath::BindSession(bridge::StudioSession& session) noexcept
@@ -13823,7 +13820,6 @@ bool StudioRenderPath::HandleCameraSceneIcons(
         operation->descriptorPath = descriptorPath;
         operation->startupScenePath = session_->Projects().StartupScenePath();
         operation->project = session_->Projects().PendingProject();
-        operation->storyFlowNative = operation->startupScenePath.empty();
         projectLoadingOverlay_.SetPhase(
             RenegadeProjectLoadingOverlay::Phase::PreparingScene);
 
@@ -13832,63 +13828,15 @@ bool StudioRenderPath::HandleCameraSceneIcons(
             projectLoadWorkload_,
             [this, operation](wi::jobsystem::JobArgs)
             {
-                if (operation->storyFlowNative)
-                {
-                    std::string resolvedFlow;
-                    bridge::FlowDocument flow;
-                    if (!bridge::ResolveStoryFlowDocumentPath(
-                            operation->project.rootPath,
-                            operation->project.projectId,
-                            operation->project.startupFlowId,
-                            operation->project.startupFlow,
-                            resolvedFlow,
-                            operation->error) ||
-                        !bridge::ReadFlowDocument(
-                            resolvedFlow,
-                            operation->project.projectId,
-                            flow,
-                            operation->error))
+                operation->startup = PrepareStudioProjectStartup(
+                    session_->Documents(), operation->project,
+                    operation->startupScenePath,
+                    [this](const std::size_t completed, const std::size_t total)
                     {
-                        operation->error =
-                            "The Story Flow project home could not be prepared: " +
-                            operation->error;
-                    }
-                }
-                else
-                {
-                    operation->preparedScene = session_->Documents().PrepareOpen(
-                        operation->startupScenePath);
-                    if (!operation->preparedScene.IsReady())
-                    {
-                        operation->error = operation->preparedScene.Error().empty()
-                            ? "The startup scene could not be prepared."
-                            : operation->preparedScene.Error();
-                    }
-                    else
-                    {
-                        auto* candidate =
-                            operation->preparedScene.MutablePreparedScene();
-                        if (candidate != nullptr)
-                        {
-                            projectLoadingOverlay_.SetPhase(
-                                RenegadeProjectLoadingOverlay::Phase::RestoringAssets,
-                                0, 0);
-                            operation->textureRestore =
-                                bridge::RestoreMaterialTextureBindings(
-                                    *candidate,
-                                    operation->project.rootPath,
-                                    operation->project.projectId,
-                                    {},
-                                    [this](const std::size_t completed,
-                                        const std::size_t total)
-                                    {
-                                        projectLoadingOverlay_.SetPhase(
-                                            RenegadeProjectLoadingOverlay::Phase::RestoringAssets,
-                                            completed, total);
-                                    });
-                        }
-                    }
-                }
+                        projectLoadingOverlay_.SetPhase(
+                            RenegadeProjectLoadingOverlay::Phase::RestoringAssets,
+                            completed, total);
+                    });
 
                 wi::eventhandler::Subscribe_Once(
                     wi::eventhandler::EVENT_THREAD_SAFE_POINT,
@@ -13905,20 +13853,20 @@ bool StudioRenderPath::HandleCameraSceneIcons(
         if (session_ == nullptr || !operation)
             return;
 
-        if (!operation->error.empty())
+        if (!operation->startup.error.empty())
         {
             session_->Projects().DiscardPendingProject();
-            projectLoadingOverlay_.Fail(operation->error);
+            projectLoadingOverlay_.Fail(operation->startup.error);
             return;
         }
 
         projectLoadingOverlay_.SetPhase(
             RenegadeProjectLoadingOverlay::Phase::Finalising);
         ClearSelectionOutline();
-        const bool adopted = operation->storyFlowNative
+        const bool adopted = operation->startup.storyFlowNative
             ? session_->CommitPendingProjectWithoutScene()
             : session_->CommitPendingProjectScene(
-                std::move(operation->preparedScene));
+                std::move(operation->startup.preparedScene));
         if (!adopted)
         {
             SyncSelectionOutline();
@@ -13929,7 +13877,7 @@ bool StudioRenderPath::HandleCameraSceneIcons(
             return;
         }
 
-        if (!operation->storyFlowNative)
+        if (!operation->startup.storyFlowNative)
         {
             AdoptOpenedSceneCamera();
         }
@@ -13939,13 +13887,13 @@ bool StudioRenderPath::HandleCameraSceneIcons(
             "RENEGADE STUDIO // " +
             session_->Projects().CurrentProject().name);
         hubMessageLabel_.font.params.color =
-            operation->storyFlowNative || operation->textureRestore.succeeded
+            operation->startup.storyFlowNative || operation->startup.textureRestore.succeeded
             ? HologramMuted : WarningAmber;
         hubMessageLabel_.SetText(
-            operation->storyFlowNative || operation->textureRestore.succeeded
+            operation->startup.storyFlowNative || operation->startup.textureRestore.succeeded
             ? "PROJECT ONLINE // " + session_->Projects().CurrentProject().descriptorPath
             : "PROJECT ONLINE // GOVERNED RESOURCE WARNING // " +
-                operation->textureRestore.error);
+                operation->startup.textureRestore.error);
         selectedRecentProject_ = -1;
         RefreshProjectHub();
         RefreshAssetBrowser();

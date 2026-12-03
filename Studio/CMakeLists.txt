@@ -133,6 +133,8 @@ add_executable(RenegadeStudio WIN32
     src/MoonStudioIntegration.cpp
     src/ShootingStarsStudioIntegration.cpp
     src/StudioApplication.cpp
+    src/StudioProjectLoading.cpp
+    src/StudioProjectLoading.h
     src/RenegadePickupEditor.cpp
     src/FirstPersonAssemblyEditor.cpp
     src/PlayerPrefabEditor.cpp
@@ -194,6 +196,9 @@ if(BUILD_TESTING)
     target_compile_features(RenegadeEditableExamplePreparationTests PRIVATE cxx_std_17)
     add_dependencies(RenegadeStudio RenegadeEditableExamplePreparationTests)
     add_test(NAME RenegadeEditableExamplePreparation COMMAND RenegadeEditableExamplePreparationTests)
+    add_test(NAME RenegadeStudioProjectLoadingBoundary
+        COMMAND "${CMAKE_COMMAND}" "-DRENEGADE_SOURCE_DIR=${CMAKE_SOURCE_DIR}"
+            -P "${CMAKE_SOURCE_DIR}/Tests/StudioProjectLoadingSourceContract.cmake")
 endif()
 
 # Use the canonical RenegadeStudio.exe output required by Studio/Runtime CI.

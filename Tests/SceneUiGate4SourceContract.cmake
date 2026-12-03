@@ -5,6 +5,7 @@ endif()
 set(CHROME_HEADER "${RENEGADE_SOURCE_DIR}/Studio/src/RenegadeStudioChrome.h")
 set(ASSET_SOURCE "${RENEGADE_SOURCE_DIR}/Studio/src/RenegadeStudioChromeAssets.cpp")
 set(STUDIO_APPLICATION "${RENEGADE_SOURCE_DIR}/Studio/src/StudioApplication.cpp")
+set(PROJECT_LOADING_SOURCE "${RENEGADE_SOURCE_DIR}/Studio/src/StudioProjectLoading.cpp")
 set(READABILITY_SOURCE "${RENEGADE_SOURCE_DIR}/Studio/src/RenegadeStudioAssetBrowserReadability.cpp")
 set(DRAG_SOURCE "${RENEGADE_SOURCE_DIR}/Studio/src/CreatorAssetDragPreview.cpp")
 set(STUDIO_CMAKE "${RENEGADE_SOURCE_DIR}/Studio/CMakeLists.txt")
@@ -13,6 +14,7 @@ foreach(path IN ITEMS
     "${CHROME_HEADER}"
     "${ASSET_SOURCE}"
     "${STUDIO_APPLICATION}"
+    "${PROJECT_LOADING_SOURCE}"
     "${READABILITY_SOURCE}"
     "${DRAG_SOURCE}"
     "${STUDIO_CMAKE}")
@@ -24,6 +26,7 @@ endforeach()
 file(READ "${CHROME_HEADER}" chrome_header)
 file(READ "${ASSET_SOURCE}" asset_source)
 file(READ "${STUDIO_APPLICATION}" studio_application)
+file(READ "${PROJECT_LOADING_SOURCE}" project_loading_source)
 file(READ "${READABILITY_SOURCE}" readability_source)
 file(READ "${DRAG_SOURCE}" drag_source)
 file(READ "${STUDIO_CMAKE}" studio_cmake)
@@ -158,9 +161,9 @@ require_text(studio_application
 require_text(studio_application
     "AdoptOpenedSceneCamera();\n        RestoreGovernedMaterialTextures();"
     "governed texture restore after Scene adoption")
-require_text(studio_application
-    "operation->textureRestore =\n                                bridge::RestoreMaterialTextureBindings("
-    "governed texture restore during staged project adoption")
+require_text(project_loading_source
+    "startup.textureRestore = bridge::RestoreMaterialTextureBindings("
+    "governed texture restore during detached project preparation")
 
 # Preserve the governed import -> reveal -> thumbnail -> stable-ID handoff.
 require_text(asset_source
