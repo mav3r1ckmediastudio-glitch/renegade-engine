@@ -15,6 +15,7 @@ set(INSPECTOR_TEXT "${RENEGADE_SOURCE_DIR}/Studio/src/RenegadeStoryFlowInspector
 set(STUDIO_CHROME "${RENEGADE_SOURCE_DIR}/Studio/src/RenegadeStudioChrome.cpp")
 set(PROJECT_HUB "${RENEGADE_SOURCE_DIR}/Studio/src/RenegadeProjectHub.cpp")
 set(STUDIO_APPLICATION "${RENEGADE_SOURCE_DIR}/Studio/src/StudioApplication.cpp")
+set(STUDIO_TEST_GAME "${RENEGADE_SOURCE_DIR}/Studio/src/StudioTestGame.cpp")
 set(STUDIO_CMAKE "${RENEGADE_SOURCE_DIR}/Studio/CMakeLists.txt")
 set(BRAND_LOGO "${RENEGADE_SOURCE_DIR}/Studio/assets/renegade-engine-fractured-crest-logo.png")
 set(LEGACY_LEVEL "${RENEGADE_SOURCE_DIR}/Studio/src/RenegadeStoryFlowLevelPanel.h")
@@ -24,7 +25,7 @@ foreach(path IN ITEMS "${RENDER_PATH}" "${INTEGRATION}" "${COMPOSER}"
         "${CHROME}" "${LAYOUT}" "${CARD}" "${LANE}" "${ROLE}" "${WORKSPACE}"
         "${INSPECTOR_TEXT}"
         "${STUDIO_CHROME}" "${PROJECT_HUB}" "${STUDIO_APPLICATION}"
-        "${STUDIO_CMAKE}" "${BRAND_LOGO}")
+        "${STUDIO_CMAKE}" "${STUDIO_TEST_GAME}" "${BRAND_LOGO}")
     if(NOT EXISTS "${path}")
         message(FATAL_ERROR "Journey recovery 9A source contract input is missing: ${path}")
     endif()
@@ -49,6 +50,7 @@ file(READ "${INSPECTOR_TEXT}" inspector_text_source)
 file(READ "${STUDIO_CHROME}" studio_chrome_source)
 file(READ "${PROJECT_HUB}" project_hub_source)
 file(READ "${STUDIO_APPLICATION}" studio_application_source)
+file(READ "${STUDIO_TEST_GAME}" studio_test_game)
 file(READ "${STUDIO_CMAKE}" studio_cmake_source)
 
 function(require_text haystack_var needle description)
@@ -203,9 +205,9 @@ require_text(render_path_source "BUILD GAME BLOCKED // STORY FLOW SAVE FAILED" "
 require_text(integration_source "StartProjectPlayFromStoryFlowNow" "direct Story Flow Runtime launch")
 require_text(integration_source "PollProjectPlayFromStoryFlow" "Story Flow Runtime lifecycle polling")
 require_text(integration_source "BuildActiveWindowsGame" "Story Flow governed Windows build")
-require_text(studio_application_source "options.ownsSnapshot = false;" "snapshot-free Story Flow Test Game")
-require_text(studio_application_source "project.descriptorPath" "project-descriptor Test Game launch")
-require_text(studio_application_source "bridge::TestLevelSnapshot noSnapshot;" "empty Test Game snapshot handoff")
+require_text(studio_test_game "options.ownsSnapshot = false;" "snapshot-free Story Flow Test Game")
+require_text(studio_test_game "project.descriptorPath" "project-descriptor Test Game launch")
+require_text(studio_test_game "bridge::TestLevelSnapshot noSnapshot;" "empty Test Game snapshot handoff")
 forbid_text(integration_source "RequestProjectPlayFromStoryFlow();" "inactive Level Editor project-play queue")
 forbid_text(integration_source "RequestTestLevelSnapshotFromStoryFlow" "Story Flow LP04 snapshot launch")
 

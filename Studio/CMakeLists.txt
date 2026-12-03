@@ -135,6 +135,7 @@ add_executable(RenegadeStudio WIN32
     src/StudioApplication.cpp
     src/StudioProjectLoading.cpp
     src/StudioProjectLoading.h
+    src/StudioTestGame.cpp
     src/RenegadePickupEditor.cpp
     src/FirstPersonAssemblyEditor.cpp
     src/PlayerPrefabEditor.cpp
