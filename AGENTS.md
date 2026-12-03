@@ -2,19 +2,19 @@
 
 These rules apply to Codex and other coding agents working in this repository.
 
-## Canonical context
+## Start here
 
-Read these files before changing code:
+1. Confirm the branch, exact commit, and working-tree state.
+2. Read [HANDOFF.md](HANDOFF.md) for the active work and release gates.
+3. Read only the references needed for the task: [architecture](docs/ARCHITECTURE.md)
+   or its relevant decision record for ownership changes; matching
+   [feature-matrix](docs/FEATURE_MATRIX.csv) rows for creator features;
+   [build guide](docs/BUILD_WINDOWS.md) and [verification checklist](docs/VERIFICATION_CHECKLIST.md)
+   for build or release work; [charter](docs/PROJECT_CHARTER.md) or
+   [roadmap](docs/ROADMAP.md) for product or platform scope.
 
-1. `README.md`
-2. `docs/PROJECT_CHARTER.md`
-3. `docs/ARCHITECTURE.md`
-4. `docs/ROADMAP.md`
-5. `HANDOFF.md`
-6. The relevant rows in `docs/FEATURE_MATRIX.csv`
-
-The repository is project memory. Do not rely on an earlier chat as the only
-source for a requirement or decision.
+Use the repository as project memory. Do not rely on chat for durable decisions.
+Do not load the full historical handoff unless investigating older work.
 
 ## Scope and architecture
 
@@ -46,7 +46,8 @@ Guide creators on the screen where they perform the task. Use the shared control
 Before handing work to another AI or human:
 
 - Update `HANDOFF.md` with the exact commit, changed files, commands, results,
-  risks, and next task.
+  risks, and next task. Keep the active handoff to one page. Link to the PR,
+  dated evidence or a pinned commit for full logs and closed work.
 - Update `docs/FEATURE_MATRIX.csv` for any feature exposure change.
 - Update architecture decisions when a durable choice changes.
 - Do not mark a release gate complete until a different AI or human verifies
