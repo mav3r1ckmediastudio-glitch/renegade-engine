@@ -8,7 +8,8 @@ renderer, native scene/ECS and low-level physics facilities. Renegade owns its
 Studio editor, project/asset workflows, Runtime, gameplay framework, creator UX,
 diagnostics and build lifecycle.
 
-**Current documentation baseline: main `618b231`, 10 November 2026.**
+**Historical integration snapshot: main `618b231`, 10 November 2026.**
+See the [active handoff](HANDOFF.md) for the current candidate and release gates.
 PR #193 is merged, combining functional prefabs with the earlier lighting and
 particle work. The full feature candidate passed four pre-merge Windows checks.
 This remains active pre-alpha development; it is not a distribution-ready v1.
@@ -56,7 +57,7 @@ Integrated does not mean every historical programme gate is complete. See
 | Need | Document |
 |---|---|
 | Use current creator workflows | [Creator guide](docs/CREATOR_GUIDE.md) |
-| Understand exactly what is merged/verified | [Current status](docs/CURRENT_STATUS.md) |
+| Find the active status and November integration history | [Status and milestones](docs/CURRENT_STATUS.md) |
 | Find guides, specifications and dated evidence | [Documentation index](docs/README.md) |
 | Build Studio/Runtime or the Wicked baseline | [Windows build guide](docs/BUILD_WINDOWS.md) |
 | Understand ownership and persistence | [Architecture](docs/ARCHITECTURE.md) |
