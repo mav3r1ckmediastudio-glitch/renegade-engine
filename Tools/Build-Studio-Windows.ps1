@@ -114,6 +114,12 @@ try {
             "-B", $buildRoot,
             "-A", "x64",
             "-DRENEGADE_EMBED_SHADERS=ON"
+            # Clean hosted builds never relink incrementally. Keep full symbols and
+            # discard unused code instead of producing an ILK for every test EXE.
+            if ($env:GITHUB_ACTIONS -eq 'true' -and $Clean -and $Configuration -contains 'Debug') {
+                '-DCMAKE_EXE_LINKER_FLAGS_DEBUG=/DEBUG:FULL /INCREMENTAL:NO /OPT:REF'
+                '-DCMAKE_SHARED_LINKER_FLAGS_DEBUG=/DEBUG:FULL /INCREMENTAL:NO /OPT:REF'
+            }
         ) `
         -WorkingDirectory $repositoryRoot `
         -LogPath (Join-Path $ArtifactRoot "logs\01-configure.log")
