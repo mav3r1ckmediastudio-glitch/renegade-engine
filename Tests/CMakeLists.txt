@@ -524,14 +524,15 @@ if(WIN32)
             WORKING_DIRECTORY "$<TARGET_FILE_DIR:RenegadeRiverTerrainFollowProof>"
             # Debug checked iterators/native transaction snapshots exceeded
             # ten minutes on the slower hosted runner in run 41722770055.
-            # Keep every assertion and product bound; Release/GPU cases retain
-            # ten minutes, while Debug native maximum-extent work gets twenty.
+            # Keep every assertion and product bound. Release retains ten
+            # minutes; Debug native maximum-extent work gets twenty.
             TIMEOUT "$<IF:$<CONFIG:Debug>,1200,600>"
             FIXTURES_SETUP "MaximumTerrain_${MAXIMUM_ORDER}")
     endforeach()
-    # Debug native transactions and one WARP draw each need their own bounded
-    # budget. CTest reruns the producer and skips consumers when it fails; the
-    # wrapper also verifies both the scene and executable SHA256 before launch.
+    # Debug WARP rendering can take more than ten minutes on hosted Windows
+    # runners (47069710594, 47075220916). Give just the source and preview
+    # checkpoints more time; preserve fixture dependencies and all assertions.
+    # The wrapper verifies both the scene and executable SHA256 before launch.
     foreach(MAXIMUM_CHECKPOINT IN ITEMS source preview)
         if(MAXIMUM_CHECKPOINT STREQUAL "source")
             set(MAXIMUM_FIXTURE_ORDER expanded-first)
@@ -550,7 +551,7 @@ if(WIN32)
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/RunRiverDefaultRecovery.cmake")
         set_tests_properties(RenegadeMaximumTerrainGPU_${MAXIMUM_CHECKPOINT} PROPERTIES
             WORKING_DIRECTORY "$<TARGET_FILE_DIR:RenegadeRiverTerrainFollowProof>"
-            TIMEOUT 600
+            TIMEOUT "$<IF:$<CONFIG:Debug>,1200,600>"
             FIXTURES_REQUIRED "MaximumTerrain_${MAXIMUM_FIXTURE_ORDER}")
     endforeach()
     add_test(NAME RenegadeTerrainInitializationRecovery

@@ -31,10 +31,12 @@ class RecoveryPackageTests(unittest.TestCase):
         return root, receipt, acceptance
 
     def test_studio_play_releases_bundled_assistant_gpu_memory(self):
-        source = (args.repo / 'Studio/src/StudioApplication.cpp').read_text(encoding='utf-8')
+        source = (args.repo / 'Studio/src/StudioTestGame.cpp').read_text(encoding='utf-8')
         for method in ('StartTestLevel', 'StartProjectPlay'):
             with self.subTest(method=method):
-                body = source.split('void StudioRenderPath::' + method + '()', 1)[1]
+                signature = 'void StudioRenderPath::' + method + '()'
+                self.assertIn(signature, source, 'Expected StudioTestGame.cpp to define ' + method)
+                body = source.split(signature, 1)[1]
                 body = body.split('\n    void StudioRenderPath::', 1)[0]
                 self.assertIn('options.yieldAssistantGpu = true;', body)
                 self.assertNotIn('options.yieldAssistantGpu = false;', body)

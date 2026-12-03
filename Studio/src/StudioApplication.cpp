@@ -2,16 +2,16 @@
 #include "renegade/bridge/GroundPaint.h"
 #include <cfloat>
 #include <cstring>
-#include "renegade/bridge/TestLevelLaunchTiming.h"
 #include "EditorOverlayProjection.h"
 #include "RiverbedProgressWindow.h"
-#include "TestGameProgressWindow.h"
 #include <wiProfiler.h>
 #include "../../EngineBridge/src/PlaceableWaterfallAuthoring.h"
 #include <sstream>
 #include "shaders/ShaderInterop_Renderer.h"
 #include "DiagnosticInputFrame.h"
 #include "StudioApplication.h"
+#include "EditableExamplePreparation.h"
+#include "StudioProjectLoading.h"
 #include "WeaponEditor/WeaponWorkspace.h"
 #include "renegade/bridge/MatchingRigAnimationService.h"
 #include "StudioTheme.h"
@@ -42,7 +42,6 @@
 #include <cctype>
 #include "StudioUserPreferences.h"
 
-#include "renegade/bridge/TestLevelSnapshotService.h"
 #include "renegade/bridge/CharacterService.h"
 #include "renegade/bridge/CreatorAssetWorkflowService.h"
 #include "renegade/bridge/AssetRegistryService.h"
@@ -55,7 +54,6 @@
 #include "renegade/bridge/CreatorTextureWorkflowService.h"
 #include "renegade/bridge/MaterialTextureAssetService.h"
 #include "renegade/bridge/ReusableAssetInstanceService.h"
-#include "renegade/bridge/FlowService.h"
 #include "renegade/bridge/FlightVehicleService.h"
 #include "renegade/bridge/HumanoidRetargetService.h"
 #include "renegade/bridge/ModelImporterFailureAdapter.h"
@@ -79,7 +77,6 @@
 namespace
 {
     namespace fs = std::filesystem;
-    std::unique_ptr<renegade::studio::TestGameProgressWindow> testGameProgress;
     // Share read-only resolution within a rendered frame. Authoring commands
     // and scene replacement invalidate immediately; live drag transforms are
     // always refreshed rather than cached with the marker lookup.
@@ -347,12 +344,7 @@ namespace
     using StockPreparation = std::function<StockCompletion()>;
     std::deque<StockPreparation> pendingStockPreparations;
     std::future<StockCompletion> stockPreparation;
-    struct EditableExampleResult
-    {
-        std::string descriptor;
-        std::string projectId;
-        std::string error;
-    };
+    using renegade::studio::EditableExampleResult;
     std::future<EditableExampleResult> pendingHubExample;
     renegade::studio::detail::CreatorAssetFrameMutation stockCommit;
 
@@ -381,10 +373,7 @@ namespace renegade::studio
         std::string descriptorPath;
         std::string startupScenePath;
         bridge::ProjectMetadata project;
-        bridge::PreparedSceneOpen preparedScene;
-        bridge::MaterialTextureRestoreResult textureRestore;
-        bool storyFlowNative = false;
-        std::string error;
+        StudioProjectStartup startup;
     };
 
     void StudioRenderPath::BindSession(bridge::StudioSession& session) noexcept
@@ -12869,56 +12858,6 @@ bool StudioRenderPath::HandleCameraSceneIcons(
 
 
 
-    std::string StudioRenderPath::ResolveTestLevelRuntimePath() const
-    {
-        // fs::current_path() is not reliable here: common Windows file-open
-        // dialogs (Open Project, Open Scene, etc.) are documented to change
-        // the calling process's working directory as a side effect, and
-        // once that happens every candidate below silently resolves against
-        // the wrong root - RenegadeRuntime.exe still exists exactly where
-        // it always did, but this lookup would no longer find it. Anchor to
-        // this process's own executable path instead, which cannot drift.
-        wchar_t modulePath[MAX_PATH] = {};
-        if (GetModuleFileNameW(nullptr, modulePath, MAX_PATH) == 0)
-        {
-            return {};
-        }
-        const fs::path workingDirectory = fs::path(modulePath).parent_path();
-
-        std::vector<fs::path> candidates = {
-            workingDirectory / "Runtime" / "RenegadeRuntime.exe",
-            workingDirectory / "RenegadeRuntime.exe",
-        };
-
-        const fs::path configuration = workingDirectory.filename();
-        const fs::path buildRoot = workingDirectory.parent_path().parent_path();
-        if (!configuration.empty() && !buildRoot.empty())
-        {
-            candidates.push_back(
-                buildRoot / "Runtime" / configuration / "RenegadeRuntime.exe");
-        }
-
-        for (const auto& candidate : candidates)
-        {
-            std::error_code pathError;
-            if (fs::is_regular_file(candidate, pathError) && !pathError)
-            {
-                return candidate.lexically_normal().generic_u8string();
-            }
-        }
-        return {};
-    }
-
-    std::string StudioRenderPath::TestLevelBackendArgument() const
-    {
-        const auto* device = wi::graphics::GetDevice();
-        if (device != nullptr && std::string(device->GetTag()) == "[Vulkan]")
-        {
-            return "vulkan";
-        }
-        return "dx12";
-    }
-
     void StudioRenderPath::ShowStudioMessageBox(
         const std::string& message,
         const std::string& caption)
@@ -12939,257 +12878,6 @@ bool StudioRenderPath::HandleCameraSceneIcons(
         wi::input::HidePointer(false);
         wi::input::ResetCursors();
         studioChrome_.ResetTransientPointerState();
-    }
-
-    void StudioRenderPath::StartTestLevel()
-    {
-        projectPreviewActive_ = false;
-        if (session_ == nullptr || !session_->Projects().HasProject())
-        {
-            ShowStudioMessageBox(
-                "Open or create a Renegade project before starting Test Level.",
-                "Test Level");
-            return;
-        }
-        if (testLevelRuntime_.IsActive())
-        {
-            return;
-        }
-
-        bridge::TestLevelSnapshotService snapshotService(
-            session_->Scenes(),
-            session_->Commands(),
-            &session_->Scripts());
-        bridge::TestLevelSnapshot snapshot;
-        std::string error;
-        ClearSelectionOutline();
-        bridge::TestLevelLaunchTiming launchTimings(
-            session_->Projects().CurrentProject().rootPath, "studio_launch");
-        testGameProgress = std::make_unique<TestGameProgressWindow>();
-        studioChrome_.SetStatusText("TEST LEVEL // CAPTURING LEVEL");
-        const bool snapshotCreated = snapshotService.CreateDeferred(
-            session_->Projects().CurrentProject(),
-            snapshot,
-            error);
-        launchTimings.Mark("snapshot");
-        SyncSelectionOutline();
-        if (!snapshotCreated)
-        {
-            testGameProgress.reset();
-            studioChrome_.SetTestLevelState(
-                RenegadeStudioChrome::TestLevelState::Idle);
-            studioChrome_.SetStatusText("TEST LEVEL // SNAPSHOT FAILED");
-            ShowStudioMessageBox(
-                "Renegade could not create the Test Level snapshot.\n\n" +
-                    error,
-                "Test Level");
-            return;
-        }
-
-        const std::string runtimePath = ResolveTestLevelRuntimePath();
-        if (runtimePath.empty())
-        {
-            testGameProgress.reset();
-            std::string cleanupError;
-            snapshotService.Cleanup(snapshot, cleanupError);
-            studioChrome_.SetTestLevelState(
-                RenegadeStudioChrome::TestLevelState::Idle);
-            studioChrome_.SetStatusText("TEST LEVEL // RUNTIME NOT FOUND");
-
-            std::string message =
-                "RenegadeRuntime.exe was not found beside this Studio build.";
-            if (!cleanupError.empty())
-            {
-                message += "\n\nSnapshot cleanup warning: " + cleanupError;
-            }
-            ShowStudioMessageBox(message, "Test Level");
-            return;
-        }
-
-        TestLevelLaunchOptions options;
-        // A bundled companion yields its model GPU memory during Runtime.
-        // Layouts without the companion script remain an uncoupled no-op.
-        options.yieldAssistantGpu = true;
-        options.executablePath = runtimePath;
-        options.workingDirectory =
-            fs::u8path(runtimePath).parent_path().generic_u8string();
-        options.arguments = {
-            TestLevelBackendArgument(),
-            "--project",
-            snapshot.descriptorPath,
-        };
-        options.startupTimeout = std::chrono::milliseconds(60000);
-
-        if (!testLevelRuntime_.Launch(
-                std::move(options),
-                std::move(snapshot),
-                error))
-        {
-            testGameProgress.reset();
-            studioChrome_.SetTestLevelState(
-                RenegadeStudioChrome::TestLevelState::Idle);
-            studioChrome_.SetStatusText("TEST LEVEL // LAUNCH FAILED");
-            ShowStudioMessageBox(
-                "Renegade could not launch Test Level.\n\n" + error,
-                "Test Level");
-            return;
-        }
-
-        studioChrome_.SetTestLevelState(
-            RenegadeStudioChrome::TestLevelState::Starting);
-        studioChrome_.SetStatusText(
-            "TEST LEVEL // STARTING // UNSAVED SNAPSHOT");
-        launchTimings.Mark("runtime_process_launch");
-    }
-
-    void StudioRenderPath::StartProjectPlay()
-    {
-        projectPreviewActive_ = false;
-        if (session_ == nullptr || !session_->Projects().HasProject())
-        {
-            ShowStudioMessageBox(
-                "Open or create a Renegade project before previewing Story Flow.",
-                "Story Flow Preview");
-            return;
-        }
-        if (testLevelRuntime_.IsActive())
-            return;
-
-        const std::string runtimePath = ResolveTestLevelRuntimePath();
-        if (runtimePath.empty())
-        {
-            studioChrome_.SetStatusText("STORY FLOW PREVIEW // RUNTIME NOT FOUND");
-            ShowStudioMessageBox(
-                "RenegadeRuntime.exe was not found beside this Studio build.",
-                "Story Flow Preview");
-            return;
-        }
-
-        const auto& project = session_->Projects().CurrentProject();
-        TestLevelLaunchOptions options;
-        // A bundled companion yields its model GPU memory during Runtime.
-        // Layouts without the companion script remain an uncoupled no-op.
-        options.yieldAssistantGpu = true;
-        options.executablePath = runtimePath;
-        options.workingDirectory =
-            fs::u8path(runtimePath).parent_path().generic_u8string();
-        options.arguments = {
-            TestLevelBackendArgument(),
-            "--project",
-            project.descriptorPath,
-        };
-        options.startupTimeout = std::chrono::milliseconds(60000);
-        options.ownsSnapshot = false;
-        projectPreviewActive_ = true;
-
-        bridge::TestLevelSnapshot noSnapshot;
-        std::string error;
-        if (!testLevelRuntime_.Launch(
-                std::move(options), std::move(noSnapshot), error))
-        {
-            projectPreviewActive_ = false;
-            studioChrome_.SetStatusText("STORY FLOW PREVIEW // LAUNCH FAILED");
-            ShowStudioMessageBox(
-                "Renegade could not launch Story Flow Preview.\n\n" + error,
-                "Story Flow Preview");
-            return;
-        }
-
-        studioChrome_.SetTestLevelState(
-            RenegadeStudioChrome::TestLevelState::Starting);
-        studioChrome_.SetStatusText("STORY FLOW PREVIEW // STARTING");
-    }
-
-    void StudioRenderPath::PollTestLevel()
-    {
-        if (!testLevelRuntime_.IsActive())
-        {
-            testGameProgress.reset();
-            return;
-        }
-
-        const TestLevelProcessResult result = testLevelRuntime_.Poll();
-        if (result.finished || result.state == TestLevelProcessState::Running)
-            testGameProgress.reset();
-        else if (testGameProgress)
-        {
-            const auto& message = result.message;
-            testGameProgress->SetStage(
-                message.find("VALIDATING") != std::string::npos ? "Checking level..." :
-                message.find("GRAPHICS") != std::string::npos ? "Preparing graphics..." :
-                message.find("LEVEL DATA") != std::string::npos ? "Preparing level..." :
-                "Opening game...");
-        }
-        if (result.state == TestLevelProcessState::Running)
-        {
-            studioChrome_.SetTestLevelState(
-                RenegadeStudioChrome::TestLevelState::Running);
-            studioChrome_.SetStatusText(projectPreviewActive_
-                ? "STORY FLOW PREVIEW // RUNNING"
-                : "TEST LEVEL // RUNNING // UNSAVED SNAPSHOT");
-            return;
-        }
-        if (!result.finished)
-        {
-            studioChrome_.SetTestLevelState(
-                RenegadeStudioChrome::TestLevelState::Starting);
-            return;
-        }
-
-        studioChrome_.SetTestLevelState(
-            RenegadeStudioChrome::TestLevelState::Idle);
-        if (result.succeeded)
-        {
-            studioChrome_.SetStatusText(projectPreviewActive_
-                ? "STORY FLOW PREVIEW // COMPLETED"
-                : "TEST LEVEL // COMPLETED");
-            projectPreviewActive_ = false;
-            return;
-        }
-
-        const bool wasProjectPreview = projectPreviewActive_;
-        studioChrome_.SetStatusText(wasProjectPreview
-            ? "STORY FLOW PREVIEW // FAILED"
-            : "TEST LEVEL // FAILED");
-        projectPreviewActive_ = false;
-        std::string message = result.message.empty()
-            ? (wasProjectPreview
-                ? "The Story Flow Preview Runtime stopped before it became ready."
-                : "The Test Level Runtime stopped before it became ready.")
-            : result.message;
-        if (!result.warning.empty())
-        {
-            message += "\n\nWarning: " + result.warning;
-        }
-        ShowStudioMessageBox(message,
-            wasProjectPreview ? "Story Flow Preview" : "Test Level");
-    }
-
-    void StudioRenderPath::StopTestLevel()
-    {
-        testGameProgress.reset();
-        if (!testLevelRuntime_.IsActive())
-        {
-            studioChrome_.SetTestLevelState(
-                RenegadeStudioChrome::TestLevelState::Idle);
-            return;
-        }
-
-        const bool wasProjectPreview = projectPreviewActive_;
-        const TestLevelProcessResult result = testLevelRuntime_.Stop();
-        projectPreviewActive_ = false;
-        studioChrome_.SetTestLevelState(
-            RenegadeStudioChrome::TestLevelState::Idle);
-        studioChrome_.SetStatusText(wasProjectPreview
-            ? "STORY FLOW PREVIEW // STOPPED"
-            : (result.cleanupSucceeded
-                ? "TEST LEVEL // STOPPED // SNAPSHOT CLEAN"
-                : "TEST LEVEL // STOPPED // CLEANUP WARNING"));
-        if (!result.warning.empty())
-        {
-            ShowStudioMessageBox(result.warning,
-                wasProjectPreview ? "Story Flow Preview" : "Test Level");
-        }
     }
 
     void StudioRenderPath::RestoreGovernedMaterialTextures()
@@ -13827,7 +13515,6 @@ bool StudioRenderPath::HandleCameraSceneIcons(
         operation->descriptorPath = descriptorPath;
         operation->startupScenePath = session_->Projects().StartupScenePath();
         operation->project = session_->Projects().PendingProject();
-        operation->storyFlowNative = operation->startupScenePath.empty();
         projectLoadingOverlay_.SetPhase(
             RenegadeProjectLoadingOverlay::Phase::PreparingScene);
 
@@ -13836,63 +13523,15 @@ bool StudioRenderPath::HandleCameraSceneIcons(
             projectLoadWorkload_,
             [this, operation](wi::jobsystem::JobArgs)
             {
-                if (operation->storyFlowNative)
-                {
-                    std::string resolvedFlow;
-                    bridge::FlowDocument flow;
-                    if (!bridge::ResolveStoryFlowDocumentPath(
-                            operation->project.rootPath,
-                            operation->project.projectId,
-                            operation->project.startupFlowId,
-                            operation->project.startupFlow,
-                            resolvedFlow,
-                            operation->error) ||
-                        !bridge::ReadFlowDocument(
-                            resolvedFlow,
-                            operation->project.projectId,
-                            flow,
-                            operation->error))
+                operation->startup = PrepareStudioProjectStartup(
+                    session_->Documents(), operation->project,
+                    operation->startupScenePath,
+                    [this](const std::size_t completed, const std::size_t total)
                     {
-                        operation->error =
-                            "The Story Flow project home could not be prepared: " +
-                            operation->error;
-                    }
-                }
-                else
-                {
-                    operation->preparedScene = session_->Documents().PrepareOpen(
-                        operation->startupScenePath);
-                    if (!operation->preparedScene.IsReady())
-                    {
-                        operation->error = operation->preparedScene.Error().empty()
-                            ? "The startup scene could not be prepared."
-                            : operation->preparedScene.Error();
-                    }
-                    else
-                    {
-                        auto* candidate =
-                            operation->preparedScene.MutablePreparedScene();
-                        if (candidate != nullptr)
-                        {
-                            projectLoadingOverlay_.SetPhase(
-                                RenegadeProjectLoadingOverlay::Phase::RestoringAssets,
-                                0, 0);
-                            operation->textureRestore =
-                                bridge::RestoreMaterialTextureBindings(
-                                    *candidate,
-                                    operation->project.rootPath,
-                                    operation->project.projectId,
-                                    {},
-                                    [this](const std::size_t completed,
-                                        const std::size_t total)
-                                    {
-                                        projectLoadingOverlay_.SetPhase(
-                                            RenegadeProjectLoadingOverlay::Phase::RestoringAssets,
-                                            completed, total);
-                                    });
-                        }
-                    }
-                }
+                        projectLoadingOverlay_.SetPhase(
+                            RenegadeProjectLoadingOverlay::Phase::RestoringAssets,
+                            completed, total);
+                    });
 
                 wi::eventhandler::Subscribe_Once(
                     wi::eventhandler::EVENT_THREAD_SAFE_POINT,
@@ -13909,20 +13548,20 @@ bool StudioRenderPath::HandleCameraSceneIcons(
         if (session_ == nullptr || !operation)
             return;
 
-        if (!operation->error.empty())
+        if (!operation->startup.error.empty())
         {
             session_->Projects().DiscardPendingProject();
-            projectLoadingOverlay_.Fail(operation->error);
+            projectLoadingOverlay_.Fail(operation->startup.error);
             return;
         }
 
         projectLoadingOverlay_.SetPhase(
             RenegadeProjectLoadingOverlay::Phase::Finalising);
         ClearSelectionOutline();
-        const bool adopted = operation->storyFlowNative
+        const bool adopted = operation->startup.storyFlowNative
             ? session_->CommitPendingProjectWithoutScene()
             : session_->CommitPendingProjectScene(
-                std::move(operation->preparedScene));
+                std::move(operation->startup.preparedScene));
         if (!adopted)
         {
             SyncSelectionOutline();
@@ -13933,7 +13572,7 @@ bool StudioRenderPath::HandleCameraSceneIcons(
             return;
         }
 
-        if (!operation->storyFlowNative)
+        if (!operation->startup.storyFlowNative)
         {
             AdoptOpenedSceneCamera();
         }
@@ -13943,13 +13582,13 @@ bool StudioRenderPath::HandleCameraSceneIcons(
             "RENEGADE STUDIO // " +
             session_->Projects().CurrentProject().name);
         hubMessageLabel_.font.params.color =
-            operation->storyFlowNative || operation->textureRestore.succeeded
+            operation->startup.storyFlowNative || operation->startup.textureRestore.succeeded
             ? HologramMuted : WarningAmber;
         hubMessageLabel_.SetText(
-            operation->storyFlowNative || operation->textureRestore.succeeded
+            operation->startup.storyFlowNative || operation->startup.textureRestore.succeeded
             ? "PROJECT ONLINE // " + session_->Projects().CurrentProject().descriptorPath
             : "PROJECT ONLINE // GOVERNED RESOURCE WARNING // " +
-                operation->textureRestore.error);
+                operation->startup.textureRestore.error);
         selectedRecentProject_ = -1;
         RefreshProjectHub();
         RefreshAssetBrowser();
@@ -14050,34 +13689,9 @@ bool StudioRenderPath::HandleCameraSceneIcons(
         const auto destination=parent/source.parent_path().filename();
         hubMessageLabel_.SetText("Preparing " + sourceProject.name + " for editing...");
         pendingHubExample=std::async(std::launch::async,[source,parent,destination,id=sourceProject.projectId] {
-            EditableExampleResult result;
-            result.projectId=id;
-            const auto descriptor=destination/source.filename();
-            if (!fs::exists(descriptor))
-            {
-                fs::path staging;
-                try
-                {
-                    fs::create_directories(parent);
-                    const auto candidate=parent/(".rg-"+bridge::GenerateStableId().substr(0,8));
-                    if (!fs::create_directory(candidate))
-                        throw std::runtime_error("Temporary example folder is already in use.");
-                    staging=candidate;
-                    fs::copy(source.parent_path(),staging,fs::copy_options::recursive);
-                    std::error_code installed;
-                    fs::rename(staging,destination,installed);
-                    if (installed && !fs::is_regular_file(descriptor)) throw fs::filesystem_error(
-                        "Could not publish editable example",staging,destination,installed);
-                }
-                catch (const std::exception& failure) { result.error=failure.what(); }
-                if (!staging.empty())
-                {
-                    std::error_code cleanup;
-                    fs::remove_all(staging,cleanup);
-                }
-            }
-            if (result.error.empty()) result.descriptor=descriptor.u8string();
-            return result;
+            return PrepareEditableExampleFiles(source, parent, destination, id, [] {
+                return ".rg-" + bridge::GenerateStableId().substr(0, 8);
+            });
         });
     }
 

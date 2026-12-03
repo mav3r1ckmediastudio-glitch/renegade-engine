@@ -1,3 +1,9 @@
+# PR #213 recovery-test preflight
+
+Candidate 4bbd09b passed both Windows baseline jobs and both Studio maximum-terrain GPU checks, but each Studio suite failed the same recovery test: it looked for the moved launch methods in the old file. The follow-up changes only Tests/RecoveryAlphaPackageTests.py and .github/workflows/studio.yml (plus this note). It retains both GPU-memory assertions and runs the same suite before the full Studio build.
+
+Verified on Windows: python -B Tests/RecoveryAlphaPackageTests.py --repo . (8 passed); changing either method to keep Assistant GPU memory fails the test in a disposable copy. Selected CTest source contracts passed in Debug and Release. No engine, packaging logic, or terrain code changed. Use git log -1 --format=%H -- Tests/RecoveryAlphaPackageTests.py for the follow-up commit. The full checks must still pass on that head; do not merge based on local preflight.
+
 # Alpha example and Test Game CI preflight
 
 Includes editable Hub examples with reuse, selection, path and Open Project, Render headings and theme, stock Canopy and Kestrel collision, grounded 1.25x Canopy instances and lookout ramp, automatic terrain and mesh footsteps, Test Game pointer confinement including the caption, and updated Assistant guidance.

@@ -8,6 +8,7 @@ set(STORY_FLOW_INTEGRATION
 set(SCREEN_WORKSPACE
     "${RENEGADE_SOURCE_DIR}/Studio/src/RenegadeScreenEditorWorkspace.cpp")
 set(STUDIO_SOURCE "${RENEGADE_SOURCE_DIR}/Studio/src/StudioApplication.cpp")
+set(STUDIO_TEST_GAME "${RENEGADE_SOURCE_DIR}/Studio/src/StudioTestGame.cpp")
 set(DRAG_PREVIEW
     "${RENEGADE_SOURCE_DIR}/Studio/src/CreatorAssetDragPreview.cpp")
 set(STUDIO_CHROME
@@ -22,6 +23,7 @@ foreach(path IN ITEMS
     "${STORY_FLOW_INTEGRATION}"
     "${SCREEN_WORKSPACE}"
     "${STUDIO_SOURCE}"
+    "${STUDIO_TEST_GAME}"
     "${DRAG_PREVIEW}"
     "${STUDIO_CHROME}"
     "${BUILD_CONTROLLER}"
@@ -48,6 +50,7 @@ file(READ "${ROOT_CMAKE}" root_cmake)
 file(READ "${STORY_FLOW_INTEGRATION}" story_flow_integration)
 file(READ "${SCREEN_WORKSPACE}" screen_workspace)
 file(READ "${STUDIO_SOURCE}" studio_source)
+file(READ "${STUDIO_TEST_GAME}" studio_test_game)
 file(READ "${DRAG_PREVIEW}" drag_preview)
 file(READ "${STUDIO_CHROME}" studio_chrome)
 file(READ "${BUILD_CONTROLLER}" build_controller)
@@ -134,10 +137,10 @@ require_text(studio_chrome
 
 # The consolidated pass includes both editor-to-Runtime paths and the accepted
 # standalone build workflow; none may disappear behind a green Studio-only job.
-require_text(studio_source
+require_text(studio_test_game
     "void StudioRenderPath::StartTestLevel()"
     "unsaved Test Level Runtime path")
-require_text(studio_source
+require_text(studio_test_game
     "void StudioRenderPath::StartProjectPlay()"
     "Story Flow Runtime preview path")
 require_text(build_controller
