@@ -636,14 +636,24 @@ int main(int argc, char** argv)
                 "Maximum GPU fixture changed during cold native updates");
             // Each process pays for one full-resolution GPU checkpoint, after
             // all three native preview rebuilds and every atlas/height assertion.
+            progress("max-before-atlas-proof");
             terrain_player_preview_proof::Run(scene,render,out,true,previewCheckpoint);
+            progress("max-after-atlas-proof");
             if(previewCheckpoint==-2)
             {
-                proofFrame();gpu->WaitForGPU();terrain->Generation_Cancel();
+                progress("max-source-frame-begin");
+                proofFrame();
+                progress("max-source-frame-submitted");
+                gpu->WaitForGPU();
+                progress("max-source-gpu-wait-complete");
+                terrain->Generation_Cancel();
+                progress("max-source-png-begin");
                 Require(wi::helper::saveTextureToFile(render.GetRenderResult3D(),
                     (out/"maximum-linked-rivers-after-three-previews.png").generic_u8string()),
                     "Maximum source checkpoint capture failed");
+                progress("max-source-png-saved");
             }
+            progress("max-final-validation-begin");
             expected=authored;actual=CaptureTerrainSculpt(scene,*terrain);
             Require(RetainChangedTerrainSculpt(expected,actual)==0 &&
                 ValidateRiverTerrainLayers(scene,terrainID,error),
