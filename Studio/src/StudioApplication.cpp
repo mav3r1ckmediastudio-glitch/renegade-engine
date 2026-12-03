@@ -347,6 +347,13 @@ namespace
     using StockPreparation = std::function<StockCompletion()>;
     std::deque<StockPreparation> pendingStockPreparations;
     std::future<StockCompletion> stockPreparation;
+    struct EditableExampleResult
+    {
+        std::string descriptor;
+        std::string projectId;
+        std::string error;
+    };
+    std::future<EditableExampleResult> pendingHubExample;
     renegade::studio::detail::CreatorAssetFrameMutation stockCommit;
 
     void TickStockPreparations()
@@ -4208,9 +4215,7 @@ namespace renegade::studio
         projectHubChrome_.OnExampleSelected([this](const std::string& descriptor)
         {
             wi::eventhandler::Subscribe_Once(wi::eventhandler::EVENT_THREAD_SAFE_POINT,
-                [this, descriptor](uint64_t) {
-                    RequestSceneReplacement([this, descriptor]() { OpenProjectDescriptor(descriptor); });
-                });
+                [this, descriptor](uint64_t) { PrepareHubExample(descriptor); });
         });
         projectHubChrome_.OnAction([this](RenegadeProjectHub::Action action)
         {
@@ -4344,6 +4349,9 @@ namespace renegade::studio
         theme.shadow_color=wi::Color(65,73,79,255);
         applyWorkspaceTheme(modelImportPanel_);
         applyWorkspaceTheme(weaponWorkspacePanel_);
+        applyWorkspaceTheme(renderWorkspacePanel_);
+        renderWorkspacePanel_.SetColor(theme::Canvas,wi::gui::WIDGET_ID_WINDOW_BASE);
+        renderWorkspacePanel_.SetColor(theme::Idle,wi::gui::WIDGET_ID_SCROLLBAR_BASE_IDLE);
         modelImportPanel_.SetColor(wi::Color(15,18,20,255),wi::gui::WIDGET_ID_WINDOW_BASE);
         modelImportPreviewImage_.SetColor(wi::Color::White());
 
@@ -4808,6 +4816,7 @@ namespace renegade::studio
             }
         }
 
+        PollHubExample();
         TickWaterfallStudioProof();
         TickTerrainPropProof();
         {ScopedCPUProfiling("Studio player camera preview");UpdatePlayerCameraPreview(dt);}
@@ -13982,58 +13991,130 @@ bool StudioRenderPath::HandleCameraSceneIcons(
         if(std::getenv("RENEGADE_G4_STUDIO_TEST_PROJECT"))SetEnvironmentWorkspaceActive(true);
     }
 
-    void StudioRenderPath::OpenProjectDescriptor(
-        const std::string& descriptorPath)
+    void StudioRenderPath::PrepareHubExample(const std::string& descriptorPath)
     {
-        const auto source = fs::u8path(descriptorPath);
-        const auto stock = fs::u8path(wi::helper::GetExecutablePath()).parent_path() / "Examples";
-        std::error_code ec;
-        const auto group = source.parent_path().parent_path();
-        if (fs::equivalent(group, stock / "Arcade", ec) || fs::equivalent(group, stock / "Environments", ec))
+        if (!session_ || pendingHubExample.valid()) return;
+        auto& projects=session_->Projects();
+        bridge::ProjectMetadata sourceProject;
+        std::string error;
+        if (!projects.InspectProject(descriptorPath,sourceProject,error))
         {
-            const auto parent = wi::helper::FolderDialog("Choose where to create your editable example project.");
-            if (parent.empty()) return;
-            const auto folder = fs::canonical(fs::u8path(parent), ec);
-            if (ec)
-            {
-                wi::helper::messageBox(ec.message(), "Example destination unavailable");
-                return;
-            }
-            for (auto p = folder; ; p = p.parent_path())
-            {
-                if (fs::equivalent(p, stock, ec) || ec)
-                {
-                    wi::helper::messageBox("Choose a writable folder outside the installed examples.", "Editable example");
-                    return;
-                }
-                if (p == p.root_path()) break;
-            }
-            const auto destination = folder / source.parent_path().filename();
-            if (fs::exists(destination, ec) || ec)
-            {
-                wi::helper::messageBox("Choose another folder or use Open Project to reopen your existing copy.", "Example already exists");
-                return;
-            }
-            const auto staging = folder / (".renegade-example-" + bridge::GenerateStableId());
-            if (!fs::create_directory(staging, ec))
-            {
-                wi::helper::messageBox("Could not create the working copy in this folder.", "Editable example");
-                return;
-            }
-            fs::copy(source.parent_path(), staging, fs::copy_options::recursive, ec);
-            if (!ec) fs::rename(staging, destination, ec);
-            if (ec)
-            {
-                const auto detail = ec.message();
-                std::error_code cleanup;
-                fs::remove_all(staging, cleanup);
-                wi::helper::messageBox(detail, "Could not copy editable example");
-                return;
-            }
-            BeginProjectLoad((destination / source.filename()).u8string());
+            hubMessageLabel_.SetText("Could not read the example. " + error);
             return;
         }
-        BeginProjectLoad(descriptorPath);
+        const auto stock=fs::u8path(wi::helper::GetExecutablePath()).parent_path()/"Examples";
+        const auto source=fs::u8path(sourceProject.descriptorPath);
+        const auto packageGroup=source.parent_path().parent_path();
+        std::error_code ec;
+        if (!fs::equivalent(packageGroup,stock/"Arcade",ec) &&
+            !fs::equivalent(packageGroup,stock/"Environments",ec)) return;
+
+        for (const auto& recent : projects.RecentProjects())
+        {
+            bridge::ProjectMetadata candidate;
+            if (!projects.InspectProject(recent.descriptorPath,candidate,error) ||
+                candidate.projectId!=sourceProject.projectId) continue;
+            const auto candidateGroup=fs::u8path(candidate.descriptorPath).parent_path().parent_path();
+            if (fs::equivalent(candidateGroup,stock/"Arcade",ec) ||
+                fs::equivalent(candidateGroup,stock/"Environments",ec)) continue;
+            const auto existing=recent.descriptorPath;
+            if (projects.RememberProject(existing,error))
+            {
+                SelectRecentProject(0);
+                hubMessageLabel_.SetText("Example selected. Choose OPEN PROJECT to continue.");
+            }
+            return;
+        }
+        const auto* profile=_wgetenv(L"USERPROFILE");
+        if (!profile || !*profile)
+        {
+            hubMessageLabel_.SetText("Could not find your Documents folder for editable examples.");
+            return;
+        }
+        const auto library=fs::path(profile)/"Documents"/"Renegade Projects"/"Examples";
+        const auto parent=fs::weakly_canonical(library/packageGroup.filename(),ec);
+        const auto stockRoot=fs::canonical(stock,ec);
+        auto outsideExamples=[&] {
+            for (auto ancestor=parent; !ancestor.empty(); ancestor=ancestor.parent_path())
+            {
+                if (ancestor==stockRoot) return false;
+                if (ancestor==ancestor.root_path()) break;
+            }
+            return true;
+        };
+        if (parent.empty() || ec || !outsideExamples())
+        {
+            hubMessageLabel_.SetText("Choose an installation outside your editable examples folder.");
+            return;
+        }
+        const auto destination=parent/source.parent_path().filename();
+        hubMessageLabel_.SetText("Preparing " + sourceProject.name + " for editing...");
+        pendingHubExample=std::async(std::launch::async,[source,parent,destination,id=sourceProject.projectId] {
+            EditableExampleResult result;
+            result.projectId=id;
+            const auto descriptor=destination/source.filename();
+            if (!fs::exists(descriptor))
+            {
+                fs::path staging;
+                try
+                {
+                    fs::create_directories(parent);
+                    const auto candidate=parent/(".rg-"+bridge::GenerateStableId().substr(0,8));
+                    if (!fs::create_directory(candidate))
+                        throw std::runtime_error("Temporary example folder is already in use.");
+                    staging=candidate;
+                    fs::copy(source.parent_path(),staging,fs::copy_options::recursive);
+                    std::error_code installed;
+                    fs::rename(staging,destination,installed);
+                    if (installed && !fs::is_regular_file(descriptor)) throw fs::filesystem_error(
+                        "Could not publish editable example",staging,destination,installed);
+                }
+                catch (const std::exception& failure) { result.error=failure.what(); }
+                if (!staging.empty())
+                {
+                    std::error_code cleanup;
+                    fs::remove_all(staging,cleanup);
+                }
+            }
+            if (result.error.empty()) result.descriptor=descriptor.u8string();
+            return result;
+        });
+    }
+
+    void StudioRenderPath::PollHubExample()
+    {
+        if (!pendingHubExample.valid() ||
+            pendingHubExample.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+        EditableExampleResult result;
+        try { result=pendingHubExample.get(); }
+        catch (const std::exception& failure) { result.error=failure.what(); }
+        if (!session_) return;
+        auto& projects=session_->Projects();
+        bridge::ProjectMetadata metadata;
+        if (result.error.empty() && projects.InspectProject(result.descriptor,metadata,result.error))
+        {
+            if (metadata.projectId!=result.projectId)
+                result.error="The editable example location contains a different project.";
+            else if (projects.RememberProject(result.descriptor,result.error))
+            {
+                if (projectHubVisible_) SelectRecentProject(0);
+                hubMessageLabel_.SetText("Example selected. Choose OPEN PROJECT to continue.");
+                return;
+            }
+        }
+        hubMessageLabel_.SetText("Could not prepare editable example. " + result.error);
+    }
+
+    void StudioRenderPath::OpenProjectDescriptor(const std::string& descriptorPath)
+    {
+        const auto source=fs::u8path(descriptorPath);
+        const auto stock=fs::u8path(wi::helper::GetExecutablePath()).parent_path()/"Examples";
+        const auto group=source.parent_path().parent_path();
+        std::error_code ec;
+        if (fs::equivalent(group,stock/"Arcade",ec) || fs::equivalent(group,stock/"Environments",ec))
+            PrepareHubExample(descriptorPath);
+        else
+            BeginProjectLoad(descriptorPath);
     }
 
     void StudioRenderPath::OpenSelectedRecentProject()

@@ -23,6 +23,7 @@ namespace renegade::runtime
         float stride = 0, airborne = 0, peakHeight = 0, takeoffHeight = 0;
 
 
+    public:
         static size_t SurfaceAt(wi::scene::Scene& scene, XMFLOAT3 contact)
         {
             contact.y += 0.15f;
@@ -36,6 +37,50 @@ namespace renegade::runtime
                 if (choice) return choice-1;
                 const auto* parent = scene.hierarchy.GetComponent(ancestor);
                 ancestor = parent ? parent->parentID : wi::ecs::INVALID_ENTITY;
+            }
+            constexpr size_t unknown = std::size(bridge::FootstepSurfaces);
+            auto classify = [](std::string name) -> size_t {
+                for(auto& ch:name) ch=char(std::tolower(static_cast<unsigned char>(ch)));
+                for(size_t i=0;i<std::size(bridge::FootstepSurfaces);++i)
+                    if(name.find(bridge::FootstepSurfaces[i].keyword)!=std::string::npos) return i;
+                for(auto key:{"plank","timber","boardwalk"," oak","oak ","oak_","_oak"}) if(name.find(key)!=std::string::npos) return 7;
+                for(auto key:{"rock","concrete","cobble","brick"}) if(name.find(key)!=std::string::npos) return 8;
+                if(name=="oak") return 7;
+                if(name.find("leaves")!=std::string::npos) return 11;
+                return std::size(bridge::FootstepSurfaces);
+            };
+            auto profile = [&](wi::ecs::Entity id) -> size_t {
+                if(auto choice=bridge::AuthoredFootstepSurface(scene,id)) return choice-1;
+                if(auto m=scene.materials.GetComponent(id)){
+                    const auto& tex=m->textures[wi::scene::MaterialComponent::BASECOLORMAP].name;
+                    auto result=classify(tex.substr(tex.find_last_of("/\\")+1));
+                    if(result!=unknown) return result;
+                }
+                auto name=scene.names.GetComponent(id);
+                return name?classify(name->name):unknown;
+            };
+            for(size_t t=0;t<scene.terrains.GetCount();++t){
+                const auto& land=scene.terrains[t];
+                for(const auto& item:land.chunks){
+                    const auto& chunk=item.second;
+                    if(entity==wi::ecs::INVALID_ENTITY || chunk.entity!=entity || land.materialEntities.empty()) continue;
+                    if(auto choice=bridge::AuthoredFootstepSurface(scene,scene.terrains.GetEntity(t))) return choice-1;
+                    // Paint layers composite over the opaque base, newest first.
+                    float remaining=1.f, best=0.f;
+                    size_t layer=0;
+                    for(size_t k=chunk.blendmap_layers.size();k>1;){
+                        --k;
+                        if(k>=land.materialEntities.size()) continue;
+                        const auto& pixels=chunk.blendmap_layers[k].pixels;
+                        auto sample=[&](int i){return size_t(i)<pixels.size()?pixels[i]/255.f:0.f;};
+                        float alpha=sample(hit.vertexID0)*(1-hit.bary.x-hit.bary.y)
+                            +sample(hit.vertexID1)*hit.bary.x+sample(hit.vertexID2)*hit.bary.y;
+                        if(remaining*alpha>best){best=remaining*alpha;layer=k;}
+                        remaining*=1-alpha;
+                    }
+                    auto selected=profile(land.materialEntities[remaining>best?0:layer]);
+                    if(selected!=unknown) return selected;
+                }
             }
             const auto impact = bridge::ResolveObjectImpactSurface(scene,entity,hit.subsetIndex);
             switch (impact) {
@@ -51,18 +96,11 @@ namespace renegade::runtime
             auto material = wi::ecs::INVALID_ENTITY;
             if (mesh && hit.subsetIndex >= 0 && size_t(hit.subsetIndex) < mesh->subsets.size())
                 material = mesh->subsets[hit.subsetIndex].materialID;
-            for (auto id : {material,entity}) {
-                const auto* named = scene.names.GetComponent(id);
-                if (!named) continue;
-                std::string name = named->name;
-                for (auto& ch : name) ch = char(std::tolower(static_cast<unsigned char>(ch)));
-                for (size_t i = 0; i < std::size(bridge::FootstepSurfaces); ++i)
-                    if (name.find(bridge::FootstepSurfaces[i].keyword) != std::string::npos) return i;
-                if (name.find("leaves") != std::string::npos) return 11;
-            }
+            for(auto id:{material,entity}) if(auto result=profile(id);result!=unknown) return result;
             return 8;
         }
 
+    private:
         void Play(const std::filesystem::path& project, size_t surface, std::string action, int variants)
         {
             auto& profile = bridge::FootstepSurfaces[surface];

@@ -161,14 +161,14 @@ foreach(forbidden IN ITEMS
 endforeach()
 
 foreach(token IN ITEMS
-    "RENDER // NATIVE WICKED"
-    "IMAGE // TONEMAPPING"
+    "RENDER SETTINGS"
+    "IMAGE AND TONEMAPPING"
     "COLOR GRADING // LUT"
     "+ IMPORT LUT"
     "BuiltInColorGradingLutEntry"
     "BLOOM // AUTO EXPOSURE"
     "ANTI-ALIASING // NATIVE WICKED"
-    "POST FX // CAMERA IMAGE"
+    "CAMERA EFFECTS"
     "RefreshColorGradingLutResource"
     "InstallBuiltInColorGradingLut"
     "ImportCustomColorGradingLut"

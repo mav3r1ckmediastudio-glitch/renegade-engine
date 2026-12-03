@@ -893,6 +893,8 @@ namespace renegade::studio
         void BeginProjectLoad(const std::string& descriptorPath);
         void CompleteProjectLoad(std::shared_ptr<ProjectLoadOperation> operation);
         void OpenProjectDescriptor(const std::string& descriptorPath);
+        void PrepareHubExample(const std::string& descriptorPath);
+        void PollHubExample();
         void OpenSelectedRecentProject();
         void ProcessPendingAction();
         void ShowStudioMessageBox(
