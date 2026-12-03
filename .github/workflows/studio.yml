@@ -78,6 +78,19 @@ jobs:
         shell: pwsh
         run: ./Tools/Test-Windows-LoggedCommand.ps1
 
+      - name: Compress Debug build intermediates on the hosted runner
+        if: matrix.configuration == 'Debug'
+        shell: pwsh
+        run: |
+          # The link phase peaks before Remove-LinkedBuildObjects can reclaim space.
+          # New files inherit NTFS compression without changing their contents.
+          New-Item -ItemType Directory -Force BUILD | Out-Null
+          compact.exe /C /Q BUILD
+          if ($LASTEXITCODE -ne 0 -or -not ((Get-Item BUILD).Attributes -band [IO.FileAttributes]::Compressed)) {
+            throw 'Could not enable compression for Debug build outputs'
+          }
+          Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free
+
       - name: Preflight native startup components
         shell: pwsh
         timeout-minutes: 5
