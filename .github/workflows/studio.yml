@@ -41,7 +41,7 @@ jobs:
     # CTest was still active. Allow cold compilation plus the complete native
     # and GPU fixture suite, startup and package evidence. This is a job ceiling,
     # not an extension of any individual test's unchanged 600-second deadline.
-    timeout-minutes: 180
+    timeout-minutes: ${{ matrix.configuration == 'Release' && 300 || 180 }}
     env:
       # GitHub-hosted Windows runners expose a DX12 device but do not provide
       # the reliable visible-model presentation path used by the owner-hardware
