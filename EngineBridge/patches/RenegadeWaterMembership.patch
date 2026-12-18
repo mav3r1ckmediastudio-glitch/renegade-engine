@@ -1,0 +1,35 @@
+diff --git a/WickedEngine/wiScene_Components.h b/WickedEngine/wiScene_Components.h
+--- a/WickedEngine/wiScene_Components.h
++++ b/WickedEngine/wiScene_Components.h
+@@ -15,6 +15,7 @@
+ #include "wiBVH.h"
+ #include "wiPathQuery.h"
+ #include "wiAllocator.h"
++#include "../../EngineBridge/include/renegade/bridge/WaterKeyMembership.h"
+ 
+ namespace wi::scene
+ {
+@@ -2440,7 +2441,7 @@
+ 
+ 		// Ordered collection of values, but also accelerated lookup by string
+ 		template<typename T>
+-		struct OrderedNamedValues
++		struct OrderedNamedValues : ::renegade::water_index::Membership<T>
+ 		{
+ 			wi::unordered_map<std::string, size_t> lookup; // name -> value hash lookup
+ 			wi::vector<std::string> names; // ordered names
+@@ -2492,12 +2493,14 @@
+ 					lookup[name] = values.size();
+ 					values.push_back(value);
+ 					names.push_back(name);
++					if constexpr (std::is_same_v<T, std::string>) this->WaterKeyAdded(name);
+ 				}
+ 			}
+ 			void erase(const std::string& name)
+ 			{
+ 				if (has(name))
+ 				{
++					if constexpr (std::is_same_v<T, std::string>) this->WaterKeyRemoved(name);
+ 					values.erase(values.begin() + lookup[name]);
+ 					names.erase(names.begin() + lookup[name]);
+ 					lookup.erase(name);

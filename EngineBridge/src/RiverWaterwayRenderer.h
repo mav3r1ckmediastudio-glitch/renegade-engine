@@ -8,7 +8,7 @@ class RiverWaterwayRenderer {
 public:
  explicit RiverWaterwayRenderer(std::string shaderDirectory="Content/river");~RiverWaterwayRenderer();
  RiverWaterwayRenderer(const RiverWaterwayRenderer&)=delete;
- void Prepare(wi::scene::Scene&,std::uint64_t sceneRevision,float dt,std::uint64_t editRevision);
+ void Prepare(wi::scene::Scene&,std::uint64_t sceneRevision,float dt,std::uint64_t editRevision,bool noConnections);
  void Invalidate();void SetSuspended(bool);
  bool Owns(wi::ecs::Entity)const;bool Ready()const;
  const std::string& Status()const;

@@ -1,0 +1,1070 @@
+--- a/wiRendererWireframe.cpp
++++ b/wiRendererWireframe.cpp
+@@ -1,6 +1,8 @@
+ #include "wiArguments.h"
++#include "RenegadeFrameScheduling.h"
++#include "RenegadeShadowSpace.h"
+ #include "wiRenderer.h"
+ #include "wiHairParticle.h"
+ #include "wiEmittedParticle.h"
+ #include "wiSprite.h"
+ #include "wiScene.h"
+@@ -47,10 +49,14 @@
+ using namespace wi::graphics;
+ using namespace wi::enums;
+ using namespace wi::scene;
+ using namespace wi::ecs;
+ 
++namespace wi::graphics {
++	bool HasShadowBatch(const PipelineState* pso);
++	uint64_t ShadowIndexAddress(const GPUBuffer* ib);
++}
+ namespace wi::renderer
+ {
+ 
+ GraphicsDevice*& device = GetDevice();
+ 
+@@ -386,14 +392,20 @@
+ 		uint32_t mesh_shader : 1;	// bool
+ 	} bits;
+ 	uint32_t value;
+ };
+ static_assert(sizeof(ObjectRenderingVariant) == sizeof(uint32_t));
+-inline PipelineState* GetObjectPSO(ObjectRenderingVariant variant)
++inline PipelineState* GetObjectPSO(ObjectRenderingVariant variant, bool readOnly = false)
+ {
+ 	static wi::unordered_map<uint32_t, PipelineState> PSO_object[RENDERPASS_COUNT][MaterialComponent::SHADERTYPE_COUNT][OBJECT_MESH_SHADER_PSO_COUNT];
+-	return &PSO_object[variant.bits.renderpass][variant.bits.shadertype][variant.bits.mesh_shader][variant.value];
++	auto& table = PSO_object[variant.bits.renderpass][variant.bits.shadertype][variant.bits.mesh_shader];
++	if (readOnly)
++	{
++		auto it = table.find(variant.value);
++		return it == table.end() ? nullptr : &it->second;
++	}
++	return &table[variant.value];
+ }
+ wi::jobsystem::context mesh_shader_ctx;
+ wi::jobsystem::context object_pso_job_ctx;
+ PipelineState PSO_object_wire;
+ PipelineState PSO_object_wire_overlay;
+@@ -3167,26 +3179,55 @@
+ 		device->EventEnd(cmd);
+ 	}
+ 	return;
+ }
+ 
++struct ShadowWork
++{
++	// One writer during preparation. Only read after the job fence.
++	// All faces are regenerated for this light every frame.
++	SHCAM faces[6] = {};
++	uint32_t faceMask = 0;
++	struct ShadowRecord {
++		ObjectPushConstants push;
++		uint32_t indices, instances, first, base, start;
++	};
++	static_assert(sizeof(ShadowRecord)==36);
++	struct Bucket {
++		const PipelineState* pso;
++		const GPUBuffer* buffer;
++		uint64_t address, bytes;
++		IndexBufferFormat format;
++		ShadingRate rate;
++		uint32_t stencil;
++		std::vector<ShadowRecord> records;
++	};
++
++	RenderQueue opaque, transparent;
++	std::vector<Bucket> groups;
++	std::vector<ShaderMeshInstancePointer> pointers;
++	size_t used = 0;
++	bool ready = false;
++};
++
+ void RenderMeshes(
+ 	const Visibility& vis,
+ 	const RenderQueue& renderQueue,
+ 	RENDERPASS renderPass,
+ 	uint32_t filterMask,
+ 	CommandList cmd,
+ 	uint32_t flags = 0,
+-	uint32_t camera_count = 1
++	uint32_t camera_count = 1, ShadowWork* output = nullptr
+ )
+ {
+ 	if (renderQueue.empty())
+ 		return;
+ 
+-	device->EventBegin("RenderMeshes", cmd);
+-
+-	RenderPassInfo renderpass_info = device->GetRenderPassInfo(cmd);
++	if (!output) device->EventBegin("RenderMeshes", cmd);
++
++	RenderPassInfo renderpass_info = output ? RenderPassInfo{} : device->GetRenderPassInfo(cmd);
++	if (output) renderpass_info.sample_count=1;
+ 
+ 	const bool tessellation =
+ 		(flags & DRAWSCENE_TESSELLATION) &&
+ 		GetTessellationEnabled() &&
+ 		device->CheckCapability(GraphicsDeviceCapability::TESSELLATION)
+@@ -3205,12 +3246,19 @@
+ 	const bool mesh_shader = IsMeshShaderAllowed() &&
+ 		(renderPass == RENDERPASS_PREPASS || renderPass == RENDERPASS_PREPASS_DEPTHONLY || renderPass == RENDERPASS_MAIN || renderPass == RENDERPASS_SHADOW || renderPass == RENDERPASS_RAINBLOCKER);
+ 
+ 	// Pre-allocate space for all the instances in GPU-buffer:
+ 	const size_t alloc_size = renderQueue.size() * camera_count * sizeof(ShaderMeshInstancePointer);
+-	const GraphicsDevice::GPUAllocation instances = device->AllocateGPU(alloc_size, cmd);
+-	const int instanceBufferDescriptorIndex = device->GetDescriptorIndex(&instances.buffer, SubresourceType::SRV);
++	GraphicsDevice::GPUAllocation instances = {};
++	if (output)
++	{
++		output->pointers.resize(alloc_size/sizeof(ShaderMeshInstancePointer));
++		instances.data = output->pointers.data();
++		instances.offset = 0;
++	}
++	else instances = device->AllocateGPU(alloc_size, cmd);
++	const int instanceBufferDescriptorIndex = output ? 0 : device->GetDescriptorIndex(&instances.buffer, SubresourceType::SRV);
+ 
+ 	// This will correspond to a single draw call
+ 	//	It's used to render multiple instances of a single mesh
+ 	struct InstancedBatch
+ 	{
+@@ -3222,15 +3270,21 @@
+ 		uint8_t lod = 0;
+ 		AABB aabb;
+ 	} instancedBatch = {};
+ 
+ 	uint32_t prev_stencilref = STENCILREF_DEFAULT;
+-	device->BindStencilRef(prev_stencilref, cmd);
++	if (!output) device->BindStencilRef(prev_stencilref, cmd);
+ 
+ 	IndexBufferFormat prev_ibformat = IndexBufferFormat::UINT16;
+ 	const void* prev_ib_internal = nullptr;
+ 
++	// Only reorder independent opaque depth writes. Keep alpha tests,
++	// dither, camera masks, authored LOD, cull modes and original index ranges.
++	bool unsupported = false;
++	size_t used = 0;
++	const bool batching = output && shadowRendering && filterMask == FILTER_OPAQUE && !wireframe &&
++		!mesh_shader && device->GetShaderFormat() == ShaderFormat::HLSL6 && renderQueue.size() >= 12;
+ 	// This will be called every time we start a new draw call:
+ 	auto batch_flush = [&]()
+ 	{
+ 		if (instancedBatch.instanceCount == 0)
+ 			return;
+@@ -3355,54 +3409,33 @@
+ 					variant.bits.tessellation = tessellatorRequested;
+ 					variant.bits.alphatest = material.IsAlphaTestEnabled() || forceAlphaTestForDithering;
+ 					variant.bits.sample_count = renderpass_info.sample_count;
+ 					variant.bits.mesh_shader = meshShaderRequested;
+ 
+-					pso = GetObjectPSO(variant);
++					pso = GetObjectPSO(variant, output!=nullptr);
++					if (output && !pso) { unsupported = true; return; }
+ 
+ 					if ((filterMask & FILTER_TRANSPARENT) && variant.bits.cullmode == (uint32_t)CullMode::NONE)
+ 					{
+ 						variant.bits.cullmode = (uint32_t)CullMode::FRONT;
+ 						pso_backside = GetObjectPSO(variant);
+ 					}
+ 				}
+ 			}
+ 
++			if (output && (!pso || !pso->IsValid())) { unsupported = true; return; }
+ 			if (pso == nullptr || !pso->IsValid())
+ 				continue; // This can happen if the pipeline compilation was not completed for this draw yet
+ 
+ 			const bool meshShaderPSO = pso->desc.ms != nullptr;
+ 			STENCILREF engineStencilRef = material.engineStencilRef;
+ 			uint8_t userStencilRef = userStencilRefOverride > 0 ? userStencilRefOverride : material.userStencilRef;
+ 			uint32_t stencilRef = CombineStencilrefs(engineStencilRef, userStencilRef);
+-			if (stencilRef != prev_stencilref)
+-			{
+-				prev_stencilref = stencilRef;
+-				device->BindStencilRef(stencilRef, cmd);
+-			}
+-
+ 			// Note: the mesh.generalBuffer can be either a standalone allocated buffer, or a suballocated one (to reduce index buffer switching)
+ 			const GPUBuffer* ib = mesh.generalBufferOffsetAllocation.IsValid() ? &mesh.generalBufferOffsetAllocationAlias : &mesh.generalBuffer;
+ 			const IndexBufferFormat ibformat = provokingIBRequired ? mesh.GetProvokingIndexFormat() : mesh.GetIndexFormat();
+ 			const void* ibinternal = ib->internal_state.get();
+-
+-			if (!meshShaderPSO && (prev_ib_internal != ibinternal || prev_ibformat != ibformat))
+-			{
+-				prev_ib_internal = ibinternal;
+-				prev_ibformat = ibformat;
+-				device->BindIndexBuffer(ib, ibformat, 0, cmd);
+-			}
+-
+-			if (
+-				renderPass != RENDERPASS_PREPASS &&
+-				renderPass != RENDERPASS_PREPASS_DEPTHONLY &&
+-				renderPass != RENDERPASS_VOXELIZE
+-				)
+-			{
+-				// depth only alpha test will be full res
+-				device->BindShadingRate(material.shadingRate, cmd);
+-			}
+ 
+ 			ObjectPushConstants push;
+ 			push.geometryIndex = mesh.geometryOffset + subsetIndex;
+ 			push.materialIndex = subset.materialIndex;
+ 			push.instances = instanceBufferDescriptorIndex;
+@@ -3422,10 +3455,56 @@
+ 			}
+ 			else
+ 			{
+ 				// In case the mesh general buffer is not suballocated, it is a standalone buffer and index offset is relative to itself
+ 				indexOffset = uint32_t(ibv.offset / ib_stride) + subset.indexOffset;
++			}
++
++			if (batching && !pso_backside && !meshShaderPSO && material.customShaderID < 0 && HasShadowBatch(pso))
++			{
++				auto& groups = output->groups;
++				const auto addr = ShadowIndexAddress(ib);
++				size_t n = 0;
++				for (; n < used; ++n)
++				{
++					auto& g = groups[n];
++					if (g.pso==pso && g.address==addr && g.bytes==ib->desc.size && g.format==ibformat && g.rate==material.shadingRate && g.stencil==stencilRef) break;
++				}
++				if (n == used)
++				{
++					if (groups.size() <= n) groups.emplace_back();
++					auto& g = groups[n];
++					g.pso=pso; g.buffer=ib; g.address=addr; g.bytes=ib->desc.size; g.format=ibformat;
++					g.rate=material.shadingRate; g.stencil=stencilRef;
++					g.records.clear();
++					++used;
++				}
++				groups[n].records.push_back({push,subset.indexCount,instancedBatch.instanceCount,indexOffset,0,0});
++				continue;
++			}
++			if (output) {unsupported = true;return;}
++			if (stencilRef != prev_stencilref)
++			{
++				prev_stencilref = stencilRef;
++				device->BindStencilRef(stencilRef, cmd);
++			}
++
++			if (!meshShaderPSO && (prev_ib_internal != ibinternal || prev_ibformat != ibformat))
++			{
++				prev_ib_internal = ibinternal;
++				prev_ibformat = ibformat;
++				device->BindIndexBuffer(ib, ibformat, 0, cmd);
++			}
++
++			if (
++				renderPass != RENDERPASS_PREPASS &&
++				renderPass != RENDERPASS_PREPASS_DEPTHONLY &&
++				renderPass != RENDERPASS_VOXELIZE
++				)
++			{
++				// depth only alpha test will be full res
++				device->BindShadingRate(material.shadingRate, cmd);
+ 			}
+ 
+ 			if (pso_backside != nullptr &&pso_backside->IsValid())
+ 			{
+ 				device->BindPipelineState(pso_backside, cmd);
+@@ -3521,11 +3600,52 @@
+ 
+ 	}
+ 
+ 	batch_flush();
+ 
++	if (output)
++	{
++		output->used=used;
++		output->ready=!unsupported;
++		output->pointers.resize(instanceCount);
++		return;
++	}
+ 	device->EventEnd(cmd);
++}
++
++
++// Only the render thread touches the GPU command list and upload arena.
++static void SubmitShadowWork(ShadowWork& work, CommandList cmd)
++{
++	using ShadowRecord = ShadowWork::ShadowRecord;
++	if (work.used == 0) return;
++	const auto ptrBytes = work.pointers.size()*sizeof(ShaderMeshInstancePointer);
++	const auto data = device->AllocateGPU(ptrBytes, cmd);
++	std::memcpy(data.data,work.pointers.data(),ptrBytes);
++	const int descriptor = device->GetDescriptorIndex(&data.buffer,SubresourceType::SRV);
++	auto& groups = work.groups;
++	const size_t used = work.used;
++	for (size_t i=0; i<used; ++i)
++	{
++		auto& g = groups[i];
++		for (auto& record : g.records)
++		{
++			record.push.instances = descriptor;
++			record.push.instance_offset += uint32_t(data.offset);
++		}
++		device->BindPipelineState(g.pso,cmd);
++		device->BindStencilRef(g.stencil,cmd);
++		device->BindShadingRate(g.rate,cmd);
++		device->BindIndexBuffer(g.buffer,g.format,0,cmd);
++		const auto bytes = g.records.size()*sizeof(ShadowRecord);
++		auto alloc = device->AllocateGPU(bytes,cmd);
++		std::memcpy(alloc.data,g.records.data(),bytes);
++		// Null count selects the DX12 object-constant signature with a known CPU count.
++		device->DrawIndexedInstancedIndirectCount(&alloc.buffer, alloc.offset, nullptr, 0, uint32_t(g.records.size()), cmd);
++		
++	}
++	
+ }
+ 
+ void RenderImpostors(
+ 	const Visibility& vis,
+ 	RENDERPASS renderPass,
+@@ -6924,23 +7044,86 @@
+ 			ResourceState::SHADER_RESOURCE
+ 		),
+ 	};
+ 	device->RenderPassBegin(rp, arraysize(rp), cmd);
+ 
+-	for (uint32_t lightIndex : vis.visibleLights)
+-	{
++	// Prepare per-light draw packets with immutable scene inputs. Serial
++	// submission retains the original pass boundaries and light order.
++	const bool parallel = renegade::scheduling::UseWorkers(vis.scene->aabb_objects.size(), wi::jobsystem::GetThreadCount()) &&
++        device->GetShaderFormat() == ShaderFormat::HLSL6 && !IsMeshShaderAllowed() && !IsWireRender() &&
++        device->GetRenderPassInfo(cmd).sample_count == 1;
++	// Scan disjoint ranges for the sun. Merge transparent work before the
++	// original back-to-front sort.
++	struct Task { uint32_t light, part, parts; };
++	std::vector<Task> tasks;
++	for (uint32_t index:vis.visibleLights)
++	{
++		const auto& src = vis.scene->lights[index];
++		if (src.IsInactive() || !src.IsCastingShadow() || src.IsStatic()) continue;
++		const uint32_t count = parallel && src.GetType()==LightComponent::DIRECTIONAL ?
++			std::min(8u, uint32_t(vis.scene->aabb_objects.size()/1024 + 1)) : 1;
++		for (uint32_t p=0;p<count;++p) tasks.push_back({index,p,count});
++	}
++	// Retain CPU allocation capacity only. All frame data is regenerated.
++	static thread_local std::vector<ShadowWork> pool;
++	// Capture this thread's pool by reference. Workers have separate TLS instances.
++	auto& packets = pool;
++	// Serial mode reuses a single queue across lights. Release surplus capacity
++	// when leaving a complex scene or disabling the optimisation.
++	packets.resize(parallel ? tasks.size() : 1);
++    // DrawShadowmaps may run on a different worker each frame. A concurrent
++    // view falls back to the ordinary scan rather than sharing mutable data.
++    static renegade::scheduling::ShadowSpace space;
++    std::unique_lock<std::mutex> lease(space.access,std::defer_lock);
++    const bool indexed = parallel && !tasks.empty() && lease.try_lock() &&
++        space.Update(vis.scene->aabb_objects.data(),vis.scene->aabb_objects.size(),vis.scene->lights.GetCount());
++	// Mirror the native shadow draw guards once per pass. Keep original
++	// order and perform all view-dependent tests on the live face.
++	decltype(vis.visibleEmitters) casterEmitters;
++	decltype(vis.visibleHairs) casterHairs;
++	if (parallel)
++	{
++		for (uint32_t i : vis.visibleEmitters)
++		{
++			const auto* mat = vis.scene->materials.GetComponent(vis.scene->emitters.GetEntity(i));
++			if (mat && mat->IsCastingShadow() && !vis.scene->emitters[i].IsInactive())
++				casterEmitters.push_back(i);
++		}
++		for (uint32_t i : vis.visibleHairs)
++		{
++			const auto* mat = vis.scene->materials.GetComponent(vis.scene->hairs.GetEntity(i));
++			if (mat && mat->IsCastingShadow())
++				casterHairs.push_back(i);
++		}
++	}
++	const auto& emitters = parallel ? casterEmitters : vis.visibleEmitters;
++	const auto& hairs = parallel ? casterHairs : vis.visibleHairs;
++    auto process = [&](Task task, ShadowWork& packet, bool prepare)
++	{
++		const uint32_t lightIndex = task.light;
++		const bool tail = task.part+1 == task.parts;
+ 		const LightComponent& light = vis.scene->lights[lightIndex];
+ 		if (light.IsInactive())
+-			continue;
++			return;
+ 
+ 		const bool shadow = light.IsCastingShadow() && !light.IsStatic();
+ 		if (!shadow)
+-			continue;
++			return;
+ 		const wi::rectpacker::Rect& shadow_rect = vis.visibleLightShadowRects[lightIndex];
+ 
+-		renderQueue.init();
+-		renderQueue_transparent.init();
++		const bool split = parallel && (light.GetType()==LightComponent::DIRECTIONAL || light.GetType()==LightComponent::POINT);
++		if (prepare && !split) return;
++		auto& renderQueue = packet.opaque;
++		auto& renderQueue_transparent = packet.transparent;
++		if (prepare || !split)
++		{
++			renderQueue.init();
++			renderQueue_transparent.init();
++			packet.ready = false;
++		}
++		CameraCB cb; cb.init();
++		Viewport viewports[16]; wi::graphics::Rect scissors[16]; SHCAM shcams[16];
+ 
+ 		switch (light.GetType())
+ 		{
+ 		case LightComponent::DIRECTIONAL:
+ 		{
+@@ -6951,11 +7134,15 @@
+ 			if (cascade_count == 0)
+ 				break;
+ 
+ 			CreateDirLightShadowCams(light, *vis.camera, shcams, cascade_count, shadow_rect, vis.scene->character_dedicated_shadows.data(), vis.scene->character_dedicated_shadows.size());
+ 
+-			for (size_t i = 0; i < vis.scene->aabb_objects.size(); ++i)
++			if (prepare || !split)
++			{
++			const size_t total=vis.scene->aabb_objects.size();
++			const size_t start=total*task.part/task.parts, end=total*(task.part+1)/task.parts;
++			for (size_t i=start; i<end; ++i)
+ 			{
+ 				const AABB& aabb = vis.scene->aabb_objects[i];
+ 				if (aabb.layerMask & vis.layerMask)
+ 				{
+ 					const ObjectComponent& object = vis.scene->objects[i];
+@@ -6989,18 +7176,26 @@
+ 						const uint32_t filterMask = object.GetFilterMask();
+ 						if (filterMask & FILTER_OPAQUE)
+ 						{
+ 							renderQueue.add(batch);
+ 						}
+-						if ((filterMask & FILTER_TRANSPARENT) || (filterMask & FILTER_WATER))
++						if (filterMask & (FILTER_TRANSPARENT|FILTER_WATER))
+ 						{
+ 							renderQueue_transparent.add(batch);
+ 						}
+ 					}
+ 				}
+ 			}
+-
++			}
++			if (prepare)
++			{
++				packet.opaque.sort_opaque();
++				if (task.parts==1) renderQueue_transparent.sort_transparent();
++				if (renderQueue.size() >= 12)
++					RenderMeshes(vis,renderQueue,RENDERPASS_SHADOW,FILTER_OPAQUE,{},0,cascade_count,&packet);
++				return;
++			}
+ 			if (!renderQueue.empty() || !renderQueue_transparent.empty())
+ 			{
+ 				for (uint32_t cascade = 0; cascade < cascade_count; ++cascade)
+ 				{
+ 					cb.cameras[cascade].internal_resolution = uint2(shadow_rect.w, shadow_rect.h);
+@@ -7027,17 +7222,22 @@
+ 
+ 				device->BindDynamicConstantBuffer(cb, CBSLOT_RENDERER_CAMERA, cmd);
+ 				device->BindViewports(cascade_count, viewports, cmd);
+ 				device->BindScissorRects(cascade_count, scissors, cmd);
+ 
+-				renderQueue.sort_opaque();
+-				renderQueue_transparent.sort_transparent();
+-				RenderMeshes(vis, renderQueue, RENDERPASS_SHADOW, FILTER_OPAQUE, cmd, 0, cascade_count);
++				if (!split)
++				{
++					renderQueue.sort_opaque();
++					renderQueue_transparent.sort_transparent();
++				}
++				if (split && packet.ready) SubmitShadowWork(packet,cmd);
++				else RenderMeshes(vis, renderQueue, RENDERPASS_SHADOW, FILTER_OPAQUE, cmd, 0, cascade_count);
+ 				RenderMeshes(vis, renderQueue_transparent, RENDERPASS_SHADOW, FILTER_TRANSPARENT | FILTER_WATER, cmd, 0, cascade_count);
+ 			}
+ 
+-			if (!vis.visibleHairs.empty())
++			if (!tail) break;
++			if (!hairs.empty())
+ 			{
+ 				cb.cameras[0].position = vis.camera->Eye;
+ 				for (uint32_t cascade = 0; cascade < std::min(2u + (uint32_t)vis.scene->character_dedicated_shadows.size(), cascade_count); ++cascade)
+ 				{
+ 					XMStoreFloat4x4(&cb.cameras[0].view, shcams[cascade].view);
+@@ -7059,11 +7259,11 @@
+ 
+ 					wi::graphics::Rect scissor;
+ 					scissor.from_viewport(vp);
+ 					device->BindScissorRects(1, &scissor, cmd);
+ 
+-					for (uint32_t hairIndex : vis.visibleHairs)
++					for (uint32_t hairIndex : hairs)
+ 					{
+ 						const HairParticleSystem& hair = vis.scene->hairs[hairIndex];
+ 						if (!shcams[cascade].frustum.CheckBoxFast(hair.aabb))
+ 							continue;
+ 						Entity entity = vis.scene->hairs.GetEntity(hairIndex);
+@@ -7074,11 +7274,11 @@
+ 						}
+ 					}
+ 				}
+ 			}
+ 
+-			if (!vis.visibleEmitters.empty())
++			if (!emitters.empty())
+ 			{
+ 				cb.cameras[0].position = vis.camera->Eye;
+ 				for (uint32_t cascade = 0; cascade < std::min(2u + (uint32_t)vis.scene->character_dedicated_shadows.size(), cascade_count); ++cascade)
+ 				{
+ 					XMStoreFloat4x4(&cb.cameras[0].view, shcams[cascade].view);
+@@ -7095,11 +7295,11 @@
+ 
+ 					wi::graphics::Rect scissor;
+ 					scissor.from_viewport(vp);
+ 					device->BindScissorRects(1, &scissor, cmd);
+ 
+-					for (uint32_t emitterIndex : vis.visibleEmitters)
++					for (uint32_t emitterIndex : emitters)
+ 					{
+ 						const EmittedParticleSystem& emitter = vis.scene->emitters[emitterIndex];
+ 						Entity entity = vis.scene->emitters.GetEntity(emitterIndex);
+ 						const MaterialComponent* material = vis.scene->materials.GetComponent(entity);
+ 						if (material != nullptr)
+@@ -7225,11 +7425,11 @@
+ 				renderQueue_transparent.sort_transparent();
+ 				RenderMeshes(vis, renderQueue, RENDERPASS_SHADOW, FILTER_OPAQUE, cmd);
+ 				RenderMeshes(vis, renderQueue_transparent, RENDERPASS_SHADOW, FILTER_TRANSPARENT | FILTER_WATER, cmd);
+ 			}
+ 
+-			if (!vis.visibleHairs.empty())
++			if (!hairs.empty())
+ 			{
+ 				cb.cameras[0].position = vis.camera->Eye;
+ 				cb.cameras[0].options = SHADERCAMERA_OPTION_NONE;
+ 				XMStoreFloat4x4(&cb.cameras[0].view, shcam.view);
+ 				XMStoreFloat4x4(&cb.cameras[0].view_projection, shcam.view_projection);
+@@ -7244,11 +7444,11 @@
+ 
+ 				wi::graphics::Rect scissor;
+ 				scissor.from_viewport(vp);
+ 				device->BindScissorRects(1, &scissor, cmd);
+ 
+-				for (uint32_t hairIndex : vis.visibleHairs)
++				for (uint32_t hairIndex : hairs)
+ 				{
+ 					const HairParticleSystem& hair = vis.scene->hairs[hairIndex];
+ 					if (!shcam.frustum.CheckBoxFast(hair.aabb))
+ 						continue;
+ 					Entity entity = vis.scene->hairs.GetEntity(hairIndex);
+@@ -7258,11 +7458,11 @@
+ 						hair.Draw(*material, RENDERPASS_SHADOW, cmd);
+ 					}
+ 				}
+ 			}
+ 
+-			if (!vis.visibleEmitters.empty())
++			if (!emitters.empty())
+ 			{
+ 				cb.cameras[0].position = vis.camera->Eye;
+ 				cb.cameras[0].options = SHADERCAMERA_OPTION_NONE;
+ 				XMStoreFloat4x4(&cb.cameras[0].view, shcam.view);
+ 				XMStoreFloat4x4(&cb.cameras[0].view_projection, shcam.view_projection);
+@@ -7277,11 +7477,11 @@
+ 
+ 				wi::graphics::Rect scissor;
+ 				scissor.from_viewport(vp);
+ 				device->BindScissorRects(1, &scissor, cmd);
+ 
+-				for (uint32_t emitterIndex : vis.visibleEmitters)
++				for (uint32_t emitterIndex : emitters)
+ 				{
+ 					const EmittedParticleSystem& emitter = vis.scene->emitters[emitterIndex];
+ 					Entity entity = vis.scene->emitters.GetEntity(emitterIndex);
+ 					const MaterialComponent* material = vis.scene->materials.GetComponent(entity);
+ 					if (material != nullptr)
+@@ -7331,12 +7531,21 @@
+ 
+ 			Sphere boundingsphere(light.position, light.GetRange());
+ 
+ 			const float zNearP = 0.1f;
+ 			const float zFarP = std::max(1.0f, light.GetRange());
+-			SHCAM cameras[6];
+-			CreateCubemapCameras(light.position, zNearP, zFarP, cameras, arraysize(cameras));
++			auto& cameras = packet.faces;
++			if (prepare || !split)
++			{
++				CreateCubemapCameras(light.position, zNearP, zFarP, cameras, arraysize(cameras));
++				packet.faceMask = 0;
++				for (uint32_t face = 0; face < arraysize(cameras); ++face)
++				{
++					if (cam_frustum.Intersects(cameras[face].boundingfrustum))
++						packet.faceMask |= 1u << face;
++				}
++			}
+ 			Viewport vp[arraysize(cameras)];
+ 			wi::graphics::Rect scissors[arraysize(cameras)];
+ 			Frustum frusta[arraysize(cameras)];
+ 			uint32_t camera_count = 0;
+ 
+@@ -7348,11 +7557,11 @@
+ 				vp[shcam].width = float(shadow_rect.w);
+ 				vp[shcam].height = float(shadow_rect.h);
+ 				scissors[shcam].from_viewport(vp[shcam]);
+ 
+ 				// Check if cubemap face frustum is visible from main camera, otherwise, it will be skipped:
+-				if (cam_frustum.Intersects(cameras[shcam].boundingfrustum))
++				if (packet.faceMask & (1u << shcam))
+ 				{
+ 					cb.cameras[camera_count].internal_resolution = uint2(shadow_rect.w, shadow_rect.h);
+ 					cb.cameras[camera_count].internal_resolution_rcp = float2(1.0f / shadow_rect.w, 1.0f / shadow_rect.h);
+ 					XMStoreFloat4x4(&cb.cameras[camera_count].view, cameras[shcam].view);
+ 					XMStoreFloat4x4(&cb.cameras[camera_count].view_projection, cameras[shcam].view_projection);
+@@ -7369,16 +7578,22 @@
+ 					frusta[camera_count] = cameras[shcam].frustum;
+ 					camera_count++;
+ 				}
+ 			}
+ 
+-			for (size_t i = 0; i < vis.scene->aabb_objects.size(); ++i)
+-			{
+-				const AABB& aabb = vis.scene->aabb_objects[i];
+-				if ((aabb.layerMask & vis.layerMask) && boundingsphere.intersects(aabb))
+-				{
+-					const ObjectComponent& object = vis.scene->objects[i];
++			if (prepare || !split)
++			{
++			const auto* selection = indexed && lightIndex < space.lights.size()
++                ? &space.Select(lightIndex,boundingsphere) : nullptr;
++            const size_t candidates = selection ? selection->objects.size() : vis.scene->aabb_objects.size();
++            for (size_t j=0;j<candidates;++j)
++            {
++                const size_t i=selection ? selection->objects[j] : j;
++                const AABB& aabb=vis.scene->aabb_objects[i];
++                if ((aabb.layerMask & vis.layerMask) && (selection || boundingsphere.intersects(aabb)))
++                {
++                    const ObjectComponent& object = vis.scene->objects[i];
+ 					if (object.IsRenderable() && object.IsCastingShadow())
+ 					{
+ 						const float distanceSq = wi::math::DistanceSquared(EYE, object.center);
+ 						if (distanceSq > sqr(object.draw_distance + object.radius)) // Note: here I use draw_distance instead of fadeDeistance because this doesn't account for impostor switch fade
+ 							continue;
+@@ -7414,11 +7629,19 @@
+ 							renderQueue_transparent.add(batch);
+ 						}
+ 					}
+ 				}
+ 			}
+-
++			}
++			if (prepare)
++			{
++				packet.opaque.sort_opaque();
++				renderQueue_transparent.sort_transparent();
++				if (renderQueue.size() >= 12)
++					RenderMeshes(vis,renderQueue,RENDERPASS_SHADOW,FILTER_OPAQUE,{},0,camera_count,&packet);
++				return;
++			}
+ 			if (predicationRequest && light.occlusionquery >= 0)
+ 			{
+ 				device->PredicationBegin(
+ 					&vis.scene->queryPredicationBuffer,
+ 					(uint64_t)light.occlusionquery * sizeof(uint64_t),
+@@ -7431,17 +7654,21 @@
+ 			{
+ 				device->BindDynamicConstantBuffer(cb, CBSLOT_RENDERER_CAMERA, cmd);
+ 				device->BindViewports(arraysize(vp), vp, cmd);
+ 				device->BindScissorRects(arraysize(scissors), scissors, cmd);
+ 
+-				renderQueue.sort_opaque();
+-				renderQueue_transparent.sort_transparent();
+-				RenderMeshes(vis, renderQueue, RENDERPASS_SHADOW, FILTER_OPAQUE, cmd, 0, camera_count);
++				if (!split)
++				{
++					renderQueue.sort_opaque();
++					renderQueue_transparent.sort_transparent();
++				}
++				if (split && packet.ready) SubmitShadowWork(packet,cmd);
++				else RenderMeshes(vis, renderQueue, RENDERPASS_SHADOW, FILTER_OPAQUE, cmd, 0, camera_count);
+ 				RenderMeshes(vis, renderQueue_transparent, RENDERPASS_SHADOW, FILTER_TRANSPARENT | FILTER_WATER, cmd, 0, camera_count);
+ 			}
+ 
+-			if (!vis.visibleHairs.empty())
++			if (!hairs.empty())
+ 			{
+ 				cb.cameras[0].position = vis.camera->Eye;
+ 				for (uint32_t cami = 0; cami < camera_count; ++cami)
+ 				{
+ 					const uint32_t shcam = cb.cameras[cami].output_index;
+@@ -7450,11 +7677,11 @@
+ 					device->BindDynamicConstantBuffer(cb, CBSLOT_RENDERER_CAMERA, cmd);
+ 
+ 					device->BindViewports(1, &vp[shcam], cmd);
+ 					device->BindScissorRects(1, &scissors[shcam], cmd);
+ 
+-					for (uint32_t hairIndex : vis.visibleHairs)
++					for (uint32_t hairIndex : hairs)
+ 					{
+ 						const HairParticleSystem& hair = vis.scene->hairs[hairIndex];
+ 						if (!cameras[shcam].frustum.CheckBoxFast(hair.aabb))
+ 							continue;
+ 						Entity entity = vis.scene->hairs.GetEntity(hairIndex);
+@@ -7465,11 +7692,11 @@
+ 						}
+ 					}
+ 				}
+ 			}
+ 
+-			if (!vis.visibleEmitters.empty())
++			if (!emitters.empty())
+ 			{
+ 				cb.cameras[0].position = vis.camera->Eye;
+ 				for (uint32_t cami = 0; cami < camera_count; ++cami)
+ 				{
+ 					const uint32_t shcam = cb.cameras[cami].output_index;
+@@ -7478,11 +7705,11 @@
+ 					device->BindDynamicConstantBuffer(cb, CBSLOT_RENDERER_CAMERA, cmd);
+ 
+ 					device->BindViewports(1, &vp[shcam], cmd);
+ 					device->BindScissorRects(1, &scissors[shcam], cmd);
+ 
+-					for (uint32_t emitterIndex : vis.visibleEmitters)
++					for (uint32_t emitterIndex : emitters)
+ 					{
+ 						const EmittedParticleSystem& emitter = vis.scene->emitters[emitterIndex];
+ 						Entity entity = vis.scene->emitters.GetEntity(emitterIndex);
+ 						const MaterialComponent* material = vis.scene->materials.GetComponent(entity);
+ 						if (material != nullptr)
+@@ -7524,11 +7751,59 @@
+ 		}
+ 		break;
+ 		default:
+ 			break;
+ 		} // terminate switch
+-	}
++	};
++	if (parallel && !tasks.empty())
++    {
++        std::vector<uint32_t> work;
++        work.reserve(tasks.size());
++        for (uint32_t i=0;i<tasks.size();++i)
++        {
++            const auto type=vis.scene->lights[tasks[i].light].GetType();
++            if (type==LightComponent::DIRECTIONAL || type==LightComponent::POINT)
++                work.push_back(i);
++        }
++        std::atomic<uint32_t> next{0};
++        auto consume = [&] {
++            for (;;)
++            {
++                const auto n=next.fetch_add(1,std::memory_order_relaxed);
++                if (n>=work.size()) return;
++                const auto i=work[n];
++                process(tasks[i],packets[i],true);
++            }
++        };
++        wi::jobsystem::context jobs;
++        const uint32_t helpers = work.empty() ? 0 :
++            std::min(uint32_t(work.size()-1),wi::jobsystem::GetThreadCount()-1);
++        if (helpers)
++            wi::jobsystem::Dispatch(jobs,helpers,1,[&](wi::jobsystem::JobArgs){ consume(); });
++        consume();
++        if (helpers) wi::jobsystem::Wait(jobs);
++
++        // Each directional partition visits its objects once. Restore the
++        // original transparent insertion order and sort once for the whole sun.
++        for (size_t i=0;i<tasks.size();++i)
++        {
++            const auto parts=tasks[i].parts;
++            if (parts<=1 || tasks[i].part!=0) continue;
++            auto& first=packets[i].transparent;
++            for (size_t j=i+1;j<i+parts;++j)
++            {
++                auto& src=packets[j].transparent;
++                for (const auto& batch:src.batches) first.add(batch);
++                src.init();
++            }
++            auto& last=packets[i+parts-1].transparent;
++            std::swap(first.batches,last.batches);
++            last.sort_transparent();
++            i+=parts-1;
++        }
++    }
++    for (size_t i=0;i<tasks.size();++i) process(tasks[i], packets[parallel ? i : 0], false);
+ 
+ 	// Rain blocker:
+ 	if (vis.scene->weather.HasNativeRain())
+ 	{
+ 		SHCAM shcam;
+--- a/wiGraphicsDevice_DX12.cpp
++++ b/wiGraphicsDevice_DX12.cpp
+@@ -33,10 +33,12 @@
+ #include <algorithm>
+ #include <intrin.h> // _BitScanReverse64
+ 
+ using namespace Microsoft::WRL;
+ 
++#include <mutex>
++#include <memory>
+ namespace wi::graphics
+ {
+ namespace dx12_internal
+ {
+ #ifdef PLATFORM_XBOX
+@@ -1418,10 +1420,15 @@
+ 			if (heap) allocationhandler->destroyer_queryheaps.push_back(std::make_pair(heap, framecount));
+ 		}
+ 	};
+ 	struct PipelineState_DX12
+ 	{
++		// Owned by the original pipeline, discarded with it on shader reload.
++		std::shared_ptr<PipelineState> prepared;
++		std::once_flag shadowSignatureOnce;
++		uint64_t preparedPass = 0;
++		Microsoft::WRL::ComPtr<ID3D12CommandSignature> shadowBatch;
+ 		wi::allocator::shared_ptr<GraphicsDevice_DX12::AllocationHandler> allocationhandler;
+ 		ComPtr<ID3D12PipelineState> resource;
+ 		ComPtr<ID3D12RootSignature> rootSignature;
+ 
+ 		wi::vector<uint8_t> shadercode;
+@@ -2053,10 +2060,32 @@
+ 		}
+ 
+ 		assert(dirty == 0ull); // check that all dirty root parameters were handled
+ 	}
+ 
++	// Called before publication. Other render pass formats use ordinary lazy creation.
++	void PrepareFirstUse(GraphicsDevice* gpu, PipelineState& owner, const RenderPassInfo& pass)
++	{
++		if (gpu->GetShaderFormat() != ShaderFormat::HLSL6 || !owner.IsValid()) return;
++		if (pass.sample_count > 1)
++		{
++			ComPtr<ID3D12Device> native;
++			auto root = to_internal(&owner)->rootSignature;
++			if (!root || FAILED(root->GetDevice(IID_PPV_ARGS(&native)))) return;
++			D3D12_FEATURE_DATA_MULTISAMPLE_QUALITY_LEVELS query = {};
++			query.Format = _ConvertFormat(pass.ds_format);
++			query.SampleCount = pass.sample_count;
++			if (FAILED(native->CheckFeatureSupport(D3D12_FEATURE_MULTISAMPLE_QUALITY_LEVELS, &query, sizeof(query))) || !query.NumQualityLevels) return;
++		}
++		auto state=to_internal(&owner);
++		PipelineState warmed;
++		if (gpu->CreatePipelineState(&owner.desc,&warmed,&pass) && to_internal(&warmed)->resource)
++		{
++			state->preparedPass=pass.get_hash();
++			state->prepared = std::make_shared<PipelineState>(std::move(warmed));
++		}
++	}
+ 	void GraphicsDevice_DX12::pso_validate(CommandList cmd)
+ 	{
+ 		CommandList_DX12& commandlist = GetCommandList(cmd);
+ 		if (!commandlist.dirty_pso)
+ 			return;
+@@ -2081,11 +2110,15 @@
+ 			}
+ 
+ 			if (pipeline == nullptr)
+ 			{
+ 				PipelineState just_in_time_pso;
+-				bool success = CreatePipelineState(&pso->desc, &just_in_time_pso, &commandlist.renderpass_info);
++				bool success = true;
++				if (internal_state->prepared && internal_state->preparedPass==commandlist.renderpass_info.get_hash())
++					just_in_time_pso = *internal_state->prepared;
++				else
++					success = CreatePipelineState(&pso->desc, &just_in_time_pso, &commandlist.renderpass_info);
+ 				assert(success);
+ 
+ 				commandlist.pipelines_worker.push_back(std::make_pair(pipeline_hash, just_in_time_pso));
+ 
+ 				auto pipeline_internal = to_internal(&just_in_time_pso);
+@@ -6839,16 +6872,55 @@
+ 		auto pso_internal = to_internal(commandlist.active_pso);
+ 		auto args_internal = to_internal(args);
+ 		auto count_internal = to_internal(count);
+ 		commandlist.GetGraphicsCommandList()->ExecuteIndirect(pso_internal->drawInstancedIndirectCountCommandSignature.Get(), max_count, args_internal->resource.Get(), args_offset, count_internal->resource.Get(), count_offset);
+ 	}
++	bool HasShadowBatch(const PipelineState* pso)
++	{
++		if (!pso->desc.vs) return false;
++		auto internal_state = to_internal(pso);
++		std::call_once(internal_state->shadowSignatureOnce, [&] {
++			// Four object constants followed by D3D12_DRAW_INDEXED_ARGUMENTS.
++			// Only allocate a signature for a shadow pipeline actually selected.
++			ComPtr<ID3D12Device> device;
++			if (!internal_state->rootSignature || FAILED(internal_state->rootSignature->GetDevice(IID_PPV_ARGS(&device)))) return;
++			auto slot = internal_state->rootsig_optimizer.PUSH;
++			if (internal_state->rootsig_desc && slot < internal_state->rootsig_desc->Desc_1_1.NumParameters)
++			{
++				const auto& param = internal_state->rootsig_desc->Desc_1_1.pParameters[slot];
++				if (param.ParameterType == D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS && param.Constants.Num32BitValues >= 4)
++				{
++					D3D12_INDIRECT_ARGUMENT_DESC fields[2] = {};
++					fields[0].Type = D3D12_INDIRECT_ARGUMENT_TYPE_CONSTANT;
++					fields[0].Constant.RootParameterIndex = slot;
++					fields[0].Constant.Num32BitValuesToSet = 4;
++					fields[1].Type = D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED;
++					D3D12_COMMAND_SIGNATURE_DESC batch = {};
++					batch.ByteStride = 16 + sizeof(D3D12_DRAW_INDEXED_ARGUMENTS);
++					batch.NumArgumentDescs = 2;
++					batch.pArgumentDescs = fields;
++					device->CreateCommandSignature(&batch, internal_state->rootSignature.Get(), PPV_ARGS(internal_state->shadowBatch));
++				}
++			}
++		});
++		return internal_state->shadowBatch.Get() != nullptr;
++	}
++	uint64_t ShadowIndexAddress(const GPUBuffer* ib) { return to_internal(ib)->gpu_address; }
+ 	void GraphicsDevice_DX12::DrawIndexedInstancedIndirectCount(const GPUBuffer* args, uint64_t args_offset, const GPUBuffer* count, uint64_t count_offset, uint32_t max_count, CommandList cmd)
+ 	{
+ 		predraw(cmd);
+ 		CommandList_DX12& commandlist = GetCommandList(cmd);
+ 		auto pso_internal = to_internal(commandlist.active_pso);
+ 		auto args_internal = to_internal(args);
++		// Reserved internal variant for the shadow renderer. The number of records
++		// is known to the CPU. No GPU-side count or readback is required.
++		if (count == nullptr)
++		{
++			assert(count_offset == 0 && pso_internal->shadowBatch);
++			commandlist.GetGraphicsCommandList()->ExecuteIndirect(pso_internal->shadowBatch.Get(), max_count, args_internal->resource.Get(), args_offset, nullptr, 0);
++			return;
++		}
+ 		auto count_internal = to_internal(count);
+ 		commandlist.GetGraphicsCommandList()->ExecuteIndirect(pso_internal->drawIndexedInstancedIndirectCountCommandSignature.Get(), max_count, args_internal->resource.Get(), args_offset, count_internal->resource.Get(), count_offset);
+ 	}
+ 	void GraphicsDevice_DX12::Dispatch(uint32_t threadGroupCountX, uint32_t threadGroupCountY, uint32_t threadGroupCountZ, CommandList cmd)
+ 	{
+--- a/wiHairParticle.cpp
++++ b/wiHairParticle.cpp
+@@ -12,10 +12,11 @@
+ #include "wiEventHandler.h"
+ #include "wiTimer.h"
+ 
+ #include <cstring>
+ 
++namespace wi::graphics { void PrepareFirstUse(GraphicsDevice*,PipelineState&,const RenderPassInfo&); }
+ using namespace wi::primitive;
+ using namespace wi::graphics;
+ using namespace wi::scene;
+ using namespace wi::enums;
+ 
+@@ -32,10 +33,20 @@
+ 	static RasterizerState rs, ncrs, wirers, rs_shadow;
+ 	static BlendState bs;
+ 	static BlendState bs_shadow;
+ 	static PipelineState PSO[RENDERPASS_COUNT];
+ 	static PipelineState PSO_wire;
++
++	// Called during river setup on the scene thread, after shader initialisation
++	// and before the first reflection pass. No work during global startup.
++	void PrepareRiverReflection(GraphicsDevice* device)
++	{
++		RenderPassInfo reflection{};
++		reflection.ds_format = wi::renderer::format_depthbuffer_main;
++		reflection.sample_count = 4;
++		PrepareFirstUse(device, PSO[RENDERPASS_PREPASS_DEPTHONLY], reflection);
++	}
+ 
+ 	uint64_t HairParticleSystem::GetMemorySizeInBytes() const
+ 	{
+ 		if (!generalBuffer.IsValid())
+ 			return 0;
+@@ -812,10 +823,11 @@
+ 						desc.dss = &dss_shadow;
+ 						break;
+ 					}
+ 
+ 					device->CreatePipelineState(&desc, &PSO[i]);
++
+ 				}
+ 			}
+ 
+ 			{
+ 				PipelineStateDesc desc;
+--- a/wiTerrain.cpp
++++ b/wiTerrain.cpp
+@@ -2,6 +2,8 @@
+ #include <algorithm>
+ #include "wiTerrain.h"
+ #include "wiProfiler.h"
++#include "RenegadeFrameScheduling.h"
++#include "RenegadeTerrainPages.h"
+ #include "wiTimer.h"
+ #include "wiRenderer.h"
+ #include "wiHelper.h"
+@@ -1795,12 +1797,19 @@
+ 
+ 	struct GroundChunkVirtualTexture final : VirtualTexture
+     {
++        renegade::scheduling::TerrainPages pages;
+         XMFLOAT3 groundFrame = {}; // left edge X, negative near edge Z, span in metres
+     };
+     void Terrain::UpdateVirtualTexturesCPU()
+ 	{
+ 		wi::jobsystem::Wait(virtual_texture_ctx);
+ 		virtual_texture_ctx.priority = wi::jobsystem::Priority::Low;
++        // A skipped pass or a switch of terrain forces an ownership check.
++        static std::atomic<uint64_t> serial{0};
++        const auto pagePass = serial.fetch_add(1, std::memory_order_relaxed) + 1;
++        const bool trackPages = renegade::scheduling::UseWorkers(scene->objects.GetCount(),
++            wi::jobsystem::GetThreadCount()) && GetDevice()->GetShaderFormat() == ShaderFormat::HLSL6;
++        bool initializedTiles = false;
+ 
+ 		GraphicsDevice* device = GetDevice();
+ 		virtual_textures_in_use.clear();
+@@ -1970,7 +1979,9 @@
+ 
+ 			if (vt.resolution != required_resolution)
+ 			{
+-				vt.init(atlas, required_resolution);
++				static_cast<GroundChunkVirtualTexture&>(vt).pages.Reset();
++                initializedTiles = true;
++                vt.init(atlas, required_resolution);
+ 
+ 				for (uint32_t map_type = 0; map_type < arraysize(atlas.maps); ++map_type)
+ 				{
+@@ -2021,7 +2032,8 @@
+ 				continue;
+ 		}
+ 
+-		wi::jobsystem::Execute(virtual_texture_ctx, [this](wi::jobsystem::JobArgs args) {
++		wi::jobsystem::Execute(virtual_texture_ctx, [this, trackPages, pagePass, initializedTiles](wi::jobsystem::JobArgs args) {
++            bool atlasChanged = initializedTiles;
+ 
+ 			// Update state of physical tiles:
+ 			//	Potentially each physical tile is getting marked as unused here (free_frames > 0), unless GPU requested them to be resident
+@@ -2127,7 +2139,10 @@
+ 				{
+ 					VirtualTextureAtlas::Tile& tile = vt->tiles[alloc_request.tile_index];
+ 					if (atlas.allocate_tile(tile))
+-					{
++                    {
++                        atlasChanged = true;
++                        if (trackPages)
++                            static_cast<GroundChunkVirtualTexture*>(vt)->pages.Assigned(alloc_request.tile_index);
+ 						VirtualTexture::UpdateRequest& request = vt->update_requests.emplace_back();
+ 						request.x = (uint16_t)alloc_request.x;
+ 						request.y = (uint16_t)alloc_request.y;
+@@ -2147,6 +2162,14 @@
+ 				// Update page buffer for GPU:
+ 				//	This must be after VirtualTextureAtlas::physical_tiles is no longer being updated
+ 				uint16_t* page_buffer = (uint16_t*)vt->residency->pageBuffer_CPU_upload[vt->residency->cpu_resource_id].mapped_data;
++                auto& pages = static_cast<GroundChunkVirtualTexture*>(vt)->pages;
++                if (trackPages)
++                {
++                    pages.Prepare(atlas, vt->tiles.data(), vt->tiles.size(),
++                        vt->residency->pageBuffer.internal_state.get(), page_buffer, pagePass, atlasChanged);
++                    continue;
++                }
++                pages.Reset();
+ 				for (size_t i = 0; i < vt->tiles.size(); ++i)
+ 				{
+ 					if (!atlas.check_tile_resident(vt->tiles[i]))
+@@ -2390,7 +2413,13 @@
+ 		{
+ 			if (vt->residency == nullptr)
+ 				continue;
+-			device->CopyResource(&vt->residency->pageBuffer, &vt->residency->pageBuffer_CPU_upload[vt->residency->cpu_resource_id], cmd);
++			const auto& pages = static_cast<const GroundChunkVirtualTexture*>(vt)->pages;
++            const auto* dst = &vt->residency->pageBuffer;
++            const auto* src = &vt->residency->pageBuffer_CPU_upload[vt->residency->cpu_resource_id];
++            pages.Record([&] { device->CopyResource(dst, src, cmd); },
++                [&](uint64_t offset, uint64_t bytes) {
++                    device->CopyBuffer(dst, offset, src, offset, bytes, cmd);
++                });
+ 		}
+ 		device->EventEnd(cmd);
+ 

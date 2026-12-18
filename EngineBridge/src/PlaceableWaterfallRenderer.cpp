@@ -1,5 +1,7 @@
+#include "RenegadeFrameScheduling.h"
 #include "renegade/bridge/PlaceableWaterfallRenderer.h"
 #include "PlaceableWaterfallAuthoring.h"
+#include "renegade/bridge/RiverWaterwayService.h"
 #include "WaterfallCollisionPaths.h"
 #include <filesystem>
 #include <iostream>
@@ -10,7 +12,7 @@
 using namespace DirectX;using namespace wi::graphics;namespace fs=std::filesystem;
 namespace renegade::bridge {namespace {
 using namespace placeable_waterfall;
-constexpr const char* GeneratedKey="renegade.waterfall.generated.v1";
+const std::string GeneratedKey="renegade.waterfall.generated.v1";
 void Check(bool ok,const char* text){if(!ok)throw std::runtime_error(text);}
 struct NativeShader {
     Shader vs,ps;int shaderID=-1;
@@ -285,11 +287,26 @@ bool PlaceableWaterfallRenderer::Owns(wi::ecs::Entity e)const{return Owner(e)!=w
 wi::ecs::Entity PlaceableWaterfallRenderer::Owner(wi::ecs::Entity e)const{for(const auto& pair:impl_->entries)for(auto id:pair.second.entities)if(id==e)return pair.second.authored.entity;return wi::ecs::INVALID_ENTITY;}
 size_t PlaceableWaterfallRenderer::ActiveCount()const{return impl_->entries.size();}
 const std::string& PlaceableWaterfallRenderer::Status()const{return impl_->status;}
+// Only the empty path leaves metadata untouched. A revision, a removal
+// or an authored fall requires the full preparation and a fresh river read.
+bool PlaceableWaterfallRenderer::TryPrepareEmptyFrame(
+    const wi::scene::Scene& scene, uint64_t revision, float dt)
+{
+    auto& state = *impl_;
+    if (state.revision != revision || !state.entries.empty())
+        return false;
+    static const std::string fallKey = placeable_waterfall::AuthoredMetadataKey;
+    static const std::string connectionKey = RiverConnectionMetadataKey;
+    if (water_metadata::ContainsEither(scene, fallKey, connectionKey))
+        return false;
+    state.clock += std::min(dt, .05f);
+    return true;
+}
 void PlaceableWaterfallRenderer::Prepare(wi::scene::Scene& scene,uint64_t revision,float dt,bool suspended){
  auto& state=*impl_;state.clock+=std::min(dt,.05f);if(suspended)return;
  if(state.revision!=revision){Clear(scene);state.revision=revision;}
  std::vector<AuthoredWaterfall> records;std::string error;
- if(!EnumerateWaterfalls(scene,records,error)){state.status=error;return;}
+ if(!EnumerateWaterfalls(scene,records,error,scheduling::Requested())){state.status=error;return;}
  if(records.empty()){if(!state.entries.empty())Clear(scene);return;}
  try{
  auto assets=fs::u8path(wi::helper::GetExecutablePath()).parent_path()/"Content/waterfall";

@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 
 #include "renegade/bridge/ModelImportCandidateService.h"
 #include "renegade/bridge/ProjectDocumentTransaction.h"
@@ -25,6 +26,7 @@ namespace renegade::bridge
         std::vector<std::string> animationActions;
         // Optional for headless callers; Studio supplies its rendered PNG.
         std::vector<std::uint8_t> thumbnailPng;
+        std::optional<bool> staticObject; // Missing in legacy assets.
     };
 
     struct ModelImportCommitResult

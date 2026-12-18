@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <string>
 
 namespace renegade::bridge::river_flow_detail
 {
@@ -40,8 +41,11 @@ inline bool IsPotentialSource(const wi::scene::Scene& scene,
     // entity ID back into river geometry fingerprints every frame, triggering
     // an expensive river/foam rebuild and an invalid obstacle wake.
     // Real rocks, landscape and all authored solid objects remain eligible.
+    // The metadata map accepts std::string. Avoid constructing and allocating
+    // the same long key for every candidate on every frame.
+    static const std::string generatedWaterfallKey = "renegade.waterfall.generated.v1";
     if(const auto* md=scene.metadatas.GetComponent(entity);
-        md&&md->string_values.has("renegade.waterfall.generated.v1"))
+        md&&md->string_values.has(generatedWaterfallKey))
         return false;
     bool terrainSource=(object.filterMask&wi::enums::FILTER_TERRAIN)!=0;
     auto ancestor=entity;

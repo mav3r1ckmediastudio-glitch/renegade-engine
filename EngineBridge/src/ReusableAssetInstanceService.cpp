@@ -1,4 +1,5 @@
 #include "renegade/bridge/ReusableAssetInstanceService.h"
+#include "renegade/bridge/StaticObjectPolicy.h"
 #include "renegade/bridge/SceneAssemblyService.h"
 #include "renegade/bridge/InventoryPickupAuthoringService.h"
 #include "renegade/bridge/SceneAssemblyScriptService.h"
@@ -661,6 +662,7 @@ namespace renegade::bridge
                 payloadMetadata->bool_values.set(
                     ReusableAssetPayloadRootMetadataKey, true);
 
+                mobility::CopyDefault(*scene_,payloadRoot_,entity_);
                 MarkScenePrefabInstance(*scene_,entity_,payloadRoot_);
                 ApplyReusableAssetName(*scene_, entity_, payloadRoot_, displayName_);
                 if (!AssignFreshReusableHierarchyIdentities(*scene_, entity_) ||
@@ -744,8 +746,9 @@ namespace renegade::bridge
                 ReusableAssetPayloadRootMetadataKey, true);
 
             scene_->Component_Attach(payloadRoot_, entity_, true);
+            mobility::CopyDefault(*scene_,payloadRoot_,entity_);
             MarkScenePrefabInstance(*scene_,entity_,payloadRoot_);
-                ApplyReusableAssetName(*scene_, entity_, payloadRoot_, displayName_);
+            ApplyReusableAssetName(*scene_, entity_, payloadRoot_, displayName_);
             if (!AssignFreshReusableHierarchyIdentities(*scene_, entity_) ||
                 !PromotePreparedCharacter() ||
                 !ApplyPlacementCompanion())

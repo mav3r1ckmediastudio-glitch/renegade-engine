@@ -1,5 +1,7 @@
 #include "renegade/bridge/RenderSettingsService.h"
 
+#include "RenegadeFrameScheduling.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -159,6 +161,7 @@ namespace
     constexpr const char* KeyChromaticAberrationAmount = "renegade.render.chromatic_aberration.amount";
     constexpr const char* KeyDitherEnabled = "renegade.render.dither.enabled";
     constexpr const char* KeyMeshBlendingEnabled = "renegade.render.mesh_blending.enabled";
+    constexpr const char* KeyParallelRendering = "renegade.render.parallel.enabled";
     constexpr const char* KeyVerticalSyncEnabled = "renegade.render.vsync.enabled";
 }
 
@@ -261,7 +264,8 @@ namespace renegade::bridge
             !NearlyEqual(left.chromaticAberrationAmount, right.chromaticAberrationAmount) ||
             left.ditherEnabled != right.ditherEnabled ||
             left.meshBlendingEnabled != right.meshBlendingEnabled ||
-            left.verticalSyncEnabled != right.verticalSyncEnabled;
+            left.verticalSyncEnabled != right.verticalSyncEnabled ||
+            left.parallelRenderingEnabled != right.parallelRenderingEnabled;
     }
 
     bool IsHardwareRayTracingAvailable() noexcept
@@ -366,6 +370,7 @@ namespace renegade::bridge
         state.chromaticAberrationAmount = ReadValue(metadata->float_values, KeyChromaticAberrationAmount, defaults.chromaticAberrationAmount);
         state.ditherEnabled = ReadValue(metadata->bool_values, KeyDitherEnabled, defaults.ditherEnabled);
         state.meshBlendingEnabled = ReadValue(metadata->bool_values, KeyMeshBlendingEnabled, defaults.meshBlendingEnabled);
+        state.parallelRenderingEnabled = ReadValue(metadata->bool_values, KeyParallelRendering, defaults.parallelRenderingEnabled);
         state.verticalSyncEnabled = ReadValue(metadata->bool_values, KeyVerticalSyncEnabled, defaults.verticalSyncEnabled);
         return SanitizeRenderSettings(state);
     }
@@ -375,6 +380,9 @@ namespace renegade::bridge
         const RenderSettingsState& state) noexcept
     {
         const auto safe = SanitizeRenderSettings(state);
+
+        if (scheduling::Requested() != safe.parallelRenderingEnabled)
+            return false;
 
         wi::renderer::Tonemap tonemap = wi::renderer::Tonemap::ACES;
         switch (safe.tonemap)
@@ -576,6 +584,7 @@ namespace renegade::bridge
         metadata->float_values.set(KeyChromaticAberrationAmount, safe.chromaticAberrationAmount);
         metadata->bool_values.set(KeyDitherEnabled, safe.ditherEnabled);
         metadata->bool_values.set(KeyMeshBlendingEnabled, safe.meshBlendingEnabled);
+        metadata->bool_values.set(KeyParallelRendering, safe.parallelRenderingEnabled);
         metadata->bool_values.set(KeyVerticalSyncEnabled, safe.verticalSyncEnabled);
         return true;
     }
@@ -598,6 +607,7 @@ namespace renegade::bridge
         const bool resizeBuffersForMSAA)
     {
         const auto safe = SanitizeRenderSettings(state);
+        scheduling::SetRequested(safe.parallelRenderingEnabled);
         switch (safe.tonemap)
         {
         case RenderTonemap::Reinhard:

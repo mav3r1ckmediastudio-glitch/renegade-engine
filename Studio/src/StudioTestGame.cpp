@@ -1,5 +1,6 @@
 #include "StudioApplication.h"
 #include "TestGameProgressWindow.h"
+#include "renegade/bridge/RuntimeWorkerPolicy.h"
 #include "renegade/bridge/TestLevelLaunchTiming.h"
 #include "renegade/bridge/TestLevelSnapshotService.h"
 
@@ -144,6 +145,10 @@ namespace renegade::studio
             "--project",
             snapshot.descriptorPath,
         };
+        // Only a single-level snapshot has a known render choice at startup.
+        if (options.arguments.front() == "dx12" &&
+            bridge::CaptureRenderSettings(session_->Scenes().GetScene()).parallelRenderingEnabled)
+            options.arguments.emplace_back(bridge::AutoWorkersArgument);
         options.startupTimeout = std::chrono::milliseconds(60000);
 
         if (!testLevelRuntime_.Launch(

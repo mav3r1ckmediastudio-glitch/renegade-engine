@@ -1,3 +1,66 @@
+# PR 214 offline help verification (18 December 2026)
+
+At preview ab155057708a7e36d9fe20fd6cd4b7feca2a29f1, Studio Debug reported
+two failed CTest entries out of 348. The packaged OBJ import answer was
+missing and the offline workflow suite refused several saved guides.
+Both failures reproduced locally after a fresh index build.
+
+Reviewed StudioApplication.cpp, UnifiedImportWorkspace.inc and
+docs/ARCHITECTURE.md against the previous source. The added Static Object
+controls and performance notes preserve the instructions cited by the
+existing guides. Tools/assistant_knowledge/workflows.json now records
+14 updated UTF-8/LF fingerprints for eight workflows. All 180 evidence
+records were checked. This HANDOFF.md entry records the review. The
+verifier, acceptance limits, tests and native code are unchanged.
+
+Run in the configured Windows build directory
+
+    ctest -C Release --output-on-failure -R "^RenegadeAssistant(PackagedKnowledgeTests|WorkflowSuite)$"
+
+Both tests passed locally after the update, including all 108 workflow
+cases and rejection of stale evidence. Packages built from the earlier
+revision still have the older help data. Regenerate the packaged index
+from this revision for distribution. Await fresh PR checks and owner
+playtesting before merge.
+
+# Performance preview for Windows DX12 (18 December 2026)
+
+Base 24a40affa7f64cba9ff149eb4b28a95a4f33962a.
+Engine commit b83814e7cf5d56d1fb86fc8f8ca55dbcfbe9af22.
+The follow-up aligns the Model import and Transform tooltips with the
+preview, and registers the two creator topics for package indexing.
+
+Windows x64 Release validation of the engine commit used Ninja targets
+RenegadeStudio, RenegadeRuntime, RenegadePhase5Gate5RenderSettingsTests,
+RenegadeReusableAssetInstanceTests, RenegadePlaceableWaterfallTests,
+RenegadePlaceableWaterfallAuthoringTests and RenegadeRiver tests for
+Waterway, WaterfallFlight, Waterline, FlowSourceSelection, FlowField and
+FlowNetwork. All ten focused tests passed. The authoring executable also
+passed with a temporary scene path and in a new process with that path
+and --read. Run the matching CTest names with --output-on-failure.
+Package indexing caught missing creator guides for the two new rows.
+Reconfigure after switching revisions, rebuild all targets and verify
+the Studio and Runtime revision markers before staging.
+
+Keep this preview
+separate from main and existing installations. No release sign-off.
+
+The Render panel exposes Parallel rendering, off by default. Enable it
+in a copy of the level, save and use Test Game. Runtime then selects
+workers at startup on supported processors. Shadow preparation and
+compatible DX12 batches, river source tests, incremental terrain updates
+and water metadata indexing retain the authored graphics settings.
+Water membership also works in serial mode. Static object authoring
+and detection remain available. Both paths use native object updates.
+
+The preview omits parent matrix and component slot caches, previous
+point light results, shadow sort reuse and expanded visibility groups.
+Rebuild the full set of native clients together for the metadata overlay.
+See docs/ARCHITECTURE.md for design decisions and the feature matrix for
+remaining coverage. Verify Studio edit/save/reload and Runtime on copies
+before considering a merge. Other hardware and independent validation
+are outstanding.
+
 # PR #213 recovery-test preflight
 
 Candidate 4bbd09b passed both Windows baseline jobs and both Studio maximum-terrain GPU checks, but each Studio suite failed the same recovery test: it looked for the moved launch methods in the old file. The follow-up changes only Tests/RecoveryAlphaPackageTests.py and .github/workflows/studio.yml (plus this note). It retains both GPU-memory assertions and runs the same suite before the full Studio build.

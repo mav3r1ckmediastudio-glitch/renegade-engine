@@ -1,3 +1,5 @@
+#include "RenegadeFrameScheduling.h"
+#include "WaterMetadata.h"
 #include "RiverWaterwayRenderer.h"
 #include "RiverShaderAssets.h"
 #include "RiverFoamAppearanceGpu.h"
@@ -41,8 +43,10 @@ uint32_t SRV(const GPUResource& resource){int index=GetDevice()->GetDescriptorIn
 uint64_t Fingerprint(const wi::scene::Scene& scene,uint64_t editRevision,const river_flow_detail::SourceBounds* bounds,MeshRevisions& caches,bool& hasConnections,bool includeSubmerged){
  Hash hash;hasConnections=false;size_t carriers=0;
  for(size_t k=0;k<scene.splines.GetCount();++k){RiverFlowProfile p;std::string error;if(ReadRiverFlowProfile(scene,scene.splines.GetEntity(k),p,error)&&p.rapids)includeSubmerged=true;}
- for(size_t k=0;k<scene.metadatas.GetCount();++k){const auto& m=scene.metadatas[k];if(!m.string_values.has(RiverConnectionMetadataKey))continue;
-  const auto& text=m.string_values.get(RiverConnectionMetadataKey);Require(++carriers<=15&&text.size()<=4096,"Connected river metadata limit exceeded");
+ static const std::string connectionKey=RiverConnectionMetadataKey;
+ for(const size_t k:water_metadata::Find(scene,connectionKey,scheduling::Requested())){
+  const auto& m=scene.metadatas[k];
+  const auto& text=m.string_values.get(connectionKey);Require(++carriers<=15&&text.size()<=4096,"Connected river metadata limit exceeded");
   hasConnections=true;hash.Add(scene.metadatas.GetEntity(k));hash.Text(text);
  }
  if(!hasConnections)return hash.value;
@@ -98,7 +102,7 @@ struct RiverWaterwayRenderer::Impl {
  }
  void DiscoverMembers(){
   EntityIdentityIndex index;std::string error;Require(index.Build(*scene,error),error);std::unordered_set<wi::ecs::Entity> found;
-  for(size_t k=0;k<scene->metadatas.GetCount();++k){const auto& m=scene->metadatas[k];if(!m.string_values.has(RiverConnectionMetadataKey))continue;found.insert(scene->metadatas.GetEntity(k));
+  for(const auto k:water_metadata::Find(*scene,RiverConnectionMetadataKey,false)){const auto& m=scene->metadatas[k];found.insert(scene->metadatas.GetEntity(k));
    try{auto j=nlohmann::json::parse(m.string_values.get(RiverConnectionMetadataKey));auto e=index.Resolve(j.at("receiver").get<std::string>());if(e!=wi::ecs::INVALID_ENTITY)found.insert(e);}catch(...){}
   }
   // Retain prior known members on invalid topology so fallback cannot accidentally
@@ -175,13 +179,15 @@ void RiverWaterwayRenderer::SetSuspended(bool value){impl_->suspended=value;}
 bool RiverWaterwayRenderer::Owns(wi::ecs::Entity e)const{return impl_->members.count(e)!=0;}
 bool RiverWaterwayRenderer::Ready()const{return impl_->ready;}
 const std::string& RiverWaterwayRenderer::Status()const{return impl_->status;}
-void RiverWaterwayRenderer::Prepare(wi::scene::Scene& scene,uint64_t revision,float dt,uint64_t editRevision){
+void RiverWaterwayRenderer::Prepare(wi::scene::Scene& scene,uint64_t revision,float dt,uint64_t editRevision,bool noConnections){
  auto& s=*impl_;Require(!s.scope,"Connected renderer preparation inside a binding scope");if(s.suspended)return;
  for(size_t k=0;k<scene.terrains.GetCount();++k)if(scene.terrains[k].IsGenerationBusy()){s.terrainDeferred=true;return;}
  if(s.terrainDeferred){s.terrainDeferred=false;s.dirty=true;s.meshes.clear();}
  if(s.scene!=&scene||s.revision!=revision){s.Clear();s.members.clear();s.meshes.clear();s.scene=&scene;s.revision=revision;s.dirty=true;}
  try{
-  bool connected=false;auto hash=Fingerprint(scene,editRevision,s.hasBounds?&s.sourceBounds:nullptr,s.meshes,connected,false);
+  bool connected=false;
+  const auto hash=noConnections ? uint64_t(0) :
+      Fingerprint(scene,editRevision,s.hasBounds?&s.sourceBounds:nullptr,s.meshes,connected,false);
   if(!connected){if(!s.members.empty()||s.ready)s.Clear();s.members.clear();s.dirty=false;s.status="Native waterway";return;}
   if(s.dirty||s.fingerprint!=hash){s.Rebuild();s.fingerprint=Fingerprint(scene,editRevision,s.hasBounds?&s.sourceBounds:nullptr,s.meshes,connected,false);s.dirty=false;}
   if(s.ready&&s.flow){

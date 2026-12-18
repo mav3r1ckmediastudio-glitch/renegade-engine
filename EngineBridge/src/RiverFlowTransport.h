@@ -9,7 +9,8 @@ struct Transport {
     std::vector<XMFLOAT4> source;   // rock rate, bank rate, wake influence, signed lateral metres.
     double rockRate=0,bankRate=0;float maximumSpeed=0;
 };
-inline Transport Prepare(const renegade::bridge::RiverFlowField& flow,const Mask& mask,float speedScale=1,float sourceWidth=.04f){
+inline Transport Prepare(const renegade::bridge::RiverFlowField& flow,const Mask& mask,float speedScale=1,float sourceWidth=.04f,
+    const GridSamples* grid=nullptr){
     if(!std::isfinite(speedScale)||speedScale<0||speedScale>3||!std::isfinite(sourceWidth)||sourceWidth<.01f||sourceWidth>.08f||
        mask.width<8||mask.height<8||size_t(mask.width)*mask.height>1048576||mask.cells.size()!=size_t(mask.width)*mask.height||
        !std::isfinite(mask.bounds.z)||!std::isfinite(mask.bounds.w)||mask.bounds.z<=0||mask.bounds.w<=0)
@@ -30,13 +31,48 @@ inline Transport Prepare(const renegade::bridge::RiverFlowField& flow,const Mask
         const auto c=mask.cells[k];
         if(!std::isfinite(c.x)||!std::isfinite(c.y)||!std::isfinite(c.z)||!std::isfinite(c.w)||c.x<0||c.x>6||std::floor(c.x)!=c.x)
             throw std::runtime_error("G5 malformed classification snapshot");
-        auto q=flow.Evaluate(p(k));const int category=int(c.x);
+        auto q=grid?grid->Read(flow,k,p(k)):flow.Evaluate(p(k));const int category=int(c.x);
         fluid[k]=q.valid&&category!=Invalid&&category!=SolidExcluded;
         potential[k]=q.alongMeters;base[k]=q.directionXZ;speed[k]=q.speedMetersPerSecond*speedScale;
         fixed[k]=q.alongMeters<.3f||q.alongMeters>flow.LengthMeters()-.3f;
     }
     // Harmonic potential with no-flux banks/solid boundaries; authored end potentials.
     // This is a bounded kinematic approximation, not Navier-Stokes hydrology.
+    if(grid) {
+        // Only fluid, non-fixed interior cells can change. Red and black
+        // cells read the opposite colour. Preserve parity, neighbour order,
+        // float precision and the full 240 iterations.
+        struct Cell { unsigned k, neighbours; };
+        std::vector<Cell> active[2];
+        std::vector<unsigned> interior[2];
+        for(unsigned z=1;z+1<mask.height;++z)for(unsigned x=1;x+1<mask.width;++x){
+            const unsigned k=z*mask.width+x;
+            if(!fluid[k]||fixed[k])continue;
+            unsigned bits=fluid[k-1]|(fluid[k+1]<<1)|(fluid[k-mask.width]<<2)|(fluid[k+mask.width]<<3);
+            if(bits==15)interior[(x+z)&1].push_back(k);
+            else if(bits)active[(x+z)&1].push_back({k,bits});
+        }
+        const float fullWeight=((wx+wx)+wz)+wz;
+        for(int iteration=0;iteration<240;++iteration)for(unsigned parity=0;parity<2;++parity){
+            if(fullWeight>0)for(const auto k:interior[parity]){
+                float sum=0;
+                sum+=potential[k-1]*wx;
+                sum+=potential[k+1]*wx;
+                sum+=potential[k-mask.width]*wz;
+                sum+=potential[k+mask.width]*wz;
+                potential[k]=sum/fullWeight;
+            }
+            for(const auto cell:active[parity]){
+                const auto k=cell.k, bits=cell.neighbours;
+                float sum=0,weight=0;
+                if(bits&1){sum+=potential[k-1]*wx;weight+=wx;}
+                if(bits&2){sum+=potential[k+1]*wx;weight+=wx;}
+                if(bits&4){sum+=potential[k-mask.width]*wz;weight+=wz;}
+                if(bits&8){sum+=potential[k+mask.width]*wz;weight+=wz;}
+                if(weight>0)potential[k]=sum/weight;
+            }
+        }
+    } else
     for(int iteration=0;iteration<240;++iteration)for(int parity=0;parity<2;++parity){
         for(unsigned z=1;z+1<mask.height;++z)for(unsigned x=1;x+1<mask.width;++x){
             size_t k=z*mask.width+x;if(((x+z)&1)!=parity||!fluid[k]||fixed[k])continue;

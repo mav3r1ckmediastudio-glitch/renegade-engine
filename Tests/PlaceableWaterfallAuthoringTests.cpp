@@ -1,6 +1,9 @@
 #include "../EngineBridge/src/PlaceableWaterfallAuthoring.h"
 #include "renegade/bridge/CommandService.h"
 #include "renegade/bridge/PlaceableWaterfallRenderer.h"
+#include "renegade/bridge/RiverWaterwayService.h"
+#include "renegade/bridge/RiverFlowRenderer.h"
+#include "../cmake/RenegadeFrameScheduling.h"
 #include <filesystem>
 #include <iostream>
 #include <string>
@@ -28,6 +31,177 @@ static void State(const wi::scene::Scene& s,const WaterfallId& id,
     const auto landing=LandingHandle(s,e);Assert(landing!=wi::ecs::INVALID_ENTITY&&WaterfallOwner(s,landing)==e,"Persisted landing handle lost owner");
     const auto* handle=s.transforms.GetComponent(landing);Assert(std::abs(handle->translation_local.y-(expected.landing.y-expected.crest.y))<.001f,"Landing local transform diverges from authored value");
 
+}
+static void VerifyWaterIndexLifetime()
+{
+    using namespace wi::ecs;
+    wi::scene::Scene first, second;
+    const std::string fall = AuthoredMetadataKey, river = RiverConnectionMetadataKey;
+    Assert(renegade::water_index::Mask(fall) == renegade::water_index::Waterfall &&
+           renegade::water_index::Mask(river) == renegade::water_index::Connection,
+           "The index must recognise both authoring keys");
+    auto check = [&](const wi::scene::Scene& scene) {
+        bool any = false;
+        for (const auto& key : {fall, river}) {
+            std::vector<size_t> expected, visited;
+            for (size_t i = 0; i < scene.metadatas.GetCount(); ++i)
+                if (scene.metadatas[i].string_values.has(key)) expected.push_back(i);
+            water_metadata::Visit(scene, renegade::water_index::Mask(key),
+                [&](size_t slot, unsigned) { visited.push_back(slot); return true; });
+            Assert(visited == expected && water_metadata::Find(scene, key, false) == expected,
+                   "Water index diverged from native membership or ECS order");
+            any |= !expected.empty();
+        }
+        Assert(water_metadata::ContainsEither(scene, fall, river) == any,
+               "Combined water membership diverged");
+    };
+    auto& store = first.metadatas;
+    const Entity anchor = CreateEntity(), filler = CreateEntity(), both = CreateEntity();
+    store.Create(filler).string_values.set("id", "x");
+    store.Create(anchor).string_values.set(fall, "a");
+    auto& fields = store.Create(both).string_values;
+    fields.set(fall, "b");
+    fields.set(river, "c");
+    fields.set(river, "d");
+    check(first);
+    Assert(fields.get(river) == "d", "Replacing an indexed value lost the change");
+    fields.erase(fall);
+    check(first);
+    store.Reserve(6000);
+    check(first);
+    store.MoveItem(2, 0);
+    check(first);
+    second.metadatas.Copy(store);
+    check(second);
+    store.GetComponent(anchor)->string_values.erase(fall);
+    check(first);
+    check(second);
+    store.Remove_KeepSorted(filler);
+    check(first);
+    *store.GetComponent(anchor) = *store.GetComponent(both);
+    check(first);
+    store.Remove(both);
+    check(first);
+    store.Clear();
+    store.Create(CreateEntity()).string_values.set("id", "replacement");
+    check(first);
+    store.Merge(second.metadatas);
+    check(first);
+    check(second);
+    store.Clear();
+    check(first);
+}
+
+static void VerifyPairedSearch(){
+    wi::scene::Scene scene;
+    const std::string fall = AuthoredMetadataKey;
+    const std::string connection = RiverConnectionMetadataKey;
+    auto matches = [&](){ return water_metadata::ContainsEither(scene, fall, connection); };
+    Assert(!matches(), "Empty scene reported water metadata");
+    for(size_t i=0; i<4353; ++i)
+        scene.metadatas.Create(wi::ecs::CreateEntity()).string_values.set("id", "x");
+    Assert(!matches(), "Unrelated identity keys reported water metadata");
+    for(size_t slot : {0,255,256,4096,4352}){
+        auto& fields = scene.metadatas[slot].string_values;
+        fields.erase("id");
+        fields.set(std::string(fall.size(), 'X'), "another key");
+        Assert(!matches(), "Key length accepted without an exact match");
+        fields.set(connection, "invalid");
+        Assert(matches(), "Multiple keys concealed a river");
+        fields.erase(connection);
+        fields.erase(std::string(fall.size(), 'X'));
+        fields.set(fall, "invalid");
+        Assert(matches(), "Missing single authored waterfall");
+        fields.erase(fall);
+        fields.set(connection, "new");
+        Assert(matches(), "Missing single connection after same-count native edit");
+        fields.erase(connection);
+        fields.set("id","x");
+        Assert(!matches(), "Removed water metadata survived");
+    }
+    // Exercise the actual Runtime call at a fixed revision. An invalid
+    // real key must reach the decoder immediately after an empty frame.
+    const bool wasRequested = renegade::scheduling::Requested();
+    renegade::scheduling::SetRequested(true);
+    RiverFlowRenderer rivers;
+    PlaceableWaterfallRenderer falls;
+    std::chrono::steady_clock::time_point split;
+    auto prepare = [&](){ rivers.PrepareRuntime(scene, 7, 0.016f, falls, split); };
+    prepare();
+    prepare();
+    const auto before = falls.Status();
+    auto& changed = scene.metadatas[255].string_values;
+    changed.erase("id");
+    changed.set(fall, "invalid");
+    prepare();
+    Assert(falls.Status() != before, "Paired preparation missed native waterfall edit");
+    changed.erase(fall);
+    changed.set("id", "x");
+    prepare();
+    Assert(!matches() && falls.ActiveCount() == 0 && rivers.ActiveCount() == 0,
+        "Unexpected water after deleting the key");
+    renegade::scheduling::SetRequested(wasRequested);
+    scene.metadatas[4352].string_values.set(connection, "new");
+    scene.metadatas.Remove(scene.metadatas.GetEntity(11));
+    Assert(matches(), "Compaction lost a connection");
+    scene.metadatas.Clear();
+    Assert(!matches(), "Stale result after clear");
+}
+static void VerifyWaterDiscovery(wi::scene::Scene& scene){
+    wi::jobsystem::Initialize(4);
+    VerifyWaterIndexLifetime();
+    VerifyPairedSearch();
+    constexpr size_t count=4353;
+    std::vector<wi::ecs::Entity> filler;
+    for(size_t i=0;i<count;++i){
+        auto e=wi::ecs::CreateEntity();
+        filler.push_back(e);
+        scene.metadatas.Create(e).string_values.set("unrelated","value");
+    }
+    const std::string key=RiverConnectionMetadataKey;
+    auto check=[&](){
+        std::vector<size_t> expected;
+        for(size_t i=0;i<scene.metadatas.GetCount();++i)
+            if(scene.metadatas[i].string_values.has(key))expected.push_back(i);
+        for(bool workers:{false,true})
+            Assert(water_metadata::Find(scene,key,workers)==expected,"Live river membership or ECS order changed");
+    };
+    check();
+    for(auto i:{4096,256,255,0,4352}){
+        auto& values=scene.metadatas.GetComponent(filler[i])->string_values;
+        values.erase("unrelated");
+        values.set(key,"A");
+    }
+    check();
+    // Swap a key to another entity without changing component or key counts.
+    auto& old=scene.metadatas.GetComponent(filler[256])->string_values;
+    auto& next=scene.metadatas.GetComponent(filler[257])->string_values;
+    old.erase(key);old.set("unrelated","value");
+    next.erase("unrelated");next.set(key,"B");
+    check();
+    scene.metadatas.Remove(filler[1]);
+    scene.metadatas.Create(filler[1]).string_values.set(key,"C");
+    check();
+
+    std::string error;
+    std::vector<AuthoredWaterfall> serial,parallel;
+    Assert(EnumerateWaterfalls(scene,serial,error) && serial.size()==2,"Missing authored waterfalls");
+    Assert(EnumerateWaterfalls(scene,parallel,error,true) && parallel.size()==serial.size(),
+           "Parallel waterfall enumeration failed");
+    for(size_t i=0;i<serial.size();++i)
+        Assert(serial[i].id==parallel[i].id && serial[i].entity==parallel[i].entity,
+               "Waterfall identity or order changed");
+    auto& values=scene.metadatas.GetComponent(serial.back().entity)->string_values;
+    auto original=values.get(AuthoredMetadataKey);
+    values.set(AuthoredMetadataKey,"unsupported");
+    Assert(!EnumerateWaterfalls(scene,parallel,error,true) && parallel.size()==2,
+           "Invalid edit escaped live validation or replaced caller data");
+    values.erase(AuthoredMetadataKey);
+    Assert(EnumerateWaterfalls(scene,parallel,error,true) && parallel.size()==1,
+           "Deleted waterfall persisted");
+    values.set(AuthoredMetadataKey,original);
+    Assert(EnumerateWaterfalls(scene,parallel,error,true) && parallel.size()==2,
+           "Restored waterfall missing");
 }
 int main(int argc,char** argv){
  try{
@@ -135,6 +309,7 @@ int main(int argc,char** argv){
     // No duplicate persistent identifiers or render-derived components.
     wi::ecs::Entity duplicate=wi::ecs::INVALID_ENTITY;
     Assert(!CreateWaterfall(fresh,edited,id,duplicate,error),"Duplicate scene ID allowed");
+    VerifyWaterDiscovery(fresh);
     std::cout<<"G13D_WATERFALL_AUTHORING_PASS create=1 edit=1 delete=1 undo=1 redo=1 "
       <<"native_scene_save_reopen=1 handles=2 impact_slider=1 instances=2 "
       <<"no_sidecar=1 no_derived_gpu_assets=1"<<std::endl;

@@ -2122,5 +2122,35 @@
     "sources": [
       "HANDOFF.md"
     ]
+  },
+  {
+    "id": "REN-REN-PARALLEL-001",
+    "topics": [
+      "Parallel rendering",
+      "speed up large levels",
+      "shadow preparation workers",
+      "river performance"
+    ],
+    "answer": "Open Render and tick Parallel rendering below VSync. Save the level and start Test Game again so the player can select its worker count. The setting shares shadow and river work on supported systems. It leaves your graphics settings and VSync unchanged. Compare the same route twice with the same VSync setting. Untick Parallel rendering to return to the standard scheduling path.",
+    "sources": [
+      "Studio/src/Phase5Gate5RenderWorkspace.cpp",
+      "Studio/src/StudioTestGame.cpp",
+      "docs/ARCHITECTURE.md"
+    ]
+  },
+  {
+    "id": "REN-REN-STATIC-001",
+    "topics": [
+      "Detect Static Objects",
+      "static object checkbox",
+      "change static or dynamic",
+      "mark static scenery"
+    ],
+    "answer": "On the Model import page, tick Static Object for fixed scenery. Leave it unticked for moving props. For an existing level, open Render and choose Detect Static Objects. This marks eligible scenery and preserves previous choices. Undo reverses detection in one step. For a single placement, select it and edit Static Object in the Transform inspector. This records your choice without changing physics, animation or collision.",
+    "sources": [
+      "Studio/src/UnifiedImportWorkspace.inc",
+      "Studio/src/Phase5Gate5RenderWorkspace.cpp",
+      "EngineBridge/include/renegade/bridge/StaticObjectService.h"
+    ]
   }
 ]

@@ -5,8 +5,10 @@ Library/Scripts/**/*.lua text eol=lf
 
 # Unified patch payloads intentionally preserve upstream context whitespace.
 EngineBridge/patches/*.patch -whitespace
+cmake/RenegadeFrameScheduling.patch text eol=lf -whitespace
 
 EngineBridge/patches/TerrainPropArchive.patch text eol=lf
 
 # Portable UI manifests hash exact package bytes on every checkout.
 Studio/assets/ui/prefabs/** -text
+EngineBridge/patches/RenegadeWaterMembership.patch text eol=lf

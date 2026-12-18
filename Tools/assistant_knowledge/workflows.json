@@ -589,7 +589,7 @@
         {
           "path": "docs/ARCHITECTURE.md",
           "needle": "Creator steps: select an object; choose Surface Type directly in its Inspector.",
-          "sha256": "fa494c4792d17e1d423d9ea9f0ae7eadf2af6d44390c49384bb0cb56cf72b322"
+          "sha256": "56f2717b434a11cbe96aabea3ed2cab09afc9efefa56b886277aff310ec7f2e2"
         },
         {
           "path": "Tools/assistant_knowledge/projectile_workflows_guide.json",
@@ -642,7 +642,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "modelImportAddAnimation_.SetText(\"Add animation clips...\");",
-          "sha256": "84043e5a4944d5a48d30b44430d19180556a96a37ef20e79a55c623e9837a7b5"
+          "sha256": "73f406362dfda8ce289d3333a09fbfc1382ef313b106cbf203c6c65331f5a049"
         },
         {
           "path": "EngineBridge/src/ModelImportCandidateService.cpp",
@@ -1637,17 +1637,17 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "params.extensions = {\"glb\", \"fbx\", \"obj\"};",
-          "sha256": "84043e5a4944d5a48d30b44430d19180556a96a37ef20e79a55c623e9837a7b5"
+          "sha256": "73f406362dfda8ce289d3333a09fbfc1382ef313b106cbf203c6c65331f5a049"
         },
         {
           "path": "Studio/src/UnifiedImportWorkspace.inc",
           "needle": "i==2 ? evidence.skinnedMeshes && evidence.armatureBones",
-          "sha256": "5073d9785c06a4333b3550cd2c5ad22454c0d88bafc7bd09119eb7098af81469"
+          "sha256": "8c52d0eaec4009f889271bc14e0cb7786704665779b10c7a3fea39a59b3492fc"
         },
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "modelImportClip_.AddItem(\"REFERENCE POSE\");",
-          "sha256": "84043e5a4944d5a48d30b44430d19180556a96a37ef20e79a55c623e9837a7b5"
+          "sha256": "73f406362dfda8ce289d3333a09fbfc1382ef313b106cbf203c6c65331f5a049"
         },
         {
           "path": "docs/CHARACTER_WORKFLOW_PROGRESS.md",
@@ -2164,7 +2164,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "playerPrefabSave_.SetText(\"SAVE AS PLAYER PREFAB\")",
-          "sha256": "84043e5a4944d5a48d30b44430d19180556a96a37ef20e79a55c623e9837a7b5"
+          "sha256": "73f406362dfda8ce289d3333a09fbfc1382ef313b106cbf203c6c65331f5a049"
         },
         {
           "path": "Studio/src/PlayerPrefabEditor.cpp",
@@ -2230,7 +2230,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "playerPrefabReset_.SetText(\"RESET TO PREFAB\")",
-          "sha256": "84043e5a4944d5a48d30b44430d19180556a96a37ef20e79a55c623e9837a7b5"
+          "sha256": "73f406362dfda8ce289d3333a09fbfc1382ef313b106cbf203c6c65331f5a049"
         },
         {
           "path": "Studio/src/PlayerPrefabEditor.cpp",
@@ -2311,7 +2311,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "playerEquipment_.SetText(\"STARTING EQUIPMENT\")",
-          "sha256": "84043e5a4944d5a48d30b44430d19180556a96a37ef20e79a55c623e9837a7b5"
+          "sha256": "73f406362dfda8ce289d3333a09fbfc1382ef313b106cbf203c6c65331f5a049"
         },
         {
           "path": "Studio/src/PlayerEquipmentEditor.cpp",
@@ -2396,7 +2396,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "playerEquipment_.SetText(\"STARTING EQUIPMENT\")",
-          "sha256": "84043e5a4944d5a48d30b44430d19180556a96a37ef20e79a55c623e9837a7b5"
+          "sha256": "73f406362dfda8ce289d3333a09fbfc1382ef313b106cbf203c6c65331f5a049"
         },
         {
           "path": "EngineBridge/src/EquipmentAssetService.cpp",
@@ -2481,22 +2481,22 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "params.extensions = {\"glb\", \"fbx\", \"obj\"};",
-          "sha256": "84043e5a4944d5a48d30b44430d19180556a96a37ef20e79a55c623e9837a7b5"
+          "sha256": "73f406362dfda8ce289d3333a09fbfc1382ef313b106cbf203c6c65331f5a049"
         },
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "modelImportName_.SetDescription(\"Asset name: \");",
-          "sha256": "84043e5a4944d5a48d30b44430d19180556a96a37ef20e79a55c623e9837a7b5"
+          "sha256": "73f406362dfda8ce289d3333a09fbfc1382ef313b106cbf203c6c65331f5a049"
         },
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "modelImportFolder_.SetDescription(\"Import to: \");",
-          "sha256": "84043e5a4944d5a48d30b44430d19180556a96a37ef20e79a55c623e9837a7b5"
+          "sha256": "73f406362dfda8ce289d3333a09fbfc1382ef313b106cbf203c6c65331f5a049"
         },
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "modelImportCommit_.SetText(\"Add to Library\");",
-          "sha256": "84043e5a4944d5a48d30b44430d19180556a96a37ef20e79a55c623e9837a7b5"
+          "sha256": "73f406362dfda8ce289d3333a09fbfc1382ef313b106cbf203c6c65331f5a049"
         },
         {
           "path": "docs/MODEL_IMPORT_DESTINATIONS.md",
@@ -2511,7 +2511,7 @@
         {
           "path": "Studio/src/StudioApplication.cpp",
           "needle": "could not be revealed. Do not import it again.",
-          "sha256": "84043e5a4944d5a48d30b44430d19180556a96a37ef20e79a55c623e9837a7b5"
+          "sha256": "73f406362dfda8ce289d3333a09fbfc1382ef313b106cbf203c6c65331f5a049"
         },
         {
           "path": "Tests/ModelImporterRebuildGraphicsProof.cpp",
@@ -2565,5 +2565,10 @@
     "date": "2026-11-24",
     "source_checkpoint": "b118cdcafa8e6f8828ba10466072ea94b7865884",
     "scope": "Reviewed the foliage-only architecture edits against main. The object Surface Type section, inspector controls, command and native acceptance receipt are unchanged. Refreshed only its architecture UTF-8/LF whole-file fingerprint; existing acceptance limits and fail-closed validation remain unchanged."
+  },
+  "performance_preview_review": {
+    "date": "2026-12-18",
+    "source_checkpoint": "ab155057708a7e36d9fe20fd6cd4b7feca2a29f1",
+    "scope": "Reviewed the Static Object controls in StudioApplication and UnifiedImportWorkspace and the added architecture sections. The cited model import, animation, character, player prefab, equipment and surface type instructions still match the source. Updated 14 fingerprints across eight workflows. The evidence checks and existing acceptance limits are unchanged."
   }
 }

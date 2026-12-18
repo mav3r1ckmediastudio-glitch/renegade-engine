@@ -1,4 +1,5 @@
 #include "renegade/bridge/ModelImportCommitService.h"
+#include "renegade/bridge/StaticObjectPolicy.h"
 #include "renegade/bridge/CharacterTextureArchive.h"
 
 #include "renegade/bridge/AssetCatalogueService.h"
@@ -512,6 +513,7 @@ namespace renegade::bridge
 
         CreatorModelImportRecipe authoredRecipe;
         authoredRecipe.transform = transform;
+            authoredRecipe.staticObject = request.staticObject;
         authoredRecipe.assetKind = request.characterAsset ? CreatorAssetImportKind::Character : CreatorAssetImportKind::Model;
         if (!request.animationActions.empty() &&
             (!request.characterAsset || request.animationActions.size() != candidate.Summary().animations))
@@ -596,6 +598,8 @@ namespace renegade::bridge
                 else if(!ApplyCreatorModelImportRecipe(commitScene,request.projectRoot,request.projectId,nativeEntries,result.error)) return result;
             }
             PauseImportedModelAnimations(commitScene);
+            if (authoredRecipe.staticObject)
+                mobility::SetImportDefault(commitScene, *authoredRecipe.staticObject);
             if (request.characterAsset)
                 for (size_t i = 0; i < commitScene.animations.GetCount(); ++i)
                     commitScene.metadatas.Create(commitScene.animations.GetEntity(i)).string_values.set(
