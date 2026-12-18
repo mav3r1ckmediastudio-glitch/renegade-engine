@@ -72,7 +72,7 @@ void StudioRenderPath::CreateImportWorkspace()
     });
     modelImportPanel_.AddWidget(&importResetTransform_);
     importStaticObject_.Create("Static Object");
-    importStaticObject_.SetTooltip("Reuse unchanged transforms and component lookups. Untick for moving props. Each placement can be changed in the Transform Inspector.");
+    importStaticObject_.SetTooltip("Mark new placements as fixed scenery. Untick for moving props. Each placement can be changed in the Transform Inspector.");
     modelImportPanel_.AddWidget(&importStaticObject_);
 }
 

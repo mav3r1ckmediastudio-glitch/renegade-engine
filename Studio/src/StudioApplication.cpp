@@ -1469,7 +1469,7 @@ namespace renegade::studio
         scenePickupButton_.OnClick([this](const wi::gui::EventArgs&) { OpenPickupEditor(); });
         inspectorPanel_.AddWidget(&scenePickupButton_);
         sceneStaticObject_.Create("Static Object");
-        sceneStaticObject_.SetTooltip("Reuse unchanged transforms and component lookups for this selection. Moving parts still update. Collision is unchanged.");
+        sceneStaticObject_.SetTooltip("Mark the selection as fixed scenery. Animation and collision settings stay unchanged.");
         sceneStaticObject_.OnClick([this](const wi::gui::EventArgs& args)
         {
             if (!session_) return;

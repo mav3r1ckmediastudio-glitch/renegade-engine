@@ -1,6 +1,23 @@
 # Performance preview for Windows DX12 (18 December 2026)
 
-Base 24a40affa7f64cba9ff149eb4b28a95a4f33962a. Keep this preview
+Base 24a40affa7f64cba9ff149eb4b28a95a4f33962a.
+Engine commit b83814e7cf5d56d1fb86fc8f8ca55dbcfbe9af22.
+The follow-up aligns the Model import and Transform tooltips with the
+preview, and registers the two creator topics for package indexing.
+
+Windows x64 Release validation of the engine commit used Ninja targets
+RenegadeStudio, RenegadeRuntime, RenegadePhase5Gate5RenderSettingsTests,
+RenegadeReusableAssetInstanceTests, RenegadePlaceableWaterfallTests,
+RenegadePlaceableWaterfallAuthoringTests and RenegadeRiver tests for
+Waterway, WaterfallFlight, Waterline, FlowSourceSelection, FlowField and
+FlowNetwork. All ten focused tests passed. The authoring executable also
+passed with a temporary scene path and in a new process with that path
+and --read. Run the matching CTest names with --output-on-failure.
+Package indexing caught missing creator guides for the two new rows.
+Reconfigure after switching revisions, rebuild all targets and verify
+the Studio and Runtime revision markers before staging.
+
+Keep this preview
 separate from main and existing installations. No release sign-off.
 
 The Render panel exposes Parallel rendering, off by default. Enable it
