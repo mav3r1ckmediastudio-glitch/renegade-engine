@@ -1,4 +1,5 @@
 #include "renegade/bridge/CreatorModelImportRecipe.h"
+#include "renegade/bridge/StaticObjectService.h"
 #include "renegade/bridge/IdentityService.h"
 #include "renegade/bridge/ReusableAssetInstanceService.h"
 #include "renegade/bridge/SceneDocumentService.h"
@@ -96,6 +97,7 @@ int main(int argc, char** argv)
     const wi::ecs::Entity payloadChild =
         payload->Entity_CreateTransform("Payload Child");
     payload->Component_Attach(payloadChild, payloadRoot);
+    renegade::mobility::SetImportDefault(*payload, true);
 
     wi::scene::Scene target;
     PlaceReusableModelCommand command(
@@ -108,6 +110,12 @@ int main(int argc, char** argv)
         return 1;
 
     const wi::ecs::Entity wrapper = command.PlacedEntity();
+    if (!Require(renegade::mobility::Choice(target,wrapper) == true, "Placement lost static default"))
+        return 1;
+    StaticObjectCommand dynamic(target,{wrapper},false);
+    if (!Require(dynamic.Execute() && renegade::mobility::Choice(target,payloadChild) == false,
+        "Wrapper override did not reach child")) return 1;
+    dynamic.Undo();
     std::vector<ReusableAssetInstanceRecord> instances;
     std::string error;
     if (!Require(InspectReusableAssetInstances(target, instances, error),

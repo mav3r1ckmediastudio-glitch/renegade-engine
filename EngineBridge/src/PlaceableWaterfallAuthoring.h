@@ -2,6 +2,7 @@
 // G13D: creator-owned waterfall records in native WISCENE metadata.
 // Appearance/render construction is deliberately NOT owned by this authoring seam.
 #include "PlaceableWaterfallEffect.h"
+#include "WaterMetadata.h"
 #include "renegade/bridge/IdentityService.h"
 #include "renegade/bridge/CommandService.h"
 #include <array>
@@ -80,11 +81,11 @@ inline bool ReadWaterfall(const wi::scene::Scene& scene,
     result=std::move(candidate);error.clear();return true;
 }
 inline bool EnumerateWaterfalls(const wi::scene::Scene& scene,
-    std::vector<AuthoredWaterfall>& results,std::string& error){
+    std::vector<AuthoredWaterfall>& results,std::string& error,bool allowWorkers=false){
+    static const std::string key=AuthoredMetadataKey;
     std::vector<AuthoredWaterfall> candidate;
-    for(size_t i=0;i<scene.metadatas.GetCount();++i){
+    for(const size_t i:water_metadata::Find(scene,key,allowWorkers)){
         const auto e=scene.metadatas.GetEntity(i);
-        if(!IsWaterfall(scene,e))continue;
         AuthoredWaterfall record;
         if(!ReadWaterfall(scene,e,record,error))return false;
         for(const auto& prior:candidate)if(prior.id==record.id){

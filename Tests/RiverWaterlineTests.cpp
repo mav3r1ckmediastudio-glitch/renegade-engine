@@ -1,5 +1,6 @@
 #include "RiverWaterlineClassifier.h"
 #include "../EngineBridge/src/RiverFlowWaterline.h"
+#include "../EngineBridge/src/RiverFlowTransport.h"
 #include "../EngineBridge/src/RiverRapidsTransport.h"
 #include <iostream>
 #include <cstring>
@@ -14,10 +15,10 @@ static Surface Box(float low=-1,float high=1,XMMATRIX world=XMMatrixIdentity()){
     for(int i=0;i<36;i+=3)s.triangles.push_back({v[ids[i]],v[ids[i+1]],v[ids[i+2]]});
     return s;
 }
-static std::shared_ptr<const RiverFlowField> Field(bool reverse=false,bool slope=false){
+static std::shared_ptr<const RiverFlowField> Field(bool reverse=false,bool slope=false,float shift=0,bool diagonal=false){
     wi::scene::Scene s;auto r=s.Entity_CreateTransform("G4 native CPU river");
     s.splines.Create(r);s.materials.Create(r).shaderType=wi::scene::MaterialComponent::SHADERTYPE_WATER;
-    for(XMFLOAT3 p:{XMFLOAT3{0,0,0},XMFLOAT3{10,slope?1.f:0.f,0}}){
+    for(XMFLOAT3 p:{XMFLOAT3{shift,0,0},XMFLOAT3{shift+10,slope?1.f:0.f,diagonal?10.f:0.f}}){
         auto n=s.Entity_CreateTransform("Control");auto* t=s.transforms.GetComponent(n);
         t->translation_local=p;t->UpdateTransform();s.Component_Attach(n,r);s.splines.GetComponent(r)->spline_node_entities.push_back(n);
     }
@@ -69,6 +70,115 @@ int main(){
     catch(...){badFar=true;}
     Check(badFar,"G13E7 flat classifier allowed a nonfinite far triangle");
     auto reverse=Field(true);auto rm=Build(*reverse,{b},256,128);
+    wi::jobsystem::Initialize(4);
+    for(const auto& flow:{f,reverse}){
+        river_v2_classification::GridSamples samples(*flow);
+        for(unsigned w:{256u,137u}){
+            const unsigned h=w==256?64:57;
+            river_v2_classification::Surface obstacle;
+            for(const auto& tri:b.triangles)obstacle.triangles.push_back({tri.a,tri.b,tri.c});
+            auto reference=river_v2_classification::Build(*flow,{obstacle},w,h);
+            auto parallel=river_v2_classification::Build(*flow,{obstacle},w,h,.12f,&samples);
+            auto equal=[](const auto& a,const auto& b){
+                return a.size()==b.size() && std::memcmp(a.data(),b.data(),a.size()*sizeof(XMFLOAT4))==0;
+            };
+            Check(reference.counts==parallel.counts && equal(reference.cells,parallel.cells),
+                  "Parallel river classification changed mask bytes");
+            auto original=river_v2_transport::Prepare(*flow,reference);
+            auto cached=river_v2_transport::Prepare(*flow,parallel,1,.04f,&samples);
+            Check(equal(original.velocity,cached.velocity) && equal(original.source,cached.source),
+                  "Parallel river preparation changed velocity or foam bytes");
+            for(size_t i=0;i<parallel.cells.size();++i){
+                const auto& box=parallel.bounds;
+                const XMFLOAT2 p{box.x+(i%w+.5f)/w*box.z,box.y+(i/w+.5f)/h*box.w};
+                const auto a=flow->Evaluate(p),c=samples.Read(*flow,i,p);
+                Check(a.valid==c.valid && a.ambiguous==c.ambiguous &&
+                      a.directionXZ.x==c.directionXZ.x && a.directionXZ.y==c.directionXZ.y &&
+                      a.speedMetersPerSecond==c.speedMetersPerSecond &&
+                      a.alongMeters==c.alongMeters && a.lateralFraction==c.lateralFraction &&
+                      a.distanceToBankMeters==c.distanceToBankMeters,
+                      "Sampled flow changed normal or whitewater inputs");
+            }
+        }
+    }
+    {
+        namespace rc=river_v2_classification;
+        rc::FlatFlowCache cache(f,false);
+        auto identical=Field();
+        Check(cache.SameFlow(*identical,false),"Equivalent flow failed exact comparison");
+        Check(!cache.SameFlow(*identical,true) && !cache.SameFlow(*reverse,false),
+              "Flow reuse ignored direction or sample changes");
+        Check(!cache.SameFlow(*Field(false,false,1.f),false),"Moved spline reused stale samples");
+        Check(!cache.SameSurfaces({}),"Uninitialised geometry was treated as captured");
+        cache.Capture({});
+        Check(cache.SameSurfaces({}),"An empty river snapshot should be valid");
+        rc::Surface obstacle;
+        for(auto tri:b.triangles)obstacle.triangles.push_back({tri.a,tri.b,tri.c});
+        std::vector<rc::Surface> original{bedFlat,obstacle};
+        cache.Capture(std::vector<rc::Surface>(original));
+        Check(cache.SameSurfaces(original),"Identical terrain was rejected");
+        auto changed=original;
+        changed[0].triangles[0].a.y=std::nextafter(-1.f,0.f);
+        Check(!cache.SameSurfaces(changed),"A one-ULP terrain edit went undetected");
+        changed=original;changed[0].terrain=false;
+        Check(!cache.SameSurfaces(changed),"Terrain and obstacles are distinct");
+        changed=original;changed.pop_back();
+        Check(!cache.SameSurfaces(changed),"Deleted obstacle went undetected");
+        changed=original;std::swap(changed.front(),changed.back());
+        Check(!cache.SameSurfaces(changed),"Changed input order was ignored");
+        changed=original;changed[1].triangles[0].a.x+=.1f;
+        Check(!cache.SameSurfaces(changed),"Moved rock went undetected");
+        Check(cache.SameSurfaces(original),"Undo failed to restore exact inputs");
+        changed.clear();changed.push_back({});
+        changed.front().triangles.reserve(250000);
+        cache.Capture(std::move(changed));
+        Check(!cache.SameSurfaces({rc::Surface{}}),"Oversize snapshot must not be reused");
+
+        auto compare=[](const auto& a,const auto& b){
+            return a.size()==b.size() && !std::memcmp(a.data(),b.data(),a.size()*sizeof(XMFLOAT4));
+        };
+        // Disjoint, overlapping and vertically separated obstacles must
+        // each start with a clean height interval and winding count.
+        for(unsigned n=0;n<7;++n){
+            auto pile=original;
+            for(unsigned i=0;i<n;++i){
+                auto part=obstacle;
+                for(auto& tri:part.triangles)for(auto* v:{&tri.a,&tri.b,&tri.c}){
+                    v->x+=float(int(i)-2)*1.4f;
+                    v->y+=float(int(i%3)-1)*1.8f;
+                }
+                pile.push_back(std::move(part));
+            }
+            const auto ref=rc::Build(*f,pile,109,61);
+            const auto actual=rc::Build(*f,pile,109,61,.12f,&cache.grid);
+            Check(ref.work==actual.work && ref.counts==actual.counts && compare(ref.cells,actual.cells),
+                  "Obstacle scratch data leaked between surfaces");
+            const auto scalar=river_v2_transport::Prepare(*f,ref);
+            const auto sparse=river_v2_transport::Prepare(*f,actual,1,.04f,&cache.grid);
+            Check(compare(scalar.velocity,sparse.velocity) && compare(scalar.source,sparse.source),
+                  "Sparse solve changed transport bytes");
+        }
+        // Include diagonal cells outside the ribbon, the native tolerance
+        // at both ends, distant world coordinates and changed grid bounds.
+        for(float shift:{0.f,16000.f,-200.f}){
+            auto diagonal=Field(false,false,shift,true);
+            rc::GridSamples cells(*diagonal);
+            for(unsigned pass=0;pass<3;++pass){
+                rc::Mask domain;
+                domain.width=131;domain.height=67;
+                domain.bounds={shift-3.f+float(pass),-4.f,16.f,18.f};
+                cells.Fill(domain);
+                for(size_t k=0;k<131*67;++k){
+                    XMFLOAT2 p{domain.bounds.x+(k%131+.5f)/131*16.f,
+                               domain.bounds.y+(k/131+.5f)/67*18.f};
+                    auto q=diagonal->Evaluate(p),saved=cells.Read(*diagonal,k,p);
+                    Check(q.valid==saved.valid && q.ambiguous==saved.ambiguous &&
+                          q.alongMeters==saved.alongMeters && q.distanceToBankMeters==saved.distanceToBankMeters,
+                          "Coverage rejected a real river sample");
+                }
+            }
+        }
+    }
     Check(m.cells.size()==rm.cells.size()&&std::memcmp(m.cells.data(),rm.cells.data(),m.cells.size()*sizeof(XMFLOAT4))==0,"Reversing flow cannot move physical waterline");
     auto repeat=Build(*f,{b},256,128);
     Check(std::memcmp(m.cells.data(),repeat.cells.data(),m.cells.size()*sizeof(XMFLOAT4))==0,"Deterministic geometry mask");

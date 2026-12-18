@@ -1,4 +1,5 @@
 #include "renegade/bridge/ReusableAssetRuntimeService.h"
+#include "renegade/bridge/StaticObjectPolicy.h"
 
 #include "renegade/bridge/ReusableAssetInstanceService.h"
 #include "renegade/bridge/SceneAssemblyService.h"
@@ -453,6 +454,7 @@ namespace renegade::bridge
 
             const wi::ecs::Entity replacementRoot =
                 scene.Instantiate(*prepared->second.scene, true);
+            mobility::InheritTemplate(scene,replacementRoot,*prepared->second.scene);
             if (replacementRoot == wi::ecs::INVALID_ENTITY ||
                 !NormalizeAndAttachReplacement(
                     scene, replacementRoot, instance.instanceRoot, error))
@@ -493,7 +495,10 @@ namespace renegade::bridge
         // old child payloads cannot destroy creator-authored wrapper transform
         // or stable identity.
         for (const auto& replacement : replacements)
+        {
+            mobility::CopyDefault(scene, replacement.replacementRoot, replacement.previous.instanceRoot);
             scene.Entity_Remove(replacement.previous.payloadRoot);
+        }
 
         for (const auto& replacement : replacements)
             result.records.push_back(replacement.evidence);

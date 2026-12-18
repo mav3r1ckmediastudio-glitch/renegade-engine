@@ -1,3 +1,24 @@
+# Performance preview for Windows DX12 (18 December 2026)
+
+Base 24a40affa7f64cba9ff149eb4b28a95a4f33962a. Keep this preview
+separate from main and existing installations. No release sign-off.
+
+The Render panel exposes Parallel rendering, off by default. Enable it
+in a copy of the level, save and use Test Game. Runtime then selects
+workers at startup on supported processors. Shadow preparation and
+compatible DX12 batches, river source tests, incremental terrain updates
+and water metadata indexing retain the authored graphics settings.
+Water membership also works in serial mode. Static object authoring
+and detection remain available. Both paths use native object updates.
+
+The preview omits parent matrix and component slot caches, previous
+point light results, shadow sort reuse and expanded visibility groups.
+Rebuild the full set of native clients together for the metadata overlay.
+See docs/ARCHITECTURE.md for design decisions and the feature matrix for
+remaining coverage. Verify Studio edit/save/reload and Runtime on copies
+before considering a merge. Other hardware and independent validation
+are outstanding.
+
 # PR #213 recovery-test preflight
 
 Candidate 4bbd09b passed both Windows baseline jobs and both Studio maximum-terrain GPU checks, but each Studio suite failed the same recovery test: it looked for the moved launch methods in the old file. The follow-up changes only Tests/RecoveryAlphaPackageTests.py and .github/workflows/studio.yml (plus this note). It retains both GPU-memory assertions and runs the same suite before the full Studio build.

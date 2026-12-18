@@ -1,3 +1,7 @@
+#include "wiJobSystem.h"
+#include "renegade/bridge/PlaceableWaterfallRenderer.h"
+#include "RenegadeFrameScheduling.h"
+#include <exception>
 #include "renegade/bridge/RiverFlowRenderer.h"
 #include "renegade/bridge/RiverFlowFieldService.h"
 #include "renegade/bridge/IdentityService.h"
@@ -15,10 +19,15 @@
 #include <unordered_map>
 #include <unordered_set>
 using namespace DirectX;
+#ifdef RENEGADE_DX12_FRAME_SCHEDULING
+namespace wi::graphics { void PrepareFirstUse(GraphicsDevice*, PipelineState&, const RenderPassInfo&); }
+namespace wi { void PrepareRiverReflection(graphics::GraphicsDevice*); }
+#endif
 namespace renegade::bridge {
 namespace {
 using namespace wi::graphics;
 constexpr uint32_t Tag=0x52464c35;
+void Require(bool ok,const char* text){if(!ok)throw std::runtime_error(text);}
 void Require(bool ok,const std::string& text){if(!ok)throw std::runtime_error(text);}
 uint32_t Bits(float f){uint32_t n;std::memcpy(&n,&f,4);return n;}
 struct Params {XMFLOAT4 bounds;XMUINT4 control;XMFLOAT4 settings;XMUINT4 foamControl;XMFLOAT4 foamSettings;XMUINT4 motion,detail,artwork;};
@@ -44,10 +53,35 @@ uint64_t Fingerprint(const wi::scene::Scene& s,wi::ecs::Entity river,uint64_t re
  // Cheap static-component revision scan; no vertices or terrain sampling here.
  river_flow_detail::SourceBounds bounds;
  if(field)bounds=river_flow_detail::CaptureSourceBounds(*field);
- for(size_t i=0;i<s.objects.GetCount();++i) {
+ // Parallel read-only selection. Keep hash order, revision writes and error
+ // propagation on the calling thread. Re-evaluate moved sources every frame.
+ const size_t count=s.objects.GetCount();
+ auto potential=[&](size_t i){
+  const auto& object=s.objects[i];
+  const auto* mesh=s.meshes.GetComponent(object.meshID);
+  return mesh && river_flow_detail::IsPotentialSource(s,s.objects.GetEntity(i),object,*mesh,field?&bounds:nullptr);
+ };
+ const bool parallel=count <= UINT32_MAX && scheduling::UseWorkers(count, wi::jobsystem::GetThreadCount());
+ std::vector<unsigned char> selected;
+ if(parallel){
+  constexpr uint32_t block=128;
+  const uint32_t groups=uint32_t((count+block-1)/block);
+  selected.resize(count);
+  std::vector<std::exception_ptr> errors(groups);
+  wi::jobsystem::context jobs;
+  wi::jobsystem::Dispatch(jobs,groups,1,[&](wi::jobsystem::JobArgs args){
+   const size_t first=size_t(args.jobIndex)*block;
+   const size_t last=std::min(count,first+block);
+   try{for(size_t i=first;i<last;++i)selected[i]=potential(i);}
+   catch(...){errors[args.jobIndex]=std::current_exception();}
+  });
+  wi::jobsystem::Wait(jobs);
+  for(const auto& error:errors)if(error)std::rethrow_exception(error);
+ }
+ for(size_t i=0;i<count;++i){
+  if(!(parallel?selected[i]:potential(i)))continue;
   const auto& object=s.objects[i];const auto* mesh=s.meshes.GetComponent(object.meshID);
   const auto e=s.objects.GetEntity(i);
-  if(!mesh||!river_flow_detail::IsPotentialSource(s,e,object,*mesh,field?&bounds:nullptr))continue;
   h.Add(e);h.Add(object.meshID);h.Add(object.IsRenderable());
   XMStoreFloat4x4(&world,s.ComputeEntityMatrixRecursive(e));h.Add(world);
   auto& cached=meshRevisions[object.meshID];
@@ -89,6 +123,7 @@ struct RiverFlowRenderer::Impl {
  std::unordered_map<wi::ecs::Entity,Entry> entries;
  Shader pixel,simulation;int shaderID=-1;bool shaderAttempted=false;std::string shaderError;
  bool dirty=true,suspended=false,terrainDeferred=false;MeshRevisions meshRevisions;
+ std::unique_ptr<river_v2_classification::FlatFlowCache> recent;
  void LoadShaders() {
   if(shaderAttempted){Require(shaderID>=0,shaderError);return;}shaderAttempted=true;
   try{
@@ -104,6 +139,17 @@ struct RiverFlowRenderer::Impl {
    pso.dss=wi::renderer::GetDepthStencilState(wi::enums::DSSTYPE_TRANSPARENT);
    pso.rs=wi::renderer::GetRasterizerState(wi::enums::RSTYPE_DOUBLESIDED);
    Require(gpu->CreatePipelineState(&pso,&custom.pso[wi::enums::RENDERPASS_MAIN]),"River main PSO failed");
+#ifdef RENEGADE_DX12_FRAME_SCHEDULING
+   if (scheduling::Requested() && gpu->GetShaderFormat() == ShaderFormat::HLSL6)
+   {
+    RenderPassInfo mainPass{};
+    mainPass.rt_count = 1;
+    mainPass.rt_formats[0] = wi::renderer::format_rendertarget_main;
+    mainPass.ds_format = wi::renderer::format_depthbuffer_main;
+    PrepareFirstUse(gpu, custom.pso[wi::enums::RENDERPASS_MAIN], mainPass);
+    wi::PrepareRiverReflection(gpu);
+   }
+#endif
    pso.vs=wi::renderer::GetShader(wi::enums::VSTYPE_SHADOW_TRANSPARENT);pso.ps=wi::renderer::GetShader(wi::enums::PSTYPE_SHADOW_TRANSPARENT);
    pso.bs=wi::renderer::GetBlendState(wi::enums::BSTYPE_TRANSPARENTSHADOW);
    pso.dss=wi::renderer::GetDepthStencilState(wi::enums::DSSTYPE_DEPTHREAD);
@@ -112,10 +158,12 @@ struct RiverFlowRenderer::Impl {
    shaderID=wi::renderer::RegisterCustomShader(custom);
   }catch(const std::exception& x){shaderError=x.what();throw;}
  }
- void Rebuild(Entry& entry,const RiverFlowProfile& profile,uint64_t fingerprint) {
+ void Rebuild(Entry& entry,const RiverFlowProfile& profile,uint64_t fingerprint,bool terrainOnly) {
   auto start=std::chrono::steady_clock::now();
-  auto* gpu=GetDevice();gpu->WaitForGPU();entry.ready=false;
-  entry.profile=profile;entry.fingerprint=fingerprint;
+  const bool wasReady=entry.ready;
+  const bool sameFingerprint=entry.fingerprint==fingerprint;
+  entry.fingerprint=fingerprint;
+  entry.ready=false;
   const auto* material=scene->materials.GetComponent(entry.entity);
   Require(material->customShaderID<0,"River flow cannot replace another custom material shader");
   entry.originalShader=material->customShaderID;entry.originalUserdata=material->userdata;
@@ -123,8 +171,29 @@ struct RiverFlowRenderer::Impl {
   std::string error;std::shared_ptr<const RiverFlowField> field;
   Require(BuildRiverFlowField(*scene,entry.entity,settings,field,error),error);
   auto surfaces=Gather(*scene,entry.entity,*field);
-  auto mask=river_v2_classification::Build(*field,surfaces);
-  auto transport=river_v2_transport::Prepare(*field,mask,1,profile.sourceWidth);
+  const bool parallel=scheduling::Requested() && wi::jobsystem::GetThreadCount()>=4;
+  auto previous=std::move(recent);
+  if(parallel && previous && previous->field==entry.field && previous->SameFlow(*field,profile.reversed)){
+   field=previous->field;
+   // Terrain jobs may only regenerate identical geometry. Check the actual
+   // world triangles as well as the freshly recomputed source fingerprint.
+   // Explicit edits and selected whitewater anchors always take the full path.
+   if(terrainOnly && wasReady && sameFingerprint &&
+      profile.startWhitewaterNodeIndex<0 && profile.startWhitewaterNodeId.empty() &&
+      previous->SameSurfaces(surfaces)){
+    entry.ready=true;
+    recent=std::move(previous);
+    return;
+   }
+  }else{
+   previous.reset();
+   if(parallel)previous=std::make_unique<river_v2_classification::FlatFlowCache>(field,profile.reversed);
+  }
+  auto* gpu=GetDevice();gpu->WaitForGPU();
+  entry.profile=profile;
+  auto* grid=previous?&previous->grid:nullptr;
+  auto mask=river_v2_classification::Build(*field,surfaces,1024,256,.12f,grid);
+  auto transport=river_v2_transport::Prepare(*field,mask,1,profile.sourceWidth,grid);
   // Separate actual obstacle slices shed separate wakes, not one aggregate wake
   // at the centre of all rocks in a watercourse.
   struct Wake {XMFLOAT2 centre{};float radius=.25f;};
@@ -161,9 +230,9 @@ struct RiverFlowRenderer::Impl {
    }
   }
   std::vector<XMFLOAT4> normals(mask.cells.size());
-  for(size_t k=0;k<normals.size();++k){
+  auto writeCell=[&](size_t k){
    XMFLOAT2 p{mask.bounds.x+(k%mask.width+.5f)/mask.width*mask.bounds.z,mask.bounds.y+(k/mask.width+.5f)/mask.height*mask.bounds.w};
-   auto q=field->Evaluate(p);if(q.valid)normals[k]={q.directionXZ.x,q.directionXZ.y,q.speedMetersPerSecond,1};
+   auto q=grid?grid->Read(*field,k,p):field->Evaluate(p);if(q.valid)normals[k]={q.directionXZ.x,q.directionXZ.y,q.speedMetersPerSecond,1};
    float wake=0,lateral=0;
    if(q.valid&&profile.speed>0)for(auto w:wakes){
     float a=(p.x-w.centre.x)*q.directionXZ.x+(p.y-w.centre.y)*q.directionXZ.y-w.radius;
@@ -190,7 +259,13 @@ struct RiverFlowRenderer::Impl {
         longitudinal*shore*cross;
     }
    }
-  }
+  };
+  if(grid){
+   wi::jobsystem::context jobs;
+   wi::jobsystem::Dispatch(jobs,static_cast<uint32_t>(normals.size()),512,
+    [&](wi::jobsystem::JobArgs args){writeCell(args.jobIndex);});
+   wi::jobsystem::Wait(jobs);
+  }else for(size_t k=0;k<normals.size();++k)writeCell(k);
   Upload(entry.velocity,transport.velocity,mask.width,mask.height);
   Upload(entry.source,transport.source,mask.width,mask.height);Upload(entry.base,normals,mask.width,mask.height);
   // A changed domain must not reinterpret old density at unrelated world positions.
@@ -205,6 +280,10 @@ struct RiverFlowRenderer::Impl {
    {SRV(entry.foam[0]),SRV(entry.foam[1]),SRV(entry.source),SRV(entry.velocity)},{profile.foam?profile.intensity:0,profile.threshold,0,0},{0,0,0,0},entry.appearance.DetailControls(),entry.appearance.ArtworkControls()};
   GPUBufferDesc bd;bd.size=sizeof(params);bd.bind_flags=BindFlag::SHADER_RESOURCE;bd.misc_flags=ResourceMiscFlag::BUFFER_RAW;
   Require(gpu->CreateBuffer(&bd,&params,&entry.parameters),"River parameter allocation failed");
+  if(previous){
+   previous->Capture(std::move(surfaces));
+   recent=std::move(previous);
+  }
   ++entry.diagnostics.rebuilds;entry.diagnostics.cells=normals.size();
   entry.diagnostics.lastBuildMilliseconds=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
   entry.ready=true;entry.error="Flow ready | "+std::to_string(profile.speed)+" m/s | "+(profile.foam?"contact foam":"normals only");
@@ -226,17 +305,34 @@ RiverFlowRenderer::~RiverFlowRenderer()=default;
 void RiverFlowRenderer::Invalidate(){impl_->dirty=true;impl_->meshRevisions.clear();impl_->waterways.Invalidate();impl_->courses.Invalidate();}
 void RiverFlowRenderer::SetSuspended(bool value){impl_->suspended=value;impl_->waterways.SetSuspended(value);impl_->courses.SetSuspended(value);}
 void RiverFlowRenderer::Prepare(wi::scene::Scene& scene,uint64_t revision,float dt,uint64_t editRevision){
+    PrepareImpl(scene, revision, dt, editRevision, false);
+}
+void RiverFlowRenderer::PrepareRuntime(wi::scene::Scene& scene, uint64_t revision, float dt,
+    PlaceableWaterfallRenderer& waterfalls, std::chrono::steady_clock::time_point& afterWaterfall)
+{
+    // Never expose the negative result to a caller or retain it across a frame.
+    const bool empty = !impl_->waterways.Ready() && waterfalls.TryPrepareEmptyFrame(scene, revision, dt);
+    if (!empty)
+        waterfalls.Prepare(scene, revision, dt, false);
+    afterWaterfall = std::chrono::steady_clock::now();
+    PrepareImpl(scene, revision, dt, 0, empty);
+}
+void RiverFlowRenderer::PrepareImpl(wi::scene::Scene& scene, uint64_t revision, float dt,
+    uint64_t editRevision, bool noConnections)
+{
  auto& state=*impl_;if(state.suspended)return;
  for(size_t k=0;k<scene.terrains.GetCount();++k)if(scene.terrains[k].IsGenerationBusy()){state.terrainDeferred=true;return;}
+ const bool terrainOnly=state.terrainDeferred && !state.dirty;
+ if(!scheduling::Requested())state.recent.reset();
  if(state.terrainDeferred){state.terrainDeferred=false;state.dirty=true;state.meshRevisions.clear();}
  Require(!std::any_of(state.entries.begin(),state.entries.end(),[](const auto& e){return e.second.bound;}),"River bindings must be scoped");
  if(state.scene!=&scene||state.revision!=revision){
   // Scene replacement and command revisions both invalidate source caches.
   // Only replacement changes scene ownership; preserve histories on edit.
-  if(state.scene!=&scene||state.revision!=revision){if(!state.entries.empty())GetDevice()->WaitForGPU();state.entries.clear();state.meshRevisions.clear();}
+  if(state.scene!=&scene||state.revision!=revision){if(!state.entries.empty())GetDevice()->WaitForGPU();state.entries.clear();state.meshRevisions.clear();state.recent.reset();}
   state.scene=&scene;state.revision=revision;state.dirty=true;
  }
- state.waterways.Prepare(scene,revision,dt,editRevision);
+ state.waterways.Prepare(scene,revision,dt,editRevision,noConnections);
  state.courses.Prepare(scene,revision,dt,editRevision);
  std::unordered_set<wi::ecs::Entity> seen;unsigned active=(state.waterways.Ready()?1:0)+unsigned(state.courses.ActiveCount());
  for(size_t i=0;i<scene.splines.GetCount();++i){
@@ -256,11 +352,16 @@ void RiverFlowRenderer::Prepare(wi::scene::Scene& scene,uint64_t revision,float 
    // scene lifecycle into revision, and identity is checked independently.
    if(entry.id!=id){if(entry.foam[0].IsValid())GetDevice()->WaitForGPU();entry.ready=false;entry.foam[0]={};entry.foam[1]={};entry.id=id;}
    auto hash=Fingerprint(scene,entity,editRevision,entry.field.get(),state.meshRevisions);
-   if(state.dirty||entry.fingerprint!=hash){state.Rebuild(entry,profile,hash);entry.fingerprint=Fingerprint(scene,entity,editRevision,entry.field.get(),state.meshRevisions);}
+   if(state.dirty||entry.fingerprint!=hash){
+     const auto oldField=entry.field;
+     state.Rebuild(entry,profile,hash,terrainOnly);
+     if(oldField!=entry.field)entry.fingerprint=Fingerprint(scene,entity,editRevision,entry.field.get(),state.meshRevisions);
+   }
    if(entry.ready){entry.step=std::isfinite(dt)?std::clamp(dt,0.f,1.f/30):0;entry.clock+=entry.step;entry.state=1-entry.state;entry.appearance.Prepare(entry.step);entry.dispatched=false;}
   }catch(const std::exception& x){entry.ready=false;entry.error=x.what();}
  }
  for(auto it=state.entries.begin();it!=state.entries.end();)if(!seen.count(it->first)){GetDevice()->WaitForGPU();it=state.entries.erase(it);}else ++it;
+ if(state.recent && state.recent->field.use_count()==1)state.recent.reset();
  state.dirty=false;
 }
 void RiverFlowRenderer::Apply()const{

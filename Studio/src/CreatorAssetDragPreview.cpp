@@ -1,6 +1,7 @@
 #include "renegade/bridge/ModelAnimationPreviewService.h"
 #include "renegade/bridge/ModelClipPlayback.h"
 #include "RenegadeStudioChrome.h"
+#include "renegade/bridge/StaticObjectPolicy.h"
 #include "CreatorAssetFrameBoundary.h"
 
 #include "renegade/bridge/CharacterService.h"
@@ -554,6 +555,7 @@ namespace
         const auto instantiateStarted = std::chrono::steady_clock::now();
         const wi::ecs::Entity payloadRoot =
             scene.Instantiate(*templateScene, true);
+        renegade::mobility::InheritTemplate(scene,payloadRoot,*templateScene);
         const auto instantiateElapsed = std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - instantiateStarted).count();
         auto created = CollectNewEntities(scene, before);

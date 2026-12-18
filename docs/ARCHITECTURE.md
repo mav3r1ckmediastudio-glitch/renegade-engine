@@ -1,5 +1,195 @@
 # Architecture
 
+## Static object authoring (18 December 2026)
+
+**Creator workflow.** The Static Object checkbox is on the Model page.
+Static Model starts checked for regular model imports. Animated Model
+starts unchecked. Characters, player rigs and projectiles do not opt in
+by default. The optional boolean `static_object` in the canonical model
+recipe records intent. Legacy recipes have no choice. Import writes a
+default to payload roots. Placement copies it to the instance wrapper,
+including the extra root added by drag preview or packaged instantiation.
+
+Transform includes a per-instance checkbox and a mixed-selection state.
+An explicit child decision wins over an explicit ancestor. The closest
+explicit choice wins over imported or detected defaults. Undo and Redo
+restore the previous choice. Collision, rigid-body mass and animation
+settings stay independent. No automatic edits happen on load.
+
+**Existing scenes.** Render > Detect Static Objects runs one undoable
+command on unclassified models. Ignore runtime-only projections such as
+terrain props rebuilt during load. Exclude skinned, morph, soft and dynamic
+meshes, animation targets, moving rigid bodies, native scripts, terrain,
+characters and other known motion sources up the parent chain. Only
+mark a reusable wrapper if all its objects qualify. Skip groups with
+existing decisions. Detection is conservative and cannot predict future
+script actions. Marked objects keep normal live updates.
+
+**Persistence.** ObjectComponent serializes its flags. Renegade reserves
+bits 20 and 21 on the pinned component for unclassified (00), detected
+(01), explicit dynamic (10) and explicit static (11). Preserve all other
+flags, including terrain bit 22. Review the reservation at each upstream
+sync. These flags are CPU authoring state only. Wrapper decisions and
+import defaults use native boolean metadata. Adding metadata to every
+loose mesh caused measurable overhead in existing level scans and was
+discarded. No filesystem cache or baked world matrices ship in a level.
+
+**Preview decision.** Keep the authoring choices for compatibility.
+Native hierarchy, layer and object updates run each frame. The measured
+cost of validating parent transforms exceeded the saving, and the
+component lookup cache showed no consistent benefit. Static flags do
+not freeze animation, transforms or bounds and imply no FPS guarantee.
+
+## Opt-in parallel rendering (17 December 2026, development branch)
+
+The Render panel uses the bridge and normal render commands. The optional
+schema-v3 bool `renegade.render.parallel.enabled` defaults to false. A level
+change updates the process request on render path apply. Keep one active
+authoritative level per process. Never save processor counts in scenes.
+
+Core patch decision. Shadow queue construction and DX12 draw submission
+are private to Wicked. The bridge cannot schedule or batch them. CMake
+generates private renderer, DX12 and hair translation units using
+cmake/RenegadeFrameScheduling.cmake and its patch after the wireframe
+overlay. Preserve the submodule pin. The target is Windows x64 DX12.
+The WARP build omits the renderer overlay. Do not infer WARP parity.
+The enabled path partitions directional opaque work, retains ordered
+submission and transparent sorting, and batches compatible indexed draws.
+Worker preparation uses the caller's packet storage. Never look up a
+thread-local pool inside a worker. Source selection for rivers uses
+parallel reads and ordered revision updates. Water and reflection pipeline
+preparation is attempted at setup. The parallel work threshold is 1,024
+objects and four workers. The request does not change VSync or quality.
+
+Runtime worker selection is separate from the level rendering request.
+Wicked creates its pools before scene loading and binds worker i to logical
+processor i+1. DX12 Test Game sends --renegade-auto-workers for an opted-in
+single-level snapshot. A standalone Runtime may explicitly request that
+switch at launch. Story Flow preview and the Studio process keep their
+existing worker pools. Changing levels never resizes a running pool.
+The policy uses the fastest leading Windows CPU class minus one logical
+processor, leaving index zero outside the worker selection. It requires at
+least four workers. Uniform, ambiguous, interleaved, allocated, restricted
+or multi-group CPU layouts fall back to Wicked defaults. The policy changes
+neither Windows affinity settings nor the single streaming worker. Recheck
+the binding assumptions before upgrading Wicked.
+
+Flat river rebuilds with the option on and at least four workers sample
+the immutable field in parallel once per candidate cell. Classification,
+transport and normal generation share the 1024 by 256 grid. Skip points
+outside every native ribbon quad's padded horizontal bounds. Include the
+native barycentric tolerance and rounding margin. Fall back to the full
+domain for uncertain triangle conditioning or excessive coverage work.
+Retain the original per-point evaluation for differing coordinates.
+
+The renderer retains the most recently rebuilt flat river's samples
+(about 9 MiB) and at most 8 MiB of world triangle storage. Compare the
+newly evaluated field, including every sample, ribbon row and direction,
+before reusing any grid. A matching grid also requires the same domain
+and dimensions. A terrain-only completion may keep existing GPU bindings
+only for the same ready entry, unchanged fingerprint, no selected
+whitewater node and identical ordered world triangles, surface groups
+and terrain flags. Explicit invalidation, a new scene or revision, a
+changed profile or a different source must still regenerate affected
+data. An oversize snapshot disables the triangle shortcut. The cache
+holds no scene pointers and is never serialised. Disabled parallel
+rendering uses the original whole-grid path.
+
+For actual changes, rasterise every affected surface from fresh geometry.
+Clear obstacle intervals only on touched pixels. Precompute fluid cells
+by red/black parity and neighbour mask. The two groups within a parity
+read only opposite-colour neighbours. Preserve all 240 iterations and
+the original float accumulation order. Compute per-cell wakes and normals
+in independent jobs, then perform GPU work on the caller. Source filters,
+transforms and edit invalidation stay live. Other river types retain
+their existing path. The generated-waterfall metadata key is shared
+read-only.
+
+Review the backend null-count convention, device and shader reload,
+MSAA and custom casters, other adapters and actual project transitions
+before promotion. Short camera runs cannot establish a gameplay minimum.
+
+### Water key membership index (18 December 2026)
+
+**Core patch decision.** The native string field API is the common write
+boundary for Lua, archive loading, C++ tools, undo and direct edits. A
+key can move between entities without changing either counts or the scene
+revision. Bridge-only invalidation could silently miss a water feature.
+Use the bounded RenegadeWaterMembership.patch on the pinned component
+header during configuration, following the existing archive overlays.
+Keep the upstream gitlink unchanged. Rebuild native consumers together.
+The registry is derived and has no representation in the level format.
+
+Track only authored waterfall definitions and river connections. Each
+live string collection owns its registration. Copy, assignment, movement,
+compaction and destruction maintain it. Native set and erase maintain
+membership. Changes to an existing value are read live. Direct writes
+to the internal lookup or name arrays bypass the supported native API.
+No renderer stores slot numbers between reads. Limit each ordered range
+query to the current contiguous metadata array. A mutex protects the
+sparse directory across independent scenes, while reading and editing
+the same scene still require separate phases. Visit only matching keys,
+release the lock before decoding or mutating the scene, and query again
+after a waterfall update. Keep the existing search for other keys.
+The render settings, normal river flow, water animation and file formats
+are unchanged. Neither the index nor its maintenance is a quality option.
+
+### Incremental terrain page uploads (18 December 2026)
+
+Core patch decision. Terrain page ownership and the copy command are
+private to Wicked. The Windows DX12 build uses the existing generated
+terrain collision source as input to the scheduling overlay. Keep the
+ground paint and collision changes, pinned upstream and shader layout.
+
+The Parallel rendering option and existing scene and worker thresholds
+also control page tracking. Each ground virtual texture owns a sparse
+list of current pages and their last published mappings. Initialise the
+full table on first use or replacement. After all allocations settle,
+check old and new owners with the native predicate. Update contiguous
+changed ranges from the current upload slot into the persistent GPU
+buffer. An untouched range never reads an old upload slot. Keep all
+queue waits, feedback processing, mip tails, tile rendering, residency
+map dispatch, and terrain and river invalidation unchanged.
+
+If the preceding pass for this texture was skipped, recheck ownership.
+A skipped upload with pending changes, a new backing store or more than
+64 separate copy ranges requires a complete upload. Turning off the
+option uses the original full CPU loop and whole resource copy. On an
+upstream change, recheck every tile assignment, reset and retirement,
+the two-byte page encoding, single writer ordering and GPU copy lifetime.
+The CPU table must always retain the same results as the native scan.
+
+### Shadow visibility and job scheduling (17 December 2026)
+
+The same Parallel rendering switch controls the following CPU work.
+The shadow atlas is still drawn every frame. Preserve live object flags,
+camera masks, distance, materials, alpha tests, animation and LOD.
+
+* Use cmake/RenegadeShadowSpace.h in the private renderer overlay.
+  Group world bounds into spatial cells of at most 32 entries. Refit
+  dirty cells. Test the current light sphere against these cells and
+  expand its selection bitset in scene order on every pass.
+* Split directional shadow work and prepare independent point lights on
+  the caller and a bounded number of helpers. Join before submission.
+  Merge transparent directional batches in scene order and sort once
+  for each sun. Sort opaque queues from current inputs each frame.
+  Use native visibility group sizes.
+
+* Each parallel point-light packet owns its six shadow cameras and
+  current main-camera intersection mask. Build these during preparation,
+  then read them after the job fence. They are regenerated for every light
+  on every frame. No previous frame can supply visibility or shadow depth.
+* Before parallel shadow work, collect the ordered emitter and hair
+  indices that can actually cast shadows. Use the native material checks
+  and emitter activity guard. Keep per-face tests and draw calls live.
+  Recheck these guards when syncing Wicked. No added busy wait or change
+  to the job system.
+
+Concurrent views without a lease, invalid bounds, more than 131072
+objects and lights beyond the smaller of 256 slots or 2097152 divided
+by object count use full scans. Spotlights retain their original path.
+The optimisations do not alter atlas packing or shadow resolution.
+
 ## Offline assistant knowledge (1 December 2026)
 
 The release owns an indexed SQLite snapshot identified by its package commit and database digest. Source-checked procedures take precedence. Creator entries link to audited feature IDs, additional details, selected manual sections and stock Lua metadata. Historical documents remain searchable as labelled references. Local Qwen can reformulate a question and select evidence by ID. The bridge supplies the answer text and citations from SQLite. The companion asks the bridge about natural phrasing before falling back to ordinary conversation. The assistant needs no hosted repository connection at runtime.

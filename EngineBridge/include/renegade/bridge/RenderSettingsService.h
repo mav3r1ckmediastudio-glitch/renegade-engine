@@ -108,6 +108,9 @@ namespace renegade::bridge
 
         // Optional schema-v3 presentation field; legacy levels retain VSync on.
         bool verticalSyncEnabled = true;
+
+        // Optional schema-v3 field. Preserve the original path until the author opts in.
+        bool parallelRenderingEnabled = false;
     };
 
     // Application presentation uses Wicked's existing swap-chain event.

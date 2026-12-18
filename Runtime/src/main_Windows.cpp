@@ -1,6 +1,7 @@
 #include "RuntimeApplication.h"
 #include "RuntimePackageBootstrap.h"
 #include "RuntimeG13E13Perf.h"
+#include "RuntimeWorkers.h"
 
 #include "renegade/bridge/BuildVerificationService.h"
 #include "wiBacklog.h"
@@ -582,6 +583,10 @@ int APIENTRY wWinMain(
 
     if (capabilityProbe)
         return RunCapabilityProbe(std::move(bootstrap));
+
+    if (bootstrap.graphicsBackendRequested == "DX12" &&
+        HasArgument(processArguments, renegade::bridge::AutoWorkersArgument))
+        renegade::runtime::StartAutoWorkers();
 
     application.SetBootstrapResult(bootstrap);
     // Player-owned options are shared across projects, never embedded in a

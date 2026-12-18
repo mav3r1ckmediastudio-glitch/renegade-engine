@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 
 #include "renegade/bridge/MaterialTextureAssetService.h"
 #include "renegade/bridge/PlayerViewGripService.h"
@@ -101,6 +102,7 @@ namespace renegade::bridge
         std::vector<CreatorTextureRelinkRecipe> textureRelinks;
         std::vector<CreatorAnimationImportRecipe> animations;
         std::vector<CreatorExternalAnimationImportRecipe> externalAnimations;
+        std::optional<bool> staticObject; // Missing in legacy assets.
     };
 
     // Stored on each native animation entity inside the governed Character WISCENE.

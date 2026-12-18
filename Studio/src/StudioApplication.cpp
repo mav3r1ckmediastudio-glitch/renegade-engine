@@ -10,6 +10,7 @@
 #include "shaders/ShaderInterop_Renderer.h"
 #include "DiagnosticInputFrame.h"
 #include "StudioApplication.h"
+#include "renegade/bridge/StaticObjectService.h"
 #include "EditableExamplePreparation.h"
 #include "StudioProjectLoading.h"
 #include "WeaponEditor/WeaponWorkspace.h"
@@ -1467,6 +1468,17 @@ namespace renegade::studio
         scenePickupButton_.SetTooltip("Choose what this world object gives the player and how it is collected.");
         scenePickupButton_.OnClick([this](const wi::gui::EventArgs&) { OpenPickupEditor(); });
         inspectorPanel_.AddWidget(&scenePickupButton_);
+        sceneStaticObject_.Create("Static Object");
+        sceneStaticObject_.SetTooltip("Reuse unchanged transforms and component lookups for this selection. Moving parts still update. Collision is unchanged.");
+        sceneStaticObject_.OnClick([this](const wi::gui::EventArgs& args)
+        {
+            if (!session_) return;
+            auto cmd = std::make_unique<bridge::StaticObjectCommand>(
+                session_->Scenes().GetScene(), session_->Selection().Entities(), args.bValue);
+            if (cmd->Count() && session_->Commands().Execute(std::move(cmd)))
+                studioChrome_.SetStatusText(args.bValue ? "Static optimisation enabled" : "Dynamic updates enabled");
+        });
+        inspectorPanel_.AddWidget(&sceneStaticObject_);
 
         createSectionLabel(
             sceneObjectLabel_,
@@ -8011,6 +8023,8 @@ static void ChooseAnimationFiles(bool objectClip,std::function<void(std::vector<
                 const bool saveClipEntries = importWorkflow_ == ImportWorkflow::Character || importWorkflow_ == ImportWorkflow::Animated;
                 if (saveClipEntries) SyncActionSources();
                 request.characterAsset = importWorkflow_ == ImportWorkflow::Character;
+                request.staticObject = (importWorkflow_ == ImportWorkflow::Static ||
+                    importWorkflow_ == ImportWorkflow::Animated) && importStaticObject_.GetCheck();
                 std::string thumbnailError;
                 if (!modelImportPreview_ ||
                     !modelImportPreview_->CapturePng(request.thumbnailPng, thumbnailError))

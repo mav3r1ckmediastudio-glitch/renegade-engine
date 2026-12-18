@@ -66,6 +66,7 @@ include(cmake/RenegadePhysicsTempAllocator.cmake)
 include(cmake/RenegadeTerrainPropSceneQueries.cmake)
 include(cmake/RenegadeTerrainPropTerrainQueries.cmake)
 add_subdirectory(EngineBridge)
+include(cmake/RenegadeFrameScheduling.cmake)
 
 if(WIN32)
     add_executable(RenegadeAuthorFlightVehicleTemplate EXCLUDE_FROM_ALL

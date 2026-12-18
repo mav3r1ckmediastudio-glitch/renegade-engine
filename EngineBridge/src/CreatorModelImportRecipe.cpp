@@ -1,4 +1,5 @@
 #include "renegade/bridge/CreatorModelImportRecipe.h"
+#include "renegade/bridge/StaticObjectPolicy.h"
 #include "renegade/bridge/HumanoidRetargetService.h"
 #include "renegade/bridge/MatchingRigAnimationService.h"
 
@@ -479,7 +480,7 @@ namespace renegade::bridge
             }
             for (auto iterator = root.begin(); iterator != root.end(); ++iterator)
             {
-                if (iterator.key() != "asset_kind" &&
+                if (iterator.key() != "asset_kind" && iterator.key() != "static_object" &&
                     iterator.key() != "transform" &&
                     iterator.key() != "materials" && iterator.key() != "animations" &&
                     iterator.key() != "external_animations" && iterator.key() != "texture_relinks" && iterator.key() != "hand_grips")
@@ -490,6 +491,15 @@ namespace renegade::bridge
                 }
             }
 
+            if (root.contains("static_object"))
+            {
+                if (!root.at("static_object").is_boolean())
+                {
+                    error = "Static object must be a boolean.";
+                    return false;
+                }
+                recipe.staticObject = root.at("static_object").get<bool>();
+            }
             if (root.contains("hand_grips"))
             {
                 recipe.hasHandGrips = true;
@@ -775,6 +785,7 @@ namespace renegade::bridge
         std::string& error)
     {
         nlohmann::json root = nlohmann::json::object();
+        if (recipe.staticObject) root["static_object"] = *recipe.staticObject;
         if (recipe.hasHandGrips)
         {
             std::string grips;
@@ -1143,6 +1154,7 @@ namespace renegade::bridge
             }
         }
 
+        if (recipe.staticObject) mobility::SetImportDefault(scene, *recipe.staticObject);
         if (recipe.hasHandGrips && !ApplyPlayerViewGrips(scene, recipe.handGrips, error)) return false;
         error.clear();
         return true;

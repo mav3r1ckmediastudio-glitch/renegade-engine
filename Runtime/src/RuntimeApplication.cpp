@@ -176,9 +176,9 @@ namespace renegade::runtime
         if (!paused_ && std::isfinite(dt) && dt > 0)
             hitConfirmSeconds_ = std::max(0.0f, hitConfirmSeconds_ - dt);
         const auto flowStart=std::chrono::steady_clock::now();
-        if(scenes_)waterfallRenderer_.Prepare(*scene,scenes_->Revision(),paused_?0.f:dt,false);
-        const auto afterWaterfall=std::chrono::steady_clock::now();
-        if(scenes_)riverFlow_.Prepare(*scene,scenes_->Revision(),paused_?0.f:dt);
+        auto afterWaterfall=flowStart;
+        if(scenes_)riverFlow_.PrepareRuntime(*scene,scenes_->Revision(),paused_?0.f:dt,
+            waterfallRenderer_,afterWaterfall);
         const auto afterRiver=std::chrono::steady_clock::now();
         bridge::CaptureCharacterReviewFrame(GetRenderResult3D());
         if(const char* screenshot=std::getenv("RENEGADE_G13E14_PLAYER_CAPTURE")){

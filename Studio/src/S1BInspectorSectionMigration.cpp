@@ -1,4 +1,5 @@
 #include "StudioApplication.h"
+#include "renegade/bridge/StaticObjectService.h"
 
 #include "InspectorSectionFramework.h"
 #include "AICharacterInspector.h"
@@ -276,7 +277,8 @@ namespace renegade::studio
                 {
                     return 108.0f;
                 }
-                return 168.0f;
+                return session_ && bridge::InspectStaticObjects(session_->Scenes().GetScene(),
+                    session_->Selection().Entities()).count ? 204.0f : 168.0f;
             },
             CallbackInspectorSectionProvider::RefreshFn{},
             [this](const InspectorSectionContext&, const InspectorSectionLayout& layout)
@@ -340,6 +342,19 @@ namespace renegade::studio
                 scaleLabel_.SetPos(XMFLOAT2(12.0f, layout.contentTop + 120.0f));
                 scaleLabel_.SetSize(XMFLOAT2(layout.width, 20.0f));
                 row(scaleX_, scaleY_, scaleZ_, layout.contentTop + 140.0f);
+                if (session_)
+                {
+                    const auto state = bridge::InspectStaticObjects(session_->Scenes().GetScene(),
+                        session_->Selection().Entities());
+                    if (state.count)
+                    {
+                        sceneStaticObject_.SetVisible(true);
+                        sceneStaticObject_.SetCheck(state.enabled == state.count);
+                        sceneStaticObject_.SetText(state.Mixed() ? "Static Object (mixed)" : "Static Object");
+                        sceneStaticObject_.SetPos({12, layout.contentTop + 176.f});
+                        sceneStaticObject_.SetSize({layout.width,28});
+                    }
+                }
             });
         if (!inspectorSectionRegistry_.Register(std::move(transform), error))
             studioChrome_.SetStatusText("S1B INSPECTOR // " + error);
@@ -1024,6 +1039,7 @@ namespace renegade::studio
         PrepareS4DGlobalScriptInspector(*this);
         inspectorMetadataHeader_.SetVisible(false);
         transformSectionHeader_.SetVisible(false);
+        sceneStaticObject_.SetVisible(false);
         renderingSectionHeader_.SetVisible(false);
         materialsSectionHeader_.SetVisible(false);
 
@@ -1363,6 +1379,7 @@ namespace renegade::studio
             sceneMetadataLabel_.SetVisible(false);
             sceneMetadataPreset_.SetVisible(false);
             transformSectionHeader_.SetVisible(false);
+            sceneStaticObject_.SetVisible(false);
             renderingSectionHeader_.SetVisible(false);
             materialsSectionHeader_.SetVisible(false);
             for (wi::gui::Widget* widget : {

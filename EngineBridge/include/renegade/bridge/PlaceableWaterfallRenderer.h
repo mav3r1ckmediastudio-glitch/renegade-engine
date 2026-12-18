@@ -10,7 +10,10 @@ public:
  void Clear(wi::scene::Scene&);
  bool Owns(wi::ecs::Entity)const;wi::ecs::Entity Owner(wi::ecs::Entity)const;
  size_t ActiveCount()const;const std::string& Status()const;
-private:struct Impl;std::unique_ptr<Impl> impl_;
+private:
+ friend class RiverFlowRenderer;
+ bool TryPrepareEmptyFrame(const wi::scene::Scene&, uint64_t revision, float dt);
+ struct Impl;std::unique_ptr<Impl> impl_;
 };
 void RemoveGeneratedWaterfallVisuals(wi::scene::Scene&);
 }

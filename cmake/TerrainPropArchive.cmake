@@ -1,7 +1,7 @@
-# See docs/TERRAIN_PROP_P1.md and the reusable model archive decision in docs/ARCHITECTURE.md.
+# See docs/TERRAIN_PROP_P1.md and the archive and water key decisions in docs/ARCHITECTURE.md.
 find_package(Git REQUIRED)
 set(_prop_wicked "${CMAKE_SOURCE_DIR}/WickedEngine")
-foreach(_patch_name IN ITEMS TerrainPropArchive ReusableModelMemoryArchive)
+foreach(_patch_name IN ITEMS TerrainPropArchive ReusableModelMemoryArchive RenegadeWaterMembership)
     set(_prop_patch "${CMAKE_SOURCE_DIR}/EngineBridge/patches/${_patch_name}.patch")
     execute_process(COMMAND "${GIT_EXECUTABLE}" apply --reverse --check "${_prop_patch}"
         WORKING_DIRECTORY "${_prop_wicked}" RESULT_VARIABLE _prop_applied ERROR_QUIET)

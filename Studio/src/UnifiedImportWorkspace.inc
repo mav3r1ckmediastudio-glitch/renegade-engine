@@ -71,6 +71,9 @@ void StudioRenderPath::CreateImportWorkspace()
         ApplyImportTransform();
     });
     modelImportPanel_.AddWidget(&importResetTransform_);
+    importStaticObject_.Create("Static Object");
+    importStaticObject_.SetTooltip("Reuse unchanged transforms and component lookups. Untick for moving props. Each placement can be changed in the Transform Inspector.");
+    modelImportPanel_.AddWidget(&importStaticObject_);
 }
 
 void StudioRenderPath::ResizeImportWorkspace(float width, float height)
@@ -153,7 +156,8 @@ void StudioRenderPath::ResizeImportWorkspace(float width, float height)
     place(modelImportSummary_, pad, 174 + viewHeight, viewWidth, 42);
     place(modelImportMaterial_, right + 92, 134, 338, 28);
     if(importMaterials_) {
-        place(importMaterials_->placeOnFloor,right,274,430,28);
+        place(importMaterials_->placeOnFloor,right,274,211,28);
+        place(importStaticObject_,right+219,274,211,28);
         importMaterials_->layout(right,inspectorWidth,footer);
         importMaterials_->held.layout(right,inspectorWidth,footer);
     }
@@ -269,6 +273,8 @@ void StudioRenderPath::SelectImportWorkflow(ImportWorkflow workflow)
         modelImportClip_.SetSelected(modelImportClip_.GetSelected());
     }
     if(workflow==ImportWorkflow::Player && importWorkflow_!=workflow)modelImportRole_.SetSelectedWithoutCallback(0);
+    if (workflow != importWorkflow_ || workflow == ImportWorkflow::None)
+        importStaticObject_.SetCheck(workflow == ImportWorkflow::Static && !modelImportFromProjectile_);
     importWorkflow_ = workflow;
     importPage_ = ImportPage::Model;
     if (!modelImportFromProjectile_) {
@@ -358,6 +364,7 @@ void StudioRenderPath::LayoutImportWorkspace()
     if(pose && mapEditingClip_)for(auto* b:{&poseCompare_,&poseReset_,&poseSave_,&poseLoad_})b->SetVisible(false);
     for (auto& field : importTransformFields_) field.SetVisible(model);
     importResetTransform_.SetVisible(model);
+    importStaticObject_.SetVisible(model && (importWorkflow_ == ImportWorkflow::Static || importWorkflow_ == ImportWorkflow::Animated));
     importMaterials_->placeOnFloor.SetVisible(model && (importWorkflow_ == ImportWorkflow::Static || importWorkflow_ == ImportWorkflow::Animated));
     importMaterials_->weaponEditor.SetText("Add to Library and open in Weapon Editor...");
     importMaterials_->weaponEditor.SetVisible(model && importWorkflow_==ImportWorkflow::Player);

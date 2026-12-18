@@ -1,4 +1,5 @@
 #include "StudioApplication.h"
+#include "renegade/bridge/StaticObjectService.h"
 #include "StudioTheme.h"
 #include <filesystem>
 
@@ -49,6 +50,31 @@ namespace renegade::studio
             ApplyRenderToggle(RenderToggle::VerticalSync, args.bValue);
         });
         renderWorkspacePanel_.AddWidget(&renderVerticalSync_);
+
+        renderParallelRendering_.Create("Parallel rendering: ");
+        renderParallelRendering_.SetTooltip(
+            "Share shadow and river work across CPU cores in large levels. "
+            "Prepare water and reflection shaders earlier when possible. "
+            "Test Game also chooses a worker count on supported hybrid CPUs. "
+            "Untick for compatibility. Quality and VSync stay unchanged. Saved with the level.");
+        renderParallelRendering_.OnClick([this](const wi::gui::EventArgs& args)
+        {
+            ApplyRenderToggle(RenderToggle::ParallelRendering, args.bValue);
+        });
+        renderWorkspacePanel_.AddWidget(&renderParallelRendering_);
+        detectStaticObjects_.Create("Detect Static Objects");
+        detectStaticObjects_.SetText("Detect Static Objects");
+        detectStaticObjects_.SetTooltip("Mark eligible unclassified scenery in this level. Existing choices are kept. Undo reverses the entire operation.");
+        detectStaticObjects_.OnClick([this](const wi::gui::EventArgs&)
+        {
+            if (!session_) return;
+            auto cmd = std::make_unique<bridge::StaticObjectCommand>(session_->Scenes().GetScene());
+            const auto count = cmd->Count();
+            if (!count) studioChrome_.SetStatusText("No new static objects detected");
+            else if (session_->Commands().Execute(std::move(cmd)))
+                studioChrome_.SetStatusText("Marked " + std::to_string(count) + " static objects. Undo to revert.");
+        });
+        renderWorkspacePanel_.AddWidget(&detectStaticObjects_);
 
         createSection(
             renderImageLabel_,
@@ -419,6 +445,8 @@ namespace renegade::studio
 
         title(renderWorkspaceTitle_);
         full(renderVerticalSync_);
+        full(renderParallelRendering_);
+        full(detectStaticObjects_);
         section(renderImageLabel_);
         full(renderTonemap_);
         full(renderExposure_);
@@ -484,6 +512,7 @@ namespace renegade::studio
 
         const auto state = bridge::CaptureRenderSettings(session_->Scenes().GetScene());
         renderVerticalSync_.SetCheck(state.verticalSyncEnabled);
+        renderParallelRendering_.SetCheck(state.parallelRenderingEnabled);
         renderTonemap_.SetSelectedByUserdataWithoutCallback(
             static_cast<std::uint64_t>(state.tonemap));
         renderExposure_.SetValue(state.exposure);
@@ -838,6 +867,9 @@ namespace renegade::studio
         auto state = bridge::CaptureRenderSettings(session_->Scenes().GetScene());
         switch (toggle)
         {
+        case RenderToggle::ParallelRendering:
+            state.parallelRenderingEnabled = value;
+            break;
         case RenderToggle::VerticalSync:
             state.verticalSyncEnabled = value;
             break;

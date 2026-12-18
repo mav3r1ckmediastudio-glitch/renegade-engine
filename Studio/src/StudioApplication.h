@@ -590,6 +590,7 @@ namespace renegade::studio
         enum class RenderToggle
         {
             VerticalSync,
+            ParallelRendering,
             ColorGrading,
             Bloom,
             EyeAdaptation,
@@ -1071,6 +1072,7 @@ namespace renegade::studio
         SceneInspectorCheckBox sceneObjectMainCamera_;
         SceneInspectorCheckBox sceneObjectReflections_;
         SceneInspectorCheckBox sceneObjectWetmap_;
+        SceneInspectorCheckBox sceneStaticObject_;
         wi::gui::Label playerLabel_;
         wi::gui::Label playerCameraMode_;
         SceneInspectorComboBox playerFirstPersonArms_;
@@ -1404,6 +1406,8 @@ namespace renegade::studio
         wi::gui::Window renderWorkspacePanel_;
         wi::gui::Label renderWorkspaceTitle_;
         SceneInspectorCheckBox renderVerticalSync_;
+        SceneInspectorCheckBox renderParallelRendering_;
+        SceneInspectorButton detectStaticObjects_;
         wi::gui::Label renderImageLabel_;
         SceneInspectorComboBox renderTonemap_;
         SceneInspectorSlider renderExposure_;
@@ -1902,6 +1906,7 @@ namespace renegade::studio
         void DrawRetargetSource(wi::graphics::CommandList) const;
         std::array<wi::gui::TextInputField, 7> importTransformFields_;
         wi::gui::Button importResetTransform_;
+        SceneInspectorCheckBox importStaticObject_;
         void CreateImportRigTools();
         void EnterImportPose();
         void RefreshPoseFields();

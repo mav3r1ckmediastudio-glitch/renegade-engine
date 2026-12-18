@@ -1,6 +1,7 @@
 #pragma once
 #include "renegade/bridge/CommandService.h"
 #include <memory>
+#include <chrono>
 namespace renegade::bridge {
 inline constexpr const char* RiverFlowProfileMetadataKey="renegade.river.flow.v1";
 struct RiverFlowProfile {
@@ -46,6 +47,9 @@ public:
     RiverFlowRenderer(const RiverFlowRenderer&)=delete;
     RiverFlowRenderer& operator=(const RiverFlowRenderer&)=delete;
     void Prepare(wi::scene::Scene&,std::uint64_t revision,float dt,std::uint64_t editRevision=0);
+    // Runtime prepares these consecutively. Studio can edit the scene in between.
+    void PrepareRuntime(wi::scene::Scene&, std::uint64_t revision, float dt,
+        class PlaceableWaterfallRenderer&, std::chrono::steady_clock::time_point& afterWaterfall);
     void Dispatch()const;
     void DrawArrows(wi::ecs::Entity)const;
     void Invalidate();
@@ -62,6 +66,8 @@ public:
     BindingScope Bind()const {return BindingScope(*this);}
 private:
     struct Impl;std::unique_ptr<Impl> impl_;
+    void PrepareImpl(wi::scene::Scene&, std::uint64_t revision, float dt,
+        std::uint64_t editRevision, bool noConnections);
     void Apply()const;void Restore()const;
 };
 }
