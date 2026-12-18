@@ -1,3 +1,28 @@
+# PR 214 offline help verification (18 December 2026)
+
+At preview ab155057708a7e36d9fe20fd6cd4b7feca2a29f1, Studio Debug reported
+two failed CTest entries out of 348. The packaged OBJ import answer was
+missing and the offline workflow suite refused several saved guides.
+Both failures reproduced locally after a fresh index build.
+
+Reviewed StudioApplication.cpp, UnifiedImportWorkspace.inc and
+docs/ARCHITECTURE.md against the previous source. The added Static Object
+controls and performance notes preserve the instructions cited by the
+existing guides. Tools/assistant_knowledge/workflows.json now records
+14 updated UTF-8/LF fingerprints for eight workflows. All 180 evidence
+records were checked. This HANDOFF.md entry records the review. The
+verifier, acceptance limits, tests and native code are unchanged.
+
+Run in the configured Windows build directory
+
+    ctest -C Release --output-on-failure -R "^RenegadeAssistant(PackagedKnowledgeTests|WorkflowSuite)$"
+
+Both tests passed locally after the update, including all 108 workflow
+cases and rejection of stale evidence. Packages built from the earlier
+revision still have the older help data. Regenerate the packaged index
+from this revision for distribution. Await fresh PR checks and owner
+playtesting before merge.
+
 # Performance preview for Windows DX12 (18 December 2026)
 
 Base 24a40affa7f64cba9ff149eb4b28a95a4f33962a.
