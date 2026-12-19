@@ -1,3 +1,54 @@
+# Post-merge maximum-terrain GPU CI recovery (19 December 2026)
+
+Base main: `872ff43ea397ceb8093b59258b3c3b37c26c696d`.
+Test-registration correction: `4b70ca4dfeed33b5354e1caf40eafc462ac92328`, `Tests/CMakeLists.txt`.
+This handoff entry records the correction and verification limits.
+
+Studio push run 50401594379 initially failed Release 155505206703
+during a network checkout. The one authorised job retry (155561268821)
+completed checkout, compilation and 362 of 364 tests successfully; one
+audio test was skipped and the source GPU checkpoint timed out at
+600.02 s. Both Windows baseline jobs and Studio Debug passed.
+Release reported Microsoft Basic Render Driver and
+PLAYER_PREVIEW_PRIVATE_TERRAIN_ATLAS_PASS (4356 bindings, three rebuilds,
+authored_terrain_unchanged=1, checkpoint=-2) immediately before timing
+out during the subsequent full-size source render/readback. The other
+maximum GPU checkpoint passed in 561.48 s; the Debug source passed in
+567.94 s. This is evidence of a too-tight hosted GPU deadline, not a
+completed source-render proof. The actual terrain performance of the
+owner's hardware is not measured by hosted WARP.
+
+Give both maximum GPU checkpoint registrations the same bounded
+1200-second deadline previously used for Debug. Neither configuration
+changes the proof executable, fixture setup, SHA256 checks, three
+preview rebuilds, native updates, full-resolution GPU renders, asserted
+terrain sizes or authored-state checks. Maximum CPU/river fixture
+deadlines and every unrelated test remain unchanged. No engine,
+WickedEngine, renderer, visual-quality, or feature exposure changes.
+
+Registration verification on DESIGN with CMake/CTest 4.4.4 used the
+verbatim patched CMake maximum-terrain registration blocks in a
+disposable LANGUAGES NONE CMake project with an imported dummy target:
+`cmake -S <temporary-fixture> -B <temporary-fixture>/build -G "Visual Studio 18 2026"`
+followed by
+`ctest --test-dir <temporary-fixture>/build -C Debug --show-only=json-v1`
+and the identical Release command. A PowerShell assertion checked four
+registrations per configuration, 1200 seconds on both GPU tests,
+the original GPU fixture dependencies, and 1200/600 seconds on the
+Debug/Release CPU setup tests. All eight registrations matched.
+The temporary project was removed. This verifies CTest registration,
+not GPU execution. No clean local Windows build was performed, to avoid
+duplicating large builds on the owner's space-constrained workstation.
+
+Next: verify the four hosted CI jobs on the correction PR, including
+both maximum GPU checkpoints; only then consider merging. A remaining
+failure requires its specific logs and fixture investigation. For an
+already-built matching configuration, isolate the proof with
+`ctest --test-dir BUILD/renegade -C Release -R "^RenegadeMaximumTerrainGPU_source$" --output-on-failure --no-tests=error`
+(CTest automatically runs the required fixture). A future CI caching or
+test-sharding change should preserve exact source identity, shader
+artifacts and all checks; it is separate from this targeted fix.
+
 # PR 214 offline help verification (18 December 2026)
 
 At preview ab155057708a7e36d9fe20fd6cd4b7feca2a29f1, Studio Debug reported

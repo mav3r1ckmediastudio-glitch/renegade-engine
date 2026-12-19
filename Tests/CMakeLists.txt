@@ -529,10 +529,13 @@ if(WIN32)
             TIMEOUT "$<IF:$<CONFIG:Debug>,1200,600>"
             FIXTURES_SETUP "MaximumTerrain_${MAXIMUM_ORDER}")
     endforeach()
-    # Debug WARP rendering can take more than ten minutes on hosted Windows
-    # runners (47069710594, 47075220916). Give just the source and preview
-    # checkpoints more time; preserve fixture dependencies and all assertions.
-    # The wrapper verifies both the scene and executable SHA256 before launch.
+    # Maximum-extent WARP rendering can take more than ten minutes on hosted
+    # Windows in either configuration (Debug: runs 47069710594, 47075220916;
+    # Release: run 50401594379, source timed out at 600.02 s after all three
+    # preview rebuilds passed, preview completed in 561.48 s).
+    # Use the existing 20-minute Debug allowance for both configurations.
+    # Retain the full-resolution renders, fixture dependencies, all assertions,
+    # and scene/executable SHA256 checks. The timeout remains a hard limit.
     foreach(MAXIMUM_CHECKPOINT IN ITEMS source preview)
         if(MAXIMUM_CHECKPOINT STREQUAL "source")
             set(MAXIMUM_FIXTURE_ORDER expanded-first)
@@ -551,7 +554,7 @@ if(WIN32)
                 -P "${CMAKE_CURRENT_SOURCE_DIR}/RunRiverDefaultRecovery.cmake")
         set_tests_properties(RenegadeMaximumTerrainGPU_${MAXIMUM_CHECKPOINT} PROPERTIES
             WORKING_DIRECTORY "$<TARGET_FILE_DIR:RenegadeRiverTerrainFollowProof>"
-            TIMEOUT "$<IF:$<CONFIG:Debug>,1200,600>"
+            TIMEOUT 1200
             FIXTURES_REQUIRED "MaximumTerrain_${MAXIMUM_FIXTURE_ORDER}")
     endforeach()
     add_test(NAME RenegadeTerrainInitializationRecovery
