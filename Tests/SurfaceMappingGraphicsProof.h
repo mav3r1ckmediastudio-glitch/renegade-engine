@@ -1,0 +1,79 @@
+#pragma once
+#include "renegade/bridge/SurfaceMapping.h"
+
+namespace renegade::tests
+{
+    // Two instances share a two-slot mesh. The slots share two corners,
+    // and the lower LOD also references the corners of the first slot.
+    inline bool SurfaceMappingGraphicsProof()
+    {
+        using namespace bridge;
+        auto storage = std::make_unique<wi::scene::Scene>();
+        auto& scene = *storage;
+        const auto stone = scene.Entity_CreateMaterial("Stone");
+        const auto trim = scene.Entity_CreateMaterial("Trim");
+        const auto a = scene.Entity_CreateObject("Wall A");
+        const auto b = scene.Entity_CreateObject("Wall B");
+        const auto id = wi::ecs::CreateEntity();
+        auto& mesh = scene.meshes.Create(id);
+        mesh.vertex_positions={{0,0,0},{1,0,0},{0,1,0},{1,1,0}};
+        mesh.vertex_normals.resize(4,XMFLOAT3(0,0,1));
+        mesh.vertex_tangents.resize(4,XMFLOAT4(1,0,0,1));
+        mesh.vertex_uvset_0={{0,0},{1,0},{0,1},{1,1}};
+        mesh.vertex_uvset_1=mesh.vertex_uvset_0;
+        mesh.indices={0,1,2,1,3,2,0,1,2,1,3,2};
+        mesh.subsets_per_lod=2;
+        for (uint32_t i=0;i<4;++i)
+        {
+            auto& slot=mesh.subsets.emplace_back();
+            slot.materialID=i%2 ? trim : stone;
+            slot.indexOffset=i*3;
+            slot.indexCount=3;
+        }
+        mesh.CreateRenderData();
+        scene.objects.GetComponent(a)->meshID=id;
+        scene.objects.GetComponent(b)->meshID=id;
+        const auto check=[](const wi::scene::MeshComponent& m)
+        {
+            const auto k=m.indices[1];
+            return m.vertex_positions.size()==6 && k>=4 && k==m.indices[7] &&
+                std::abs(m.vertex_uvset_0[k].x-.25f)<1e-5f &&
+                std::abs(m.vertex_uvset_0[k].y+.5f)<1e-5f &&
+                std::abs(m.vertex_tangents[k].y-1.f)<1e-5f &&
+                m.vertex_uvset_1[k].x==1 && m.indices[3]==1 &&
+                m.vertex_uvset_0[1].x==1 && m.vertex_uvset_0[1].y==0;
+        };
+        if (SurfaceMapping::Begin(scene,a,0,trim)) return false;
+        auto edit=SurfaceMapping::Begin(scene,a,0,stone);
+        const XMFLOAT4 base(1,1,0,0), turn(1,1,.25f,.5f);
+        if (!edit || !edit->Preview(scene,base,base,0) || scene.meshes.GetCount()!=1 ||
+            !edit->Preview(scene,base,turn,90)) return false;
+        const auto local=scene.objects.GetComponent(a)->meshID;
+        if (local==id || !check(*scene.meshes.GetComponent(local)) ||
+            scene.objects.GetComponent(b)->meshID!=id ||
+            scene.meshes.GetComponent(id)->vertex_positions.size()!=4 ||
+            scene.meshes.GetComponent(id)->vertex_uvset_0[1].x!=1 ||
+            scene.materials.GetComponent(stone)->texMulAdd.z!=0) return false;
+        SurfaceMappingCommand command(scene,edit);
+        if (!command.TryUndo() || scene.meshes.GetCount()!=1 ||
+            scene.objects.GetComponent(a)->meshID!=id || !command.Execute() ||
+            !check(*scene.meshes.GetComponent(local))) return false;
+        auto next=SurfaceMapping::Begin(scene,a,0,stone);
+        if (!next || !next->Preview(scene,base,{2,2,0,0},0) || scene.meshes.GetCount()!=2 ||
+            !next->Restore(scene) || !check(*scene.meshes.GetComponent(local))) return false;
+
+        wi::Archive archive;
+        scene.Serialize(archive);
+        archive.SetReadModeAndResetPos(true);
+        auto reopened=std::make_unique<wi::scene::Scene>();
+        reopened->Serialize(archive);
+        if (reopened->objects.GetCount()!=2 || reopened->meshes.GetCount()!=2) return false;
+        const auto* first=reopened->meshes.GetComponent(reopened->objects[0].meshID);
+        const auto* second=reopened->meshes.GetComponent(reopened->objects[1].meshID);
+        if (!first || !second || first==second) return false;
+        if (first->vertex_positions.size()==4) std::swap(first,second);
+        return check(*first) && second->vertex_positions.size()==4 &&
+            second->vertex_uvset_0[1].x==1 &&
+            first->subsets[0].materialID==second->subsets[0].materialID;
+    }
+}

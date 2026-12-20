@@ -2,6 +2,7 @@
 #include "renegade/bridge/CreatorTextureWorkflowService.h"
 #include "renegade/bridge/MaterialTextureAssetService.h"
 
+#include "SurfaceMappingGraphicsProof.h"
 #include <WickedEngine.h>
 #include <Windows.h>
 
@@ -229,6 +230,9 @@ int main(int argc, char** argv)
         if (!Require(wi::graphics::GetDevice() != nullptr,
                 "Wicked graphics device was not initialized"))
             exitCode = 4;
+        else if (!Require(renegade::tests::SurfaceMappingGraphicsProof(),
+            "per-object mapping changed a neighbour or failed to round-trip"))
+            exitCode = 6;
         else if (!RunProof(outputRoot))
             exitCode = 5;
     }

@@ -4,36 +4,44 @@
 
 namespace renegade::studio::ui
 {
-    // UV0 is sampled at uv * tiling + offset. Keep the point grabbed with
-    // the mouse at that same sample for the whole stroke, independent of FPS.
     struct TextureDrag
     {
+        enum class Tool { Move, Rotate, Scale };
+        struct Point { float x, y; };
         struct Mapping
         {
-            float u = 1, v = 1, x = 0, y = 0;
+            float u = 1, v = 1, x = 0, y = 0, degrees = 0;
+
+            // The pattern turns with the gesture, so the sampling coordinates
+            // turn the other way. Use the original mesh UV for every stroke.
+            Point Sample(float a, float b) const noexcept
+            {
+                const float r = degrees * .017453292519943295f;
+                const float c = std::cos(r), s = std::sin(r);
+                return {x + c*u*a + s*v*b, y - s*u*a + c*v*b};
+            }
         };
         Mapping start;
-        float u0 = 0, v0 = 0, screenY = 0;
-        bool scaling = false;
+        float u0 = 0, v0 = 0, screenX = 0, screenY = 0;
+        Tool tool = Tool::Move;
         bool held = false;
 
-        void Grab(Mapping mapping, float u, float v, float y, bool scale) noexcept
+        void Grab(Mapping mapping, float u, float v, float x, float y, Tool mode) noexcept
         {
             start = mapping;
             u0 = u;
             v0 = v;
+            screenX = x;
             screenY = y;
-            scaling = scale;
+            tool = mode;
             held = true;
         }
 
-        Mapping At(float u, float v, float y) const noexcept
+        Mapping At(float u, float v, float x, float y, bool snap = false) const noexcept
         {
             Mapping m = start;
-            if (scaling)
+            if (tool == Tool::Scale)
             {
-                // Dragging up enlarges the texture. Clamp the factor once
-                // so the UV aspect ratio and the point under the grab survive.
                 const float low = .01f / std::min(start.u, start.v);
                 const float high = 10.f / std::max(start.u, start.v);
                 if (low > high || low <= 0 || !std::isfinite(low) || !std::isfinite(high))
@@ -41,16 +49,17 @@ namespace renegade::studio::ui
                 const float factor = std::clamp(std::exp2((y - screenY) / 150.f), low, high);
                 m.u *= factor;
                 m.v *= factor;
-                m.x += u0 * (start.u - m.u);
-                m.y += v0 * (start.v - m.v);
             }
-            else
+            else if (tool == Tool::Rotate)
             {
-                m.x += (u0 - u) * start.u;
-                m.y += (v0 - v) * start.v;
+                float delta = (x - screenX) * .5f;
+                if (snap) delta = std::round(delta / 15.f) * 15.f;
+                m.degrees = std::remainder(start.degrees + delta, 360.f);
             }
-            m.x = std::clamp(m.x, -1000.f, 1000.f);
-            m.y = std::clamp(m.y, -1000.f, 1000.f);
+            const auto anchor = start.Sample(u0,v0);
+            const auto next = tool == Tool::Move ? m.Sample(u,v) : m.Sample(u0,v0);
+            m.x += anchor.x - next.x;
+            m.y += anchor.y - next.y;
             return m;
         }
     };

@@ -13,31 +13,49 @@ int main()
     {
         TextureDrag drag;
         const TextureDrag::Mapping start{2.f, 3.f, -.35f, .9f};
-        drag.Grab(start,.2f,.8f,400.f,false);
+        drag.Grab(start,.2f,.8f,0,400.f,TextureDrag::Tool::Move);
         auto near = [](float a,float b) { return std::abs(a-b) < .00001f; };
-        auto moved = drag.At(.4f,.5f,410.f);
+        auto moved = drag.At(.4f,.5f,0,410.f);
         Check(near(.4f*moved.u + moved.x,.2f*start.u + start.x) &&
             near(.5f*moved.v + moved.y,.8f*start.v + start.y),
             "Drag must preserve the original texel under the pointer");
-        auto back = drag.At(.2f,.8f,500.f);
+        auto back = drag.At(.2f,.8f,0,500.f);
         Check(near(back.x,start.x) && near(back.y,start.y),
             "Returning the cursor to the start must not accumulate drift");
-        drag.Grab(moved,.4f,.5f,410.f,false);
-        auto resumed = drag.At(.4f,.5f,410.f);
+        drag.Grab(moved,.4f,.5f,0,410.f,TextureDrag::Tool::Move);
+        auto resumed = drag.At(.4f,.5f,0,410.f);
         Check(near(resumed.x,moved.x) && near(resumed.y,moved.y),
             "Re-grabbing a preview must not reset the mapping");
-        drag.Grab(start,.2f,.8f,400.f,true);
-        auto scaled = drag.At(0,0,250.f);
+        drag.Grab(start,.2f,.8f,0,400.f,TextureDrag::Tool::Scale);
+        auto scaled = drag.At(0,0,0,250.f);
         Check(near(scaled.u,1.f) && near(scaled.v,1.5f) &&
             near(.2f*scaled.u+scaled.x,.2f*start.u + start.x) &&
             near(.8f*scaled.v+scaled.y,.8f*start.v + start.y),
             "Scale must anchor the grabbed UV and keep aspect ratio");
         for (float y : {-3000.f,3000.f})
         {
-            scaled = drag.At(0,0,y);
+            scaled = drag.At(0,0,0,y);
             Check(scaled.u >= .00999f && scaled.v <= 10.00001f &&
                 near(scaled.u/scaled.v,start.u/start.v), "Scale limits changed the aspect ratio");
         }
+        drag.Grab(start,.2f,.8f,100.f,400.f,TextureDrag::Tool::Rotate);
+        const auto turn = drag.At(0,0,280.f,401.f);
+        const auto sample = start.Sample(.2f,.8f);
+        const auto pivot = turn.Sample(.2f,.8f);
+        const auto right = turn.Sample(.7f,.8f);
+        Check(near(turn.degrees,90) && near(pivot.x,sample.x) && near(pivot.y,sample.y) &&
+            near(right.x,pivot.x) && near(right.y,pivot.y-1.f),
+            "A quarter turn must preserve the grab on non-uniform tiling");
+        Check(near(drag.At(0,0,186,0,true).degrees,45) &&
+            near(drag.At(0,0,820,0).degrees,0), "Snapping and full turns");
+        drag.Grab(turn,.2f,.8f,20,20,TextureDrag::Tool::Move);
+        const auto slid = drag.At(.4f,.5f,42,30);
+        const auto follow = slid.Sample(.4f,.5f);
+        Check(near(follow.x,pivot.x) && near(follow.y,pivot.y), "Grab after rotation");
+        drag.Grab(slid,.4f,.5f,20,200,TextureDrag::Tool::Scale);
+        const auto zoom = drag.At(0,0,20,50);
+        Check(near(zoom.Sample(.4f,.5f).x,pivot.x) && near(zoom.Sample(.4f,.5f).y,pivot.y) &&
+            near(zoom.degrees,90) && near(zoom.v,1.5f), "Scale after move and rotation");
     }
     for (int panel = 280; panel <= 520; ++panel)
     {

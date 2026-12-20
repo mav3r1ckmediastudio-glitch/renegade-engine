@@ -1,5 +1,22 @@
 # Architecture
 
+## Object-local texture mapping (20 December 2026)
+
+The Studio mapping tool edits a static object's first UV set for one picked
+material slot across matching levels of detail. A slot can cover multiple
+faces. The shared material, texture resources and remaining slots stay intact.
+A mesh referenced by another object gets a private copy on the first effective
+edit. Corner vertices on slot boundaries are split when their streams can be
+preserved safely. Unsupported meshes fail closed. Rotation updates tangents
+for normal mapping. No Wicked source or scene file format changes are needed.
+
+EngineBridge owns the live mesh edit. Studio feeds it a transform relative to
+the original UVs. Apply records the executed edit once. Cancel and Undo
+restore the previous mapping and mesh sharing. The Inspector's tiling and
+offset sliders apply relative adjustments to an unambiguous object slot.
+For groups or repeated slots use Edit Mapping and grab the desired surface.
+Direct edits of a material entity still change its shared defaults.
+
 ## Static object authoring (18 December 2026)
 
 **Creator workflow.** The Static Object checkbox is on the Model page.

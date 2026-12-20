@@ -74,6 +74,8 @@
 #include "StoryFlowStudioIntegration.h"
 #include "TestLevelRuntimeProcess.h"
 
+namespace renegade::bridge { class SurfaceMapping; }
+
 namespace renegade::studio
 {
     class StudioRenderPath : public wi::RenderPath3D_PathTracing
@@ -1118,15 +1120,19 @@ namespace renegade::studio
         SceneInspectorButton mappingEdit_, mappingCancel_;
         struct MappingSession
         {
-            bool active = false, scale = false, offSurface = false;
+            bool active = false, offSurface = false, unsupported = false;
+            ui::TextureDrag::Tool tool = ui::TextureDrag::Tool::Move;
             wi::ecs::Entity owner = wi::ecs::INVALID_ENTITY;
             wi::ecs::Entity material = wi::ecs::INVALID_ENTITY;
             wi::ecs::Entity object = wi::ecs::INVALID_ENTITY;
             int subset = -1;
             std::uint64_t revision = 0;
-            XMFLOAT4 original{}, preview{};
+            ui::TextureDrag::Mapping original{}, preview{};
+            std::shared_ptr<bridge::SurfaceMapping> surface;
             ui::TextureDrag drag;
         } mapping_;
+        std::shared_ptr<bridge::SurfaceMapping> sliderMapping_;
+        bool localMappingSlider_ = false;
         StudioColourWheel materialWheel_;
         SceneInspectorButton materialApply_, materialCancel_;
         bool materialWheelOpen_ = false;
