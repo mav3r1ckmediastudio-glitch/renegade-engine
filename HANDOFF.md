@@ -1,3 +1,18 @@
+# Studio material sphere gallery (20 December 2026)
+
+Local branch `feature/studio-ui-refresh-20261220`, base `68da75a`, implementation `504a6be24ca0681f4082182b205c287adf5120e6`. This follow-up only updates HANDOFF.md. This is a preview. The [existing scene save issue](docs/Renegade-Scene-Save-Issue.md) remains open. The gallery never invokes a save or changes a material.
+
+- `Studio/src/RenegadeStudioChrome.cpp` and `Studio/src/RenegadeStudioChrome.h` add a transient Materials tab beside Asset Browser. Hover enlarges a sample and clicking pins it for comparison. The wheel moves between rows. `Studio/src/StudioApplication.cpp` retains the four existing preference keys and restores this temporary view to Assets after restart. The individual texture replacement workflow stays available.
+- `Studio/src/StudioMaterialGallery.h`, `Studio/shaders/RenegadeMaterialSphere.hlsl` and `Studio/CMakeLists.txt` supply the visible grid, GPU shading and shader deployment. `docs/FEATURE_MATRIX.csv` records the feature. The gallery reads live material state and texture views for the visible cells plus the large sample. Fixed lighting approximates PBR shading. Per-object vertex colours, custom shader effects, extra UV sets, animated decals and specialised material models may differ from the scene.
+
+Local evidence on Windows x64 DX12 using the same isolated Release Ninja build described below.
+
+1. `python sphereBase.py`, `python sphereChrome.py` and `python sphereQA.py` prepared temporary capture builds outside the checkout. `.\build.cmd` ran `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe`. Staged the HLSL file in Content/shaders manually for the cached build. The CMake deployment rule was reviewed but packaging and full CI were not run.
+2. Ran `.\RenegadeStudio.exe dx12 character-texture-review` from Studio with RENEGADE_G4_STUDIO_TEST_PROJECT set to a fresh exterior test scene copy and RGUI_PROBE set to spheres and then gallery. Both exited 0. Inspected native 1920 x 1009 captures with 638 real scene material records. Scripted pointer coordinates exercised scroll and preview selection in 238 and 340 px drawers. No scene save or physical mouse automation. `Get-FileHash` confirmed the scene still matched the intact source SHA-256 below. Separately extracted the Grid struct and ran `g++ -std=c++17 -Wall material-grid.cpp -o material-grid` and `./material-grid` in a scratch directory. All 168 layout and hit coverage cases passed.
+3. Restored normal sources, settings and entry point, reran `.\build.cmd`, `.\Studio\RenegadeStudioUiPolicyTests.exe` and from Studio `.\RenegadeStudio.exe dx12 startup-smoke`. All passed. Verified the final binary contains no RGUI_PROBE and source and shader bytes matched the checkout. Ran the same ten CMake source contracts and EditorPointLookupWorkProbe as below. All passed, as did `git diff --cached --check`.
+
+Next verify physical input at different DPI settings and the installed shader in an independently packaged preview. No release or upstream changes.
+
 # Studio Materials Inspector preview (20 December 2026)
 
 Branch `feature/studio-ui-refresh-20261220`. Base `1ae6c8a63c6f799b73f7b983636c01ae8aa93869`. Implementation `1e5e77e2503917a6675ead0abf5eff2ece1ee408`. This follow-up only updates HANDOFF.md. Local preview only. No release, main branch, upstream or serialization changes.
