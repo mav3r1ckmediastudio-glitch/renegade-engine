@@ -1,3 +1,20 @@
+# Studio scene workspace preview (20 December 2026)
+
+Local branch `feature/studio-ui-refresh-20261220`, base `bd25930e5f9888f342952a7166a7a637c8ccde14`, implementation `1bc4bdc5f04fb9999e1adf0ad38f141cadcb79af`. This follow-up changes HANDOFF.md only. No release or upstream change.
+
+- Studio/src/RenegadeStudioChrome.cpp and .h, RenegadePhysicsLabStudioChrome.cpp, StudioApplication.cpp, StudioTheme.h, StudioButtonVisual.h and StudioUiPolicy.h. First-run panel widths, readable scene labels, real search field, icon-backed hierarchy and drawer, labelled Test Game where space permits, charcoal panels and outlined primary buttons. Category counts come from the supplied row snapshot. Deeply nested rows use the same bounded indent for clicks and drawing.
+- Tests/StudioUiPolicyTests.cpp and Tests/SceneUiGate3SourceContract.cmake. Width checks cover 1024 through 3840 logical px. The existing preference format, drawer behaviour, feature exposure, gameplay, serialized scenes and renderer are unchanged.
+
+Local Windows x64 Release DX12 checks on a copy of exterior test scene. Commands below use the dedicated preview build directory or the source checkout as appropriate. The preview reuses the matching cached engine and bridge libraries and MSVC Release Ninja rules. This was an incremental Studio build with packaging disabled. The temporary capture harness is outside the branch.
+
+1. `python prepare.py`, `.\build.cmd` (VS x64, `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe`) and `.\Studio\RenegadeStudioUiPolicyTests.exe` passed. `RenegadeEditorPointLookupFocusedTests.exe` from the unchanged engine build printed EditorPointLookupWorkProbe PASS.
+2. From the checkout, `$repo=(Get-Location).Path; Get-ChildItem Tests\*SourceContract.cmake | Where-Object Name -match 'SceneUi|PointLookup|MarkerIcons|InspectorMigration|DisclosurePolicy|Phase5Gate4' | ForEach-Object { cmake "-DRENEGADE_SOURCE_DIR=$repo" -P $_.FullName }` passed all ten contracts. `git diff --cached --check` passed.
+3. Capture only, in the disposable build copy, `python probe.py` then `.\build.cmd`. From its Studio directory, with RENEGADE_G4_STUDIO_TEST_PROJECT set to the copied project and RGUI_PROBE set to base, refresh or custom, run `.\RenegadeStudio.exe dx12 character-texture-review`. The harness used the active Studio render path, warmed up for 180 frames and timed 480 frames using QPC. Both compared runs had 8701 objects, eye (108,101,-137), VSync on, 1920 x 1009 and drawer closed. Base 1240 x 851, 74.66 fps, p95 13.5161 ms. Refresh 1388 x 851, 74.97 fps, p95 13.5204 ms. The 11.94% viewport area increase is measured. VSync prevents conclusions about uncapped performance. Inspected the native captures. The existing cyan world markers still obscure parts of this exterior.
+4. A separate launch with isolated Saved/RenegadeStudio.ini seeded with the existing workspace preference bits for 287 / 341 / 264 px and drawer_open true restored bounds (287,98)-(1579,685) exactly. Inspected the open browser and restored the temporary preferences. Splitter input and writing new settings were not exercised interactively.
+5. Restored the original entry point with `tar -xf src.zip Studio/src/main_Windows.cpp`, touched the timestamp, ran `.\build.cmd` and verified main_Windows.cpp recompiled and Studio relinked. The executable contains no RGUI_PROBE. UI policy checks and `.\RenegadeStudio.exe dx12 startup-smoke` returned 0. Compared the built sources with the checkout.
+
+Next step is owner review at full size, then validate the shared colours on other workspaces, compact layouts, splitter drag/restart and real Test Game input. Keep the planned PBR Inspector, texture picker/drop targets, Basic/Advanced controls and material previews in a separate change. Full CI, packaged distribution and independent exact-commit verification are outstanding. Follow docs/VERIFICATION_CHECKLIST.md before release.
+
 # Post-merge maximum-terrain GPU CI recovery (19 December 2026)
 
 Base main: `872ff43ea397ceb8093b59258b3c3b37c26c696d`.
