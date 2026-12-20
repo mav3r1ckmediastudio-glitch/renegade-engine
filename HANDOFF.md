@@ -1,3 +1,17 @@
+# Studio viewport texture mapping (20 December 2026)
+
+Local preview on `feature/studio-ui-refresh-20261220`, base `f2305f7`, implementation `701fd44c691a02fd70a347bdb853083aaae54461`. This follow-up only changes HANDOFF.md.
+
+- `Studio/src/Phase5Gate4MaterialInspector.cpp` and `Studio/src/S1BInspectorSectionMigration.cpp` expose Materials > Edit Mapping. Hold LMB on the selected surface to move the material, lift to re-grab, use R for anchored scale or W for move. Enter/Apply commits a single undoable command. Esc/Cancel restores the original. A shared material affects all its users.
+- `Studio/src/StudioTextureDrag.h` implements the mapping maths. `Studio/src/StudioApplication.cpp` and `Studio/src/StudioApplication.h` handle viewport input and suppress competing tools. `Tests/StudioUiPolicyTests.cpp` covers drag and scale behaviour. `docs/FEATURE_MATRIX.csv` tracks REN-MAT-UI-003.
+
+Windows x64 DX12 local verification used the isolated Release preview build described below. The incremental build reused the engine and bridge libraries.
+
+- Ran `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe`. Ran `RenegadeStudio.exe dx12 character-texture-review` with a temporary scripted gesture harness on a disposable exterior test scene copy. A 30-step drag and a single fast drag produced identical offsets on test wall 02 after switching picking to the unjittered camera. Scaling to 0.5 tiling held the grabbed point fixed. Checked selection and object transform, release over UI, one edit on Apply, Undo, Redo, cancellation and selection change. The scene file hash stayed unchanged.
+- Removed the harness and rebuilt. `RenegadeStudioUiPolicyTests.exe`, `RenegadeEditorPointLookupFocusedTests.exe` and `RenegadeStudio.exe dx12 startup-smoke` passed. Ran `cmake -DRENEGADE_SOURCE_DIR=<checkout> -P <contract>` on the ten Tests/*SourceContract.cmake files matching SceneUi, PointLookup, MarkerIcons, InspectorMigration, DisclosurePolicy or Phase5Gate4. All passed, as did `git diff --cached --check`.
+
+Static UV0 only. No rotation, geometry changes, new serialization or runtime changes. The [existing scene save issue](docs/Renegade-Scene-Save-Issue.md) remains open. Use disposable copies. Did not save or reload exterior test scene. Before release, check physical mouse input and DPI scaling, verify persistence on a safe fixture, and run the full checklist and CI on the candidate commit.
+
 # Studio material sphere gallery (20 December 2026)
 
 Local branch `feature/studio-ui-refresh-20261220`, base `68da75a`, implementation `504a6be24ca0681f4082182b205c287adf5120e6`. This follow-up only updates HANDOFF.md. This is a preview. The [existing scene save issue](docs/Renegade-Scene-Save-Issue.md) remains open. The gallery never invokes a save or changes a material.
