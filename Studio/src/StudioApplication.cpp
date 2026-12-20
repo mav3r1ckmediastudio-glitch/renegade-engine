@@ -3547,7 +3547,9 @@ namespace renegade::studio
         {
             if (tab >= 0)
             {
-                lastDrawerTab_ = tab;
+                // The material gallery is a transient view. Keep the existing four
+                // workspace preference keys and reopen on Assets next session.
+                lastDrawerTab_ = tab == 4 ? 0 : tab;
             }
             if (tab == 0)
             {

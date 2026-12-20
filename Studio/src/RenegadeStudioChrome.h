@@ -561,6 +561,7 @@ namespace renegade::studio
         int hoveredSplitter_ = 0;
         int activeTool_ = 1;
         int activeBottomTab_ = -1;
+        std::shared_ptr<struct StudioMaterialGallery> materialGallery_;
         int HitMenuItem(const XMFLOAT4& pointer) const noexcept;
         void InvokeMenuItem(int menu,int item);
         ui::ReleaseAction menuGesture_;

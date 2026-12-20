@@ -1,4 +1,5 @@
 #include "RenegadeStudioChrome.h"
+#include "StudioMaterialGallery.h"
 #include "StudioButtonVisual.h"
 #include <algorithm>
 #include <array>
@@ -14,6 +15,17 @@ namespace
     constexpr float TopBarHeight = 64.0f;
     constexpr float SceneTabsHeight = 34.0f;
     constexpr float BottomTabsHeight = 32.0f;
+    struct DrawerTab { int id; const char* title; const char* icon; float width; };
+    constexpr DrawerTab DrawerTabs[] = {
+        {0, "Asset Browser", "assets", 124.f}, {4, "Materials", "render", 102.f},
+        {1, "Console", "note", 83.f}, {2, "Output", "layers", 76.f},
+        {3, "Diagnostics", "validate", 112.f}
+    };
+    constexpr float TabWidth(const DrawerTab& tab, float available)
+    {
+        return available >= 536.f ? tab.width : available >= 423.f ? tab.width - 22.f :
+            std::max(1.f, (available - 34.f) / 5.f);
+    }
     constexpr float StatusBarHeight = 28.0f;
     constexpr float PanelHeaderHeight = 43.0f;
     constexpr float HierarchyRowHeight = 28.0f;
@@ -1319,10 +1331,12 @@ namespace renegade::studio
         const int tab,
         const bool notify)
     {
-        const int next = std::clamp(tab, -1, 3);
+        const int next = std::clamp(tab, -1, 4);
         if (next != activeBottomTab_)
         {
             activeBottomTab_ = next;
+            if (next == 4 && !materialGallery_)
+                materialGallery_ = std::make_shared<StudioMaterialGallery>();
             ResetDisclosureState();
         }
         if (notify && drawerChanged_)
@@ -1840,6 +1854,14 @@ namespace renegade::studio
             pointerConsumed_ = true;
         }
 
+        if (activeBottomTab_ == 4 && materialGallery_ && !resizingPanel_ && !HasOpenMenuPopup())
+        {
+            materialGallery_->Update(hierarchyWidth_, drawerEdge, inspectorEdge-hierarchyWidth_,
+                drawerHeight_, layoutPointer, wi::input::Press(wi::input::MOUSE_BUTTON_LEFT));
+            if (layoutPointer.y >= drawerEdge && layoutPointer.y < bottomTabsEdge &&
+                layoutPointer.x >= hierarchyWidth_ && layoutPointer.x < inspectorEdge)
+                pointerConsumed_ = true;
+        }
         if (activeBottomTab_ == 0 && PickingTexture()) UpdateTextureSamples();
         if (activeBottomTab_ == 0 && std::abs(layoutPointer.z) > 0.1f)
         {
@@ -2136,13 +2158,12 @@ namespace renegade::studio
                     consumed = true;
                     drawerTabInteraction = true;
                 }
-                constexpr std::array<const char*, 4> tabs = {
-                    "Asset Browser", "Console", "Output", "Diagnostics"};
                 float tabX = hierarchyWidth_;
-                for (int index = 0; !drawerTabInteraction && index < 4; ++index)
+                for (const auto& tab : DrawerTabs)
                 {
-                    const float tabWidth =
-                        std::string(tabs[index]).size() * 7.2f + 31.0f;
+                    if (drawerTabInteraction) break;
+                    const float tabWidth = TabWidth(tab, inspectorX - hierarchyWidth_);
+                    const int index = tab.id;
                     if (x >= tabX && x < tabX + tabWidth)
                     {
                         SetActiveBottomTab(
@@ -2972,8 +2993,8 @@ namespace renegade::studio
             DrawRect(
                 hierarchyWidth_, drawerTop,
                 inspectorX - hierarchyWidth_, 1.0f, Border, cmd);
-            constexpr std::array<const char*, 4> drawerTitles = {
-                "PROJECT ASSETS", "CONSOLE", "BUILD OUTPUT", "DIAGNOSTICS"};
+            constexpr std::array<const char*, 5> drawerTitles = {
+                "PROJECT ASSETS", "CONSOLE", "BUILD OUTPUT", "DIAGNOSTICS", "Scene materials"};
             DrawText(
                 activeBottomTab_ == 0 && PickingTexture()
                     ? "Textures  /  " + textureTarget_ : std::string(drawerTitles[activeBottomTab_]),
@@ -2995,6 +3016,11 @@ namespace renegade::studio
             if (activeBottomTab_ == 0)
             {
                 RenderAssetBrowser(drawerTop, inspectorX, cmd);
+            }
+            else if (activeBottomTab_ == 4 && materialGallery_)
+            {
+                materialGallery_->Draw(hierarchyWidth_, drawerTop, inspectorX-hierarchyWidth_,
+                    drawerHeight_, width_, height_, cmd);
             }
             else if (activeBottomTab_ == 2)
             {
@@ -3066,32 +3092,22 @@ namespace renegade::studio
             1.0f,
             Border,
             cmd);
-        constexpr const char* drawerIcons[] = {"assets", "note", "layers", "validate"};
-        float bottomX = hierarchyWidth_ + 15.0f;
-        int tabIndex = 0;
-        for (const char* tab : {
-                 "Asset Browser", "Console", "Output", "Diagnostics"})
+        const float available = inspectorX - hierarchyWidth_;
+        float bottomX = hierarchyWidth_;
+        for (const auto& tab : DrawerTabs)
         {
-            if (activeBottomTab_ == tabIndex)
-            {
-                DrawRect(
-                    bottomX - 7.0f, bottomTabsTop,
-                    std::string(tab).size() * 7.2f + 18.0f,
-                    2.0f, Forge, cmd);
-            }
-            icons::Draw(drawerIcons[tabIndex], bottomX - 8.f, bottomTabsTop + 8.f,
-                16.f, activeBottomTab_ == tabIndex ? theme::AccentHover : Muted, cmd);
-            DrawText(tab, bottomX + 12.f, bottomTabsTop + 9.f,
-                SceneChromeSmallTextSize, activeBottomTab_ == tabIndex ? TextStrong : TextSecondary, cmd);
-            bottomX += std::string(tab).size() * 7.2f + 31.0f;
-            DrawRect(
-                bottomX - 16.0f,
-                bottomTabsTop,
-                1.0f,
-                BottomTabsHeight,
-                BorderSoft,
-                cmd);
-            ++tabIndex;
+            const float tabWidth = TabWidth(tab, available);
+            const bool active = activeBottomTab_ == tab.id;
+            if (active)
+                DrawRect(bottomX+6, bottomTabsTop, tabWidth-12, 2.f, Forge, cmd);
+            if (available >= 536.f || available < 423.f)
+                icons::Draw(tab.icon, bottomX+(available < 423.f ? (tabWidth-16)*.5f : 7.f),
+                    bottomTabsTop+8,16.f,active ? theme::AccentHover : Muted,cmd);
+            if (available >= 423.f)
+                DrawText(tab.title,bottomX+(available >= 536.f ? 27.f : 6.f),bottomTabsTop+9,
+                    SceneChromeSmallTextSize,active ? TextStrong : TextSecondary,cmd);
+            bottomX += tabWidth;
+            DrawRect(bottomX-1,bottomTabsTop,1.f,BottomTabsHeight,BorderSoft,cmd);
         }
         DrawText(
             activeBottomTab_ >= 0 ? "▼" : "▲",

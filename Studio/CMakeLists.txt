@@ -308,6 +308,9 @@ add_custom_command(
         "${CMAKE_SOURCE_DIR}/WickedEngine/Content/models/cube.wiscene"
         "$<TARGET_FILE_DIR:RenegadeStudio>/Content/cube.wiscene"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/shaders/RenegadeMaterialSphere.hlsl"
+        "$<TARGET_FILE_DIR:RenegadeStudio>/Content/shaders/RenegadeMaterialSphere.hlsl"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_CURRENT_SOURCE_DIR}/shaders/RenegadeGridVS.hlsl"
         "$<TARGET_FILE_DIR:RenegadeStudio>/Content/shaders/RenegadeGridVS.hlsl"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
