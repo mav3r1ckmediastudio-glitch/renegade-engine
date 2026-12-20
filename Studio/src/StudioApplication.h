@@ -17,6 +17,7 @@
 #include <map>
 #include "ModelImportPreview.h"
 #include "LightPickerWindow.h"
+#include "StudioColourWheel.h"
 #include "ParticlePickerWindow.h"
 #include "renegade/bridge/PlayerCameraPreviewService.h"
 #include <cstdint>
@@ -761,6 +762,11 @@ namespace renegade::studio
             MaterialField field,
             float value) noexcept;
         void ChooseSelectedMaterialTexture(bridge::MaterialTextureSlot slot);
+        void ImportMaterialMap(bridge::MaterialTextureSlot slot, const std::string& path);
+        bool UseBrowserTexture(const bridge::AssetCatalogueEntry* entry, float x, float y);
+        void OpenMaterialMap(std::size_t index);
+        void FinishMaterialColour(bool apply);
+        void ResetMaterialDrafts();
         void ClearSelectedMaterialTexture(bridge::MaterialTextureSlot slot);
         bool CommitSelectedEnvironmentProbe(
             const bridge::EnvironmentProbeState& state);
@@ -1098,6 +1104,17 @@ namespace renegade::studio
         SceneInspectorSlider playerGravityFactor_;
         SceneInspectorSlider playerMinimumPitch_;
         SceneInspectorSlider playerMaximumPitch_;
+        std::array<MaterialSampleButton, 3> materialMapButtons_;
+        MaterialSampleButton materialColour_;
+        SceneInspectorCheckBox materialAdvanced_;
+        StudioColourWheel materialWheel_;
+        SceneInspectorButton materialApply_, materialCancel_;
+        bool materialWheelOpen_ = false;
+        bool materialColourEdited_ = false;
+        std::size_t materialMapIndex_ = 0;
+        wi::ecs::Entity materialDraftOwner_ = wi::ecs::INVALID_ENTITY;
+        wi::ecs::Entity materialDraftTarget_ = wi::ecs::INVALID_ENTITY;
+        std::uint64_t materialDraftRevision_ = 0;
         wi::gui::Label materialLabel_;
         SceneInspectorComboBox materialSelector_;
         SceneInspectorComboBox materialShaderType_;

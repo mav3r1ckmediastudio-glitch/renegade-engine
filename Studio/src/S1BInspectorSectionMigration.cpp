@@ -435,6 +435,7 @@ namespace renegade::studio
                     std::string(layout.expanded ? "-  " : "+  ") + "MATERIALS");
                 if (!layout.expanded)
                 {
+                    ResetMaterialDrafts();
                     SetS1BMaterialContentVisible(false);
                     return;
                 }
@@ -951,6 +952,12 @@ namespace renegade::studio
         }
         if (!visible)
         {
+            for (auto& tile : materialMapButtons_) tile.SetVisible(false);
+            materialColour_.SetVisible(false);
+            materialAdvanced_.SetVisible(false);
+            materialWheel_.SetVisible(false);
+            materialApply_.SetVisible(false);
+            materialCancel_.SetVisible(false);
             for (auto& widget : materialTextureAssign_) widget.SetVisible(false);
             for (auto& widget : materialTextureClear_) widget.SetVisible(false);
         }
@@ -1015,6 +1022,15 @@ namespace renegade::studio
             static_cast<wi::gui::Widget*>(&materialInteriorRotation_)})
         {
             offset(*widget);
+        }
+        for (auto& tile : materialMapButtons_) offset(tile);
+        offset(materialColour_);
+        offset(materialAdvanced_);
+        if (materialWheelOpen_)
+        {
+            offset(materialWheel_);
+            offset(materialApply_);
+            offset(materialCancel_);
         }
         for (auto& widget : materialTextureAssign_) offset(widget);
         for (auto& widget : materialTextureClear_) offset(widget);
@@ -1092,6 +1108,12 @@ namespace renegade::studio
             : studioChrome_.IsAudioWorkspaceActive() ? 5
             : studioChrome_.IsPhysicsLabActive() ? 6
             : 16 + studioChrome_.ActiveBottomTab();
+        // Opening the asset drawer must keep the selected material drop targets
+        // visible. Preserve every other workspace's existing reset behaviour.
+        const bool materialDrawer = inspectorSectionRegistry_.IsExpanded("materials") &&
+            ((viewToken == 16 && inspectorDisclosureViewToken_ == 15) ||
+             (viewToken == 15 && inspectorDisclosureViewToken_ == 16));
+        if (materialDrawer) inspectorDisclosureViewToken_ = viewToken;
         if (selectionRevision != inspectorDisclosureSelectionRevision_ ||
             viewToken != inspectorDisclosureViewToken_)
         {

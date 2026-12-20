@@ -220,6 +220,12 @@ foreach(token IN ITEMS
     "SHADERTYPE_WATER"
     "SHADERTYPE_INTERIORMAPPING"
     "CreatorTextureWorkflowService"
+    "materialAdvanced_.SetCheck(false)"
+    "materialApply_.SetAccentOutlineStyle(true)"
+    "session_->Selection().SelectedEntity() != materialDraftOwner_"
+    "session_->Scenes().Revision() != materialDraftRevision_"
+    "materialInspectorEntity_ != materialDraftTarget_"
+    "materialMapButtons_[index].Contains(x, y)"
     "PrepareMaterialTextureAsset")
     string(FIND "${studio_material_text}" "${token}" found)
     if(found EQUAL -1)
@@ -230,4 +236,18 @@ endforeach()
 string(FIND "${studio_cmake_text}" "src/Phase5Gate4MaterialInspector.cpp" material_ui_wired)
 if(material_ui_wired EQUAL -1)
     message(FATAL_ERROR "Gate 4 material Inspector is not wired into RenegadeStudio")
+endif()
+
+# An unregistered image has no stable ID. Its drop must resolve by path
+# before routing to the correct map on the currently selected material.
+file(READ "${RENEGADE_SOURCE_DIR}/Studio/src/RenegadeStudioChromeAssets.cpp" asset_source)
+string(FIND "${asset_source}" "void CreatorAssetStudioChrome::OnCreatorAssetDropped(" drop_start)
+if(drop_start EQUAL -1)
+    message(FATAL_ERROR "Missing Studio asset drop handler")
+endif()
+string(SUBSTRING "${asset_source}" ${drop_start} -1 drop_body)
+string(FIND "${drop_body}" "materialTextureAction(&*selected, x, y)" apply_slot)
+string(FIND "${drop_body}" "entry.projectRelativePath == path" match_file)
+if(match_file EQUAL -1 OR apply_slot EQUAL -1 OR match_file GREATER apply_slot)
+    message(FATAL_ERROR "The texture drop handler must resolve the dragged file by path")
 endif()

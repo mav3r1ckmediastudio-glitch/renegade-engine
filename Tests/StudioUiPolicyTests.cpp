@@ -9,6 +9,15 @@ static void Check(bool condition, const char* message)
 }
 int main()
 {
+    for (int panel = 280; panel <= 520; ++panel)
+    {
+        const float content = InspectorContentWidth(float(panel), 20.f);
+        const float side = MaterialTileSide(content);
+        Check(side >= 70.f && MaterialTileLeft(content, 0) == 12.f &&
+            MaterialTileLeft(content, 1) - 12.f - side >= 5.99f &&
+            MaterialTileLeft(content, 2) + side <= 12.f + content + .01f,
+            "Material tiles must stay clear of neighbours and the scroll bar");
+    }
     const auto hd = DefaultScenePanels(1920.f);
     Check(hd.hierarchy == 236.f && hd.inspector == 296.f,
         "Full HD initial layout should reserve 1388 pixels for the scene");

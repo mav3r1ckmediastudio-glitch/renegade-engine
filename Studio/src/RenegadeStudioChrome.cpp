@@ -1840,13 +1840,14 @@ namespace renegade::studio
             pointerConsumed_ = true;
         }
 
+        if (activeBottomTab_ == 0 && PickingTexture()) UpdateTextureSamples();
         if (activeBottomTab_ == 0 && std::abs(layoutPointer.z) > 0.1f)
         {
             const float drawerTop = bottomTabsEdge - drawerHeight_;
             const float bodyTop = drawerTop + 79.0f;
             const float bodyBottom = bottomTabsEdge - 6.0f;
             const float browserWidth = inspectorEdge - hierarchyWidth_;
-            const float folderPaneWidth = assetBrowserFoldersVisible_
+            const float folderPaneWidth = AssetBrowserFoldersVisible()
                 ? std::clamp(browserWidth * 0.28f, 190.0f, 270.0f)
                 : 28.0f;
             if (layoutPointer.y >= bodyTop &&
@@ -1855,7 +1856,7 @@ namespace renegade::studio
                 layoutPointer.x < inspectorEdge)
             {
                 const bool up = layoutPointer.z > 0.0f;
-                if (assetBrowserFoldersVisible_ &&
+                if (AssetBrowserFoldersVisible() &&
                     layoutPointer.x < hierarchyWidth_ + folderPaneWidth)
                 {
                     const std::size_t capacity = static_cast<std::size_t>(
@@ -2171,13 +2172,13 @@ namespace renegade::studio
                 y >= drawerTop + 43.0f && y < bottomTabsTop)
             {
                 const float browserWidth = inspectorX - hierarchyWidth_;
-                const float folderPaneWidth = assetBrowserFoldersVisible_
+                const float folderPaneWidth = AssetBrowserFoldersVisible()
                     ? std::clamp(browserWidth * 0.28f, 190.0f, 270.0f)
                     : 28.0f;
                 const float bodyTop = drawerTop + 79.0f;
                 const float bodyBottom = bottomTabsTop - 6.0f;
 
-                if (x >= hierarchyWidth_ + 13.0f &&
+                if (!PickingTexture() && x >= hierarchyWidth_ + 13.0f &&
                     x < hierarchyWidth_ + 35.0f &&
                     y >= drawerTop + 47.0f && y < drawerTop + 70.0f)
                 {
@@ -2185,7 +2186,7 @@ namespace renegade::studio
                         !assetBrowserFoldersVisible_;
                     consumed = true;
                 }
-                else if (assetBrowserFoldersVisible_ &&
+                else if (AssetBrowserFoldersVisible() &&
                     x < hierarchyWidth_ + folderPaneWidth &&
                     y >= bodyTop && y < bodyBottom)
                 {
@@ -2334,25 +2335,16 @@ namespace renegade::studio
         const float bodyTop = drawerTop + 79.0f;
         const float bodyBottom =
             height_ - BottomTabsHeight - StatusBarHeight - 6.0f;
-        const float folderPaneWidth = assetBrowserFoldersVisible_
+        const float folderPaneWidth = AssetBrowserFoldersVisible()
             ? std::clamp(browserWidth * 0.28f, 190.0f, 270.0f)
             : 28.0f;
 
-        DrawBorderedRect(
-            hierarchyWidth_ + 13.0f,
-            toolbarY,
-            22.0f,
-            23.0f,
-            Surface2,
-            Border,
-            cmd);
-        DrawText(
-            assetBrowserFoldersVisible_ ? "<" : ">",
-            hierarchyWidth_ + 20.0f,
-            toolbarY + 7.0f,
-            9,
-            TextStrong,
-            cmd);
+        if (!PickingTexture())
+        {
+            DrawBorderedRect(hierarchyWidth_ + 13.f, toolbarY, 22.f, 23.f, Surface2, Border, cmd);
+            DrawText(assetBrowserFoldersVisible_ ? "<" : ">", hierarchyWidth_ + 20.f,
+                toolbarY + 7.f, 9, TextStrong, cmd);
+        }
 
         const float statusWidth = 82.0f;
         const float searchWidth = std::clamp(
@@ -2415,7 +2407,7 @@ namespace renegade::studio
             0.2f,
             0.16f);
 
-        if (assetBrowserFoldersVisible_)
+        if (AssetBrowserFoldersVisible())
         {
             DrawRect(
                 hierarchyWidth_,
@@ -2506,7 +2498,7 @@ namespace renegade::studio
         if (assetBrowserAssets_.empty())
         {
             DrawText(
-                "THIS FOLDER IS EMPTY",
+                PickingTexture() ? "No matching textures. Choose Import..." : "THIS FOLDER IS EMPTY",
                 gridX + 6.0f,
                 bodyTop + 10.0f,
                 10,
@@ -2983,7 +2975,8 @@ namespace renegade::studio
             constexpr std::array<const char*, 4> drawerTitles = {
                 "PROJECT ASSETS", "CONSOLE", "BUILD OUTPUT", "DIAGNOSTICS"};
             DrawText(
-                drawerTitles[activeBottomTab_],
+                activeBottomTab_ == 0 && PickingTexture()
+                    ? "Textures  /  " + textureTarget_ : std::string(drawerTitles[activeBottomTab_]),
                 hierarchyWidth_ + 16.0f, drawerTop + 15.0f,
                 SceneChromeStandardTextSize, TextStrong, cmd, 1.1f, 0.18f);
             DrawText(

@@ -20,6 +20,16 @@ namespace renegade::studio::ui
         return width >= 1312.f ? 160.f : 32.f;
     }
 
+    // Three square map buttons share the Inspector row at every splitter width.
+    constexpr float MaterialTileSide(float width) noexcept
+    {
+        return (width - 12.f) / 3.f;
+    }
+    constexpr float MaterialTileLeft(float width, int index) noexcept
+    {
+        return 12.f + index * (MaterialTileSide(width) + 6.f);
+    }
+
     constexpr float InspectorContentWidth(float panelWidth, float scrollbarWidth) noexcept
     {
         const float width = panelWidth - scrollbarWidth - 24.f;

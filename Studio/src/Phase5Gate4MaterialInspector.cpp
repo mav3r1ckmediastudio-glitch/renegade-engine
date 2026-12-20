@@ -15,6 +15,7 @@
 #include <filesystem>
 #include <memory>
 #include <sstream>
+#include <cstdio>
 
 namespace
 {
@@ -28,6 +29,8 @@ namespace
         MaterialTextureSlot::Emissive,
         MaterialTextureSlot::Occlusion,
     };
+
+    constexpr std::array<const char*, 3> MapNames = {"Albedo", "Normal", "Surface"};
 
     const char* TextureSlotUiName(const MaterialTextureSlot slot) noexcept
     {
@@ -109,6 +112,64 @@ namespace
 
 namespace renegade::studio
 {
+    bool MaterialSampleButton::Contains(float x, float y) const noexcept
+    {
+        if (!IsVisible() || !IsEnabled() || x < translation.x || y < translation.y ||
+            x >= translation.x + scale.x || y >= translation.y + scale.y)
+            return false;
+        // Scrolling can leave the widget over the tab strip but outside its parent.
+        for (auto* w = parent; w != nullptr; w = w->parent)
+        {
+            if (!w->IsVisible() || x < w->scissorRect.left || x >= w->scissorRect.right ||
+                y < w->scissorRect.top || y >= w->scissorRect.bottom)
+                return false;
+        }
+        return true;
+    }
+
+    void MaterialSampleButton::Render(const wi::Canvas& canvas, wi::graphics::CommandList cmd) const
+    {
+        if (!IsVisible()) return;
+        ApplyScissor(canvas, scissorRect, cmd);
+        const float x = translation.x, y = translation.y, w = scale.x, h = scale.y;
+        const auto mouse = wi::input::GetPointer();
+        const bool hot = Contains(mouse.x, mouse.y);
+        const auto edge = hot ? theme::Accent : theme::Border;
+        auto label = [&](const std::string& text, float cx, float cy, int size, wi::Color colour)
+        {
+            wi::font::Params font(cx, cy, size, wi::font::WIFALIGN_CENTER,
+                wi::font::WIFALIGN_CENTER, colour);
+            font.bolden = .05f;
+            wi::font::Draw(text, font, cmd);
+        };
+        if (swatch)
+        {
+            char hex[10];
+            std::snprintf(hex, sizeof(hex), "#%02X%02X%02X", int(tint.getR()), int(tint.getG()), int(tint.getB()));
+            label("Base colour", x + 38, y + h * .5f, 13, theme::Text);
+            theme::ButtonRect(x + 85, y + 2, w - 85, h - 4, edge, cmd);
+            theme::ButtonRect(x + 86, y + 3, w - 87, h - 6, theme::Idle, cmd);
+            theme::ButtonRect(x + 90, y + 6, w - 164, h - 12, tint, cmd, 2);
+            label(hex, x + w - 38, y + h * .5f, 12, theme::Text);
+            return;
+        }
+        const float side = std::min(w, h - 21.f);
+        const float left = x + (w - side) * .5f;
+        theme::ButtonRect(left, y, side, side, edge, cmd, 5);
+        theme::ButtonRect(left + 1, y + 1, side - 2, side - 2, theme::Idle, cmd);
+        if (sample.IsValid() && sample.GetTexture().IsValid())
+        {
+            wi::image::Params p(left + 2, y + 2, side - 4, side - 4);
+            p.enableCornerRounding();
+            for (auto& corner : p.corners_rounding) { corner.radius = 3; corner.segments = 6; }
+            p.blendFlag = wi::enums::BLENDMODE_OPAQUE;
+            wi::image::Draw(&sample.GetTexture(), p, cmd);
+        }
+        else
+            icons::Draw("add", x + w * .5f - 10, y + side * .5f - 10, 20, hot ? theme::AccentHover : theme::Muted, cmd);
+        label(GetText(), x + w * .5f, y + side + 11, 12, hot ? theme::AccentHover : theme::Text);
+    }
+
     void StudioRenderPath::CreateMaterialInspector()
     {
         const auto createSection = [this](
@@ -128,6 +189,54 @@ namespace renegade::studio
         createSection(materialLabel_, "Gate 4 Material Section",
             "MATERIAL // NATIVE WICKED");
 
+        for (std::size_t i = 0; i < materialMapButtons_.size(); ++i)
+        {
+            auto& tile = materialMapButtons_[i];
+            tile.Create(std::string("Material map ") + MapNames[i]);
+            tile.SetText(MapNames[i]);
+            tile.OnClick([this, i](const wi::gui::EventArgs&) { OpenMaterialMap(i); });
+            inspectorPanel_.AddWidget(&tile);
+        }
+        studioChrome_.materialTextureAction = [this](const bridge::AssetCatalogueEntry* entry, float x, float y)
+        {
+            return UseBrowserTexture(entry, x, y);
+        };
+
+        materialAdvanced_.Create("Advanced settings");
+        materialAdvanced_.SetCheck(false);
+        materialAdvanced_.OnClick([this](const wi::gui::EventArgs&) { QueueInspectorRefresh(); });
+        inspectorPanel_.AddWidget(&materialAdvanced_);
+        materialColour_.Create("Material base colour");
+        materialColour_.swatch = true;
+        materialColour_.SetTooltip("Tint the albedo. Opacity is independent.");
+        materialColour_.OnClick([this](const wi::gui::EventArgs&)
+        {
+            if (materialWheelOpen_) { FinishMaterialColour(false); return; }
+            materialWheel_.SetPickColor(materialColour_.tint);
+            materialColourEdited_ = false;
+            materialWheelOpen_ = true;
+            QueueInspectorRefresh();
+        });
+        inspectorPanel_.AddWidget(&materialColour_);
+        materialWheel_.Create("", wi::gui::Window::WindowControls::DISABLE_TITLE_BAR);
+        materialWheel_.SetControlSize(0);
+        materialWheel_.HideFields();
+        materialWheel_.OnColorChanged([this](const wi::gui::EventArgs&)
+        {
+            materialColour_.tint = materialWheel_.GetPickColor();
+            materialColourEdited_ = true;
+        });
+        inspectorPanel_.AddWidget(&materialWheel_);
+        materialApply_.Create("Apply material colour");
+        materialApply_.SetText("Apply");
+        materialApply_.SetAccentOutlineStyle(true);
+        materialApply_.OnClick([this](const wi::gui::EventArgs&) { FinishMaterialColour(true); });
+        inspectorPanel_.AddWidget(&materialApply_);
+        materialCancel_.Create("Cancel material colour");
+        materialCancel_.SetText("Cancel");
+        materialCancel_.OnClick([this](const wi::gui::EventArgs&) { FinishMaterialColour(false); });
+        inspectorPanel_.AddWidget(&materialCancel_);
+
         materialSelector_.Create("Material Target");
         materialSelector_.SetTooltip(
             "Choose one material referenced by this object/reusable asset. Mesh subset bindings and imported hierarchy remain unchanged.");
@@ -136,8 +245,7 @@ namespace renegade::studio
             materialInspectorEntity_ = static_cast<wi::ecs::Entity>(args.userdata);
             if (session_ != nullptr)
             {
-                RefreshMaterialInspector(
-                    true, session_->Selection().SelectedEntity());
+                QueueInspectorRefresh();
                 RefreshStatus();
             }
         });
@@ -145,7 +253,7 @@ namespace renegade::studio
 
         materialShaderType_.Create("Material Shader Type");
         using Material = wi::scene::MaterialComponent;
-        materialShaderType_.AddItem("PBR", Material::SHADERTYPE_PBR);
+        materialShaderType_.AddItem("Standard PBR", Material::SHADERTYPE_PBR);
         materialShaderType_.AddItem("PBR // PLANAR REFLECTION", Material::SHADERTYPE_PBR_PLANARREFLECTION);
         materialShaderType_.AddItem("PBR // PARALLAX OCCLUSION", Material::SHADERTYPE_PBR_PARALLAXOCCLUSIONMAPPING);
         materialShaderType_.AddItem("PBR // ANISOTROPIC", Material::SHADERTYPE_PBR_ANISOTROPIC);
@@ -308,9 +416,9 @@ namespace renegade::studio
             MaterialToggle::DoubleSided);
 
         createSection(materialUvLabel_, "Gate 4 Material UV", "UV // TEXTURE TRANSFORM");
-        createSlider(materialTilingU_, "Material Tiling U", "TILING // U",
+        createSlider(materialTilingU_, "Material Tiling U", "Tiling U",
             "Native Wicked texture-coordinate multiplier U.", MaterialField::TilingU, 0.01f, 10, 1000);
-        createSlider(materialTilingV_, "Material Tiling V", "TILING // V",
+        createSlider(materialTilingV_, "Material Tiling V", "Tiling V",
             "Native Wicked texture-coordinate multiplier V.", MaterialField::TilingV, 0.01f, 10, 1000);
         createSlider(materialOffsetU_, "Material Offset U", "OFFSET // U",
             "Native Wicked texture-coordinate offset U.", MaterialField::OffsetU, -10, 10, 2000);
@@ -419,10 +527,28 @@ namespace renegade::studio
             y += 34.0f;
         };
 
-        section(materialLabel_);
-        if (materialInspectorMaterialCount_ > 1)
-            full(materialSelector_);
+        full(materialSelector_);
         full(materialShaderType_);
+        const float side = std::min(104.f, ui::MaterialTileSide(fieldWidth));
+        for (std::size_t i = 0; i < materialMapButtons_.size(); ++i)
+        {
+            materialMapButtons_[i].SetPos({ui::MaterialTileLeft(fieldWidth, int(i)), y});
+            materialMapButtons_[i].SetSize({ui::MaterialTileSide(fieldWidth), side + 21.f});
+        }
+        y += side + 26.f;
+        full(materialColour_, 32.f);
+        if (materialWheelOpen_)
+        {
+            full(materialWheel_, 176.f);
+            two(materialCancel_, materialApply_);
+        }
+        two(materialTilingU_, materialTilingV_);
+        full(materialAdvanced_, 25.f);
+        if (!materialAdvanced_.GetCheck())
+        {
+            materialInspectorBottom_ = y;
+            return;
+        }
         full(materialBlendMode_);
         section(materialCoreLabel_);
         full(materialBaseColorRed_);
@@ -442,8 +568,6 @@ namespace renegade::studio
         two(materialUseVertexColors_, materialDoubleSided_);
 
         section(materialUvLabel_);
-        full(materialTilingU_);
-        full(materialTilingV_);
         full(materialOffsetU_);
         full(materialOffsetV_);
 
@@ -520,10 +644,24 @@ namespace renegade::studio
     {
         auto setCommonVisible = [this](const bool visible)
         {
-            materialLabel_.SetVisible(visible);
+            materialLabel_.SetVisible(false);
             materialShaderType_.SetVisible(visible);
-            materialBlendMode_.SetVisible(visible);
-            materialCoreLabel_.SetVisible(visible);
+            for (auto& tile : materialMapButtons_)
+            {
+                tile.SetVisible(visible);
+                if (!visible) tile.sample = {};
+            }
+            materialColour_.SetVisible(visible);
+            materialAdvanced_.SetVisible(visible);
+            materialTilingU_.SetVisible(visible);
+            materialTilingV_.SetVisible(visible);
+            materialWheel_.SetVisible(visible && materialWheelOpen_);
+            materialWheel_.HideFields();
+            materialApply_.SetVisible(visible && materialWheelOpen_);
+            materialCancel_.SetVisible(visible && materialWheelOpen_);
+            const bool advanced = visible && materialAdvanced_.GetCheck();
+            materialBlendMode_.SetVisible(advanced);
+            materialCoreLabel_.SetVisible(advanced);
             for (wi::gui::Widget* widget : {
                 static_cast<wi::gui::Widget*>(&materialBaseColorRed_),
                 static_cast<wi::gui::Widget*>(&materialBaseColorGreen_),
@@ -543,16 +681,14 @@ namespace renegade::studio
                 static_cast<wi::gui::Widget*>(&materialUseVertexColors_),
                 static_cast<wi::gui::Widget*>(&materialDoubleSided_),
                 static_cast<wi::gui::Widget*>(&materialUvLabel_),
-                static_cast<wi::gui::Widget*>(&materialTilingU_),
-                static_cast<wi::gui::Widget*>(&materialTilingV_),
                 static_cast<wi::gui::Widget*>(&materialOffsetU_),
                 static_cast<wi::gui::Widget*>(&materialOffsetV_),
                 static_cast<wi::gui::Widget*>(&materialTexturesLabel_)})
             {
-                widget->SetVisible(visible);
+                widget->SetVisible(advanced);
             }
-            for (auto& widget : materialTextureAssign_) widget.SetVisible(visible);
-            for (auto& widget : materialTextureClear_) widget.SetVisible(visible);
+            for (auto& widget : materialTextureAssign_) widget.SetVisible(advanced);
+            for (auto& widget : materialTextureClear_) widget.SetVisible(advanced);
         };
         const auto hideSpecific = [this]()
         {
@@ -584,6 +720,9 @@ namespace renegade::studio
         };
 
         hideSpecific();
+        if (!candidateVisible || !session_ || materialDraftOwner_ != selectedEntity ||
+            materialDraftRevision_ != session_->Scenes().Revision())
+            ResetMaterialDrafts();
         materialSelector_.SetVisible(false);
         if (!candidateVisible || session_ == nullptr)
         {
@@ -611,6 +750,11 @@ namespace renegade::studio
         materialInspectorMaterialCount_ = materials.size();
         if (std::find(materials.begin(), materials.end(), materialInspectorEntity_) == materials.end())
             materialInspectorEntity_ = materials.front();
+        if (materialDraftTarget_ != materialInspectorEntity_)
+            ResetMaterialDrafts();
+        materialDraftOwner_ = selectedEntity;
+        materialDraftTarget_ = materialInspectorEntity_;
+        materialDraftRevision_ = session_->Scenes().Revision();
         setCommonVisible(true);
 
         materialSelector_.ClearItems();
@@ -620,7 +764,8 @@ namespace renegade::studio
                 MaterialDisplayName(scene, materials[index], index),
                 static_cast<std::uint64_t>(materials[index]));
         }
-        materialSelector_.SetVisible(materials.size() > 1);
+        materialSelector_.SetVisible(true);
+        materialSelector_.SetEnabled(materials.size() > 1);
         materialSelector_.SetSelectedByUserdataWithoutCallback(
             static_cast<std::uint64_t>(materialInspectorEntity_));
 
@@ -646,6 +791,8 @@ namespace renegade::studio
                 "This material uses an SDK-registered custom shader. Gate 4 preserves custom shader ownership and does not replace it from Studio.");
         }
 
+        if (!materialWheelOpen_)
+            materialColour_.tint = wi::Color::fromFloat3({state.baseColor.x, state.baseColor.y, state.baseColor.z});
         materialBaseColorRed_.SetValue(state.baseColor.x);
         materialBaseColorGreen_.SetValue(state.baseColor.y);
         materialBaseColorBlue_.SetValue(state.baseColor.z);
@@ -696,6 +843,14 @@ namespace renegade::studio
                 (detail.empty() ? "No texture is currently bound." : detail) +
                 "\nClick to select/import a replacement through the governed project asset pipeline.");
             const auto& texture = material->textures[bridge::WickedTextureSlot(slot)];
+            if (index < materialMapButtons_.size())
+            {
+                auto& tile = materialMapButtons_[index];
+                tile.sample = texture.resource;
+                tile.SetTooltip(std::string(MapNames[index]) + "  /  " + display +
+                    (slot == MaterialTextureSlot::Surface ? "\nWicked packed surface map." : "") +
+                    "\nBrowse project textures or drop an image here. Clear under Advanced settings.");
+            }
             const auto* metadata = scene.metadatas.GetComponent(materialInspectorEntity_);
             const bool governed = metadata != nullptr &&
                 metadata->string_values.has(bridge::MaterialTextureSlotMetadataKey(slot));
@@ -714,27 +869,30 @@ namespace renegade::studio
         const bool terrain = state.shaderType == Material::SHADERTYPE_PBR_TERRAINBLENDED;
         const bool interior = state.shaderType == Material::SHADERTYPE_INTERIORMAPPING;
         const bool anySpecific = pom || anisotropic || cloth || clearcoat || water || terrain || interior;
-        materialShaderSpecificLabel_.SetVisible(anySpecific);
-        materialPomStrength_.SetVisible(pom);
-        materialAnisotropyStrength_.SetVisible(anisotropic);
-        materialAnisotropyRotation_.SetVisible(anisotropic);
-        materialSheenRed_.SetVisible(cloth);
-        materialSheenGreen_.SetVisible(cloth);
-        materialSheenBlue_.SetVisible(cloth);
-        materialSheenRoughness_.SetVisible(cloth);
-        materialClearcoat_.SetVisible(clearcoat);
-        materialClearcoatRoughness_.SetVisible(clearcoat);
-        materialTransmission_.SetVisible(water);
-        materialRefraction_.SetVisible(water);
-        materialTerrainBlendHeight_.SetVisible(terrain);
-        materialMeshBlend_.SetVisible(terrain);
-        materialInteriorScaleX_.SetVisible(interior);
-        materialInteriorScaleY_.SetVisible(interior);
-        materialInteriorScaleZ_.SetVisible(interior);
-        materialInteriorOffsetX_.SetVisible(interior);
-        materialInteriorOffsetY_.SetVisible(interior);
-        materialInteriorOffsetZ_.SetVisible(interior);
-        materialInteriorRotation_.SetVisible(interior);
+        if (materialAdvanced_.GetCheck())
+        {
+            materialShaderSpecificLabel_.SetVisible(anySpecific);
+            materialPomStrength_.SetVisible(pom);
+            materialAnisotropyStrength_.SetVisible(anisotropic);
+            materialAnisotropyRotation_.SetVisible(anisotropic);
+            materialSheenRed_.SetVisible(cloth);
+            materialSheenGreen_.SetVisible(cloth);
+            materialSheenBlue_.SetVisible(cloth);
+            materialSheenRoughness_.SetVisible(cloth);
+            materialClearcoat_.SetVisible(clearcoat);
+            materialClearcoatRoughness_.SetVisible(clearcoat);
+            materialTransmission_.SetVisible(water);
+            materialRefraction_.SetVisible(water);
+            materialTerrainBlendHeight_.SetVisible(terrain);
+            materialMeshBlend_.SetVisible(terrain);
+            materialInteriorScaleX_.SetVisible(interior);
+            materialInteriorScaleY_.SetVisible(interior);
+            materialInteriorScaleZ_.SetVisible(interior);
+            materialInteriorOffsetX_.SetVisible(interior);
+            materialInteriorOffsetY_.SetVisible(interior);
+            materialInteriorOffsetZ_.SetVisible(interior);
+            materialInteriorRotation_.SetVisible(interior);
+        }
 
         materialPomStrength_.SetValue(state.parallaxOcclusionMapping);
         materialAnisotropyStrength_.SetValue(state.anisotropyStrength);
@@ -953,127 +1111,239 @@ namespace renegade::studio
         RefreshStatus();
     }
 
+    void StudioRenderPath::ResetMaterialDrafts()
+    {
+        materialWheelOpen_ = false;
+        materialColourEdited_ = false;
+        materialDraftOwner_ = materialDraftTarget_ = wi::ecs::INVALID_ENTITY;
+        if (studioChrome_.PickingTexture())
+            studioChrome_.CloseTextureBrowser();
+    }
+
+    void StudioRenderPath::FinishMaterialColour(bool apply)
+    {
+        if (!materialWheelOpen_) return;
+        materialWheelOpen_ = false;
+        if (apply && materialColourEdited_ && session_ &&
+            materialInspectorEntity_ == materialDraftTarget_ &&
+            session_->Selection().SelectedEntity() == materialDraftOwner_ &&
+            session_->Scenes().Revision() == materialDraftRevision_)
+        {
+            const auto* material = session_->Scenes().GetScene().materials.GetComponent(materialInspectorEntity_);
+            if (material)
+            {
+                auto state = bridge::CaptureMaterial(*material);
+                const auto rgb = materialColour_.tint.toFloat3();
+                state.baseColor = {rgb.x, rgb.y, rgb.z, state.baseColor.w};
+                CommitSelectedMaterial(state);
+            }
+        }
+        QueueInspectorRefresh();
+    }
+
+    void StudioRenderPath::OpenMaterialMap(std::size_t index)
+    {
+        if (index >= materialMapButtons_.size() || !session_ || !session_->Projects().HasProject() ||
+            !materialMapButtons_[index].IsVisible() || materialInspectorEntity_ == wi::ecs::INVALID_ENTITY)
+            return;
+        materialMapIndex_ = index;
+        studioChrome_.OpenTextureBrowser(MapNames[index]);
+    }
+
+    bool StudioRenderPath::UseBrowserTexture(const bridge::AssetCatalogueEntry* entry, float x, float y)
+    {
+        if (!session_ || !session_->Projects().HasProject() || !materialInspectorVisible_ ||
+            !inspectorPanel_.IsVisible() || projectHubVisible_ || testLevelRuntime_.IsActive() ||
+            !inspectorSectionRegistry_.IsExpanded("materials") ||
+            session_->Selection().SelectedEntity() != materialDraftOwner_ ||
+            session_->Scenes().Revision() != materialDraftRevision_ ||
+            materialInspectorEntity_ != materialDraftTarget_ || materialInspectorEntity_ == wi::ecs::INVALID_ENTITY)
+            return false;
+        auto index = materialMapIndex_;
+        if (x >= 0.f)
+        {
+            index = 0;
+            while (index < materialMapButtons_.size() && !materialMapButtons_[index].Contains(x, y))
+                ++index;
+        }
+        else if (!studioChrome_.PickingTexture()) return false;
+        if (index >= materialMapButtons_.size() || !materialMapButtons_[index].IsVisible())
+            return false;
+        if (wi::jobsystem::IsBusy(materialTextureImportWorkload_))
+        {
+            studioChrome_.SetStatusText("A texture is already being imported.");
+            return false;
+        }
+        const auto slot = Gate4TextureSlots[index];
+        if (!entry)
+        {
+            ChooseSelectedMaterialTexture(slot);
+            return true;
+        }
+        auto& scene = session_->Scenes().GetScene();
+        if (!scene.materials.GetComponent(materialInspectorEntity_) ||
+            bridge::IsTerrainOwnedMaterial(scene, materialInspectorEntity_)) return false;
+        const auto& project = session_->Projects().CurrentProject();
+        if (!entry->registered && entry->state == bridge::AssetCatalogueState::Unregistered)
+        {
+            const auto source = fs::u8path(project.rootPath) / fs::u8path(entry->projectRelativePath);
+            ImportMaterialMap(slot, source.generic_u8string());
+            return true;
+        }
+        if (!entry->registered || !entry->importedProduct || !entry->productAvailable ||
+            entry->state != bridge::AssetCatalogueState::Current ||
+            entry->dependencyClass != bridge::DependencyClass::Texture) return false;
+
+        bridge::PreparedMaterialTextureAsset texture;
+        std::string error;
+        if (!bridge::PrepareMaterialTextureAsset(project.rootPath, project.projectId, entry->assetId, texture, error))
+        {
+            studioChrome_.SetStatusText("Texture unavailable. " + error);
+            return false;
+        }
+        if (!session_->Commands().Execute(std::make_unique<bridge::SetMaterialTextureAssetCommand>(
+                scene, materialInspectorEntity_, slot, std::move(texture))))
+        {
+            studioChrome_.SetStatusText("Could not bind that texture to the selected material.");
+            return false;
+        }
+        QueueInspectorRefresh();
+        studioChrome_.SetStatusText(std::string(MapNames[index]) + " assigned to selected material.");
+        return true;
+    }
+
     void StudioRenderPath::ChooseSelectedMaterialTexture(const bridge::MaterialTextureSlot slot)
     {
-        if (session_ == nullptr || !session_->Projects().HasProject() ||
+        if (!session_ || !session_->Projects().HasProject() ||
             materialInspectorEntity_ == wi::ecs::INVALID_ENTITY ||
-            wi::jobsystem::IsBusy(materialTextureImportWorkload_))
-            return;
-
+            wi::jobsystem::IsBusy(materialTextureImportWorkload_)) return;
         const auto materialEntity = materialInspectorEntity_;
+        const auto revision = session_->Scenes().Revision();
         wi::helper::FileDialogParams params;
         params.type = wi::helper::FileDialogParams::OPEN;
         params.description = std::string("Material ") + TextureSlotUiName(slot) + " texture";
         params.extensions = {"png", "tga", "dds", "jpg", "jpeg", "bmp", "hdr"};
         wi::helper::FileDialog(params,
-            [this, materialEntity, slot](const std::string& sourcePath)
+            [this, materialEntity, revision, slot](const std::string& sourcePath)
             {
+                wi::eventhandler::Subscribe_Once(wi::eventhandler::EVENT_THREAD_SAFE_POINT,
+                    [this, materialEntity, revision, slot, sourcePath](std::uint64_t)
+                    {
+                        if (session_ && session_->Scenes().Revision() == revision &&
+                            materialInspectorEntity_ == materialEntity)
+                            ImportMaterialMap(slot, sourcePath);
+                    });
+            });
+    }
+
+    void StudioRenderPath::ImportMaterialMap(bridge::MaterialTextureSlot slot, const std::string& sourcePath)
+    {
+        if (sourcePath.empty() || !session_ || !session_->Projects().HasProject() ||
+            wi::jobsystem::IsBusy(materialTextureImportWorkload_)) return;
+        const auto materialEntity = materialInspectorEntity_;
+        auto& scene = session_->Scenes().GetScene();
+        if (scene.materials.GetComponent(materialEntity) == nullptr ||
+            bridge::IsTerrainOwnedMaterial(scene, materialEntity))
+        {
+            studioChrome_.SetStatusText("MATERIAL TEXTURE // TARGET NO LONGER EXISTS");
+            return;
+        }
+        const auto format = bridge::DetectResourceSourceFormat(sourcePath);
+        if (format == bridge::ResourceSourceFormat::Unknown ||
+            bridge::ClassifyResourceSourceFormat(format) != bridge::ResourceClass::Texture)
+        {
+            studioChrome_.SetStatusText("MATERIAL TEXTURE // UNSUPPORTED IMAGE FORMAT");
+            wi::helper::messageBox(
+                "Choose a supported image texture (PNG, TGA, DDS, JPG/JPEG, BMP or HDR).",
+                "Select Material Texture");
+            return;
+        }
+
+        struct ImportState
+        {
+            std::uint64_t sceneRevision = 0;
+            std::string projectRoot;
+            bridge::StableId projectId;
+            wi::ecs::Entity materialEntity = wi::ecs::INVALID_ENTITY;
+            bridge::MaterialTextureSlot slot = bridge::MaterialTextureSlot::BaseColor;
+            std::string sourcePath;
+            std::string semantic;
+            bridge::CreatorTextureImportResult imported;
+        };
+        auto state = std::make_shared<ImportState>();
+        const auto& project = session_->Projects().CurrentProject();
+        state->sceneRevision = session_->Scenes().Revision();
+        state->projectRoot = project.rootPath;
+        state->projectId = project.projectId;
+        state->materialEntity = materialEntity;
+        state->slot = slot;
+        state->sourcePath = sourcePath;
+        state->semantic = bridge::MaterialTextureSemantic(slot,
+            *scene.materials.GetComponent(materialEntity));
+        studioChrome_.SetStatusText(
+            std::string("MATERIAL TEXTURE // ") + TextureSlotUiName(slot) +
+            " // IMPORTING + REGISTERING // " +
+            fs::u8path(sourcePath).filename().generic_u8string());
+
+        wi::jobsystem::Execute(materialTextureImportWorkload_,
+            [this, state](wi::jobsystem::JobArgs)
+            {
+                bridge::CreatorTextureWorkflowService workflow;
+                state->imported = workflow.ImportTexture(
+                    state->projectRoot, state->projectId, state->sourcePath, state->semantic);
                 wi::eventhandler::Subscribe_Once(
                     wi::eventhandler::EVENT_THREAD_SAFE_POINT,
-                    [this, materialEntity, slot, sourcePath](std::uint64_t)
+                    [this, state](std::uint64_t)
                     {
-                        if (sourcePath.empty() || session_ == nullptr) return;
-                        auto& scene = session_->Scenes().GetScene();
-                        if (scene.materials.GetComponent(materialEntity) == nullptr ||
-                            bridge::IsTerrainOwnedMaterial(scene, materialEntity))
+                        if (!session_ || !session_->Projects().HasProject() ||
+                            session_->Projects().CurrentProject().projectId != state->projectId ||
+                            session_->Scenes().Revision() != state->sceneRevision) return;
+                        if (!state->imported.succeeded)
                         {
-                            studioChrome_.SetStatusText("MATERIAL TEXTURE // TARGET NO LONGER EXISTS");
-                            return;
-                        }
-                        const auto format = bridge::DetectResourceSourceFormat(sourcePath);
-                        if (format == bridge::ResourceSourceFormat::Unknown ||
-                            bridge::ClassifyResourceSourceFormat(format) != bridge::ResourceClass::Texture)
-                        {
-                            studioChrome_.SetStatusText("MATERIAL TEXTURE // UNSUPPORTED IMAGE FORMAT");
+                            studioChrome_.SetStatusText(
+                                std::string("MATERIAL TEXTURE // IMPORT FAILED // ") +
+                                state->imported.error);
                             wi::helper::messageBox(
-                                "Choose a supported image texture (PNG, TGA, DDS, JPG/JPEG, BMP or HDR).",
-                                "Select Material Texture");
+                                "Could not prepare the selected material texture.\n" +
+                                state->imported.error,
+                                "Material Texture Import");
+                            RefreshAssetBrowser();
                             return;
                         }
-
-                        struct ImportState
+                        auto& liveScene = session_->Scenes().GetScene();
+                        if (liveScene.materials.GetComponent(state->materialEntity) == nullptr)
                         {
-                            std::string projectRoot;
-                            bridge::StableId projectId;
-                            wi::ecs::Entity materialEntity = wi::ecs::INVALID_ENTITY;
-                            bridge::MaterialTextureSlot slot = bridge::MaterialTextureSlot::BaseColor;
-                            std::string sourcePath;
-                            std::string semantic;
-                            bridge::CreatorTextureImportResult imported;
-                        };
-                        auto state = std::make_shared<ImportState>();
-                        const auto& project = session_->Projects().CurrentProject();
-                        state->projectRoot = project.rootPath;
-                        state->projectId = project.projectId;
-                        state->materialEntity = materialEntity;
-                        state->slot = slot;
-                        state->sourcePath = sourcePath;
-                        state->semantic = bridge::MaterialTextureSemantic(slot,
-                            *scene.materials.GetComponent(materialEntity));
+                            studioChrome_.SetStatusText(
+                                "MATERIAL TEXTURE // IMPORTED // TARGET NO LONGER EXISTS");
+                            RefreshAssetBrowser();
+                            return;
+                        }
+                        bridge::PreparedMaterialTextureAsset prepared;
+                        std::string error;
+                        if (!bridge::PrepareMaterialTextureAsset(
+                                state->projectRoot, state->projectId,
+                                state->imported.assetId, prepared, error))
+                        {
+                            studioChrome_.SetStatusText(
+                                "MATERIAL TEXTURE // PREPARE FAILED // " + error);
+                            RefreshAssetBrowser();
+                            return;
+                        }
+                        auto command = std::make_unique<bridge::SetMaterialTextureAssetCommand>(
+                            liveScene, state->materialEntity, state->slot, std::move(prepared));
+                        if (!session_->Commands().Execute(std::move(command)))
+                        {
+                            studioChrome_.SetStatusText("MATERIAL TEXTURE // ASSIGN FAILED");
+                            RefreshAssetBrowser();
+                            return;
+                        }
+                        RefreshAssetBrowser();
+                        RefreshInspector();
+                        RefreshStatus();
                         studioChrome_.SetStatusText(
-                            std::string("MATERIAL TEXTURE // ") + TextureSlotUiName(slot) +
-                            " // IMPORTING + REGISTERING // " +
-                            fs::u8path(sourcePath).filename().generic_u8string());
-
-                        wi::jobsystem::Execute(materialTextureImportWorkload_,
-                            [this, state](wi::jobsystem::JobArgs)
-                            {
-                                bridge::CreatorTextureWorkflowService workflow;
-                                state->imported = workflow.ImportTexture(
-                                    state->projectRoot, state->projectId, state->sourcePath, state->semantic);
-                                wi::eventhandler::Subscribe_Once(
-                                    wi::eventhandler::EVENT_THREAD_SAFE_POINT,
-                                    [this, state](std::uint64_t)
-                                    {
-                                        if (session_ == nullptr) return;
-                                        if (!state->imported.succeeded)
-                                        {
-                                            studioChrome_.SetStatusText(
-                                                std::string("MATERIAL TEXTURE // IMPORT FAILED // ") +
-                                                state->imported.error);
-                                            wi::helper::messageBox(
-                                                "Could not prepare the selected material texture.\n" +
-                                                state->imported.error,
-                                                "Material Texture Import");
-                                            RefreshAssetBrowser();
-                                            return;
-                                        }
-                                        auto& liveScene = session_->Scenes().GetScene();
-                                        if (liveScene.materials.GetComponent(state->materialEntity) == nullptr)
-                                        {
-                                            studioChrome_.SetStatusText(
-                                                "MATERIAL TEXTURE // IMPORTED // TARGET NO LONGER EXISTS");
-                                            RefreshAssetBrowser();
-                                            return;
-                                        }
-                                        bridge::PreparedMaterialTextureAsset prepared;
-                                        std::string error;
-                                        if (!bridge::PrepareMaterialTextureAsset(
-                                                state->projectRoot, state->projectId,
-                                                state->imported.assetId, prepared, error))
-                                        {
-                                            studioChrome_.SetStatusText(
-                                                "MATERIAL TEXTURE // PREPARE FAILED // " + error);
-                                            RefreshAssetBrowser();
-                                            return;
-                                        }
-                                        auto command = std::make_unique<bridge::SetMaterialTextureAssetCommand>(
-                                            liveScene, state->materialEntity, state->slot, std::move(prepared));
-                                        if (!session_->Commands().Execute(std::move(command)))
-                                        {
-                                            studioChrome_.SetStatusText("MATERIAL TEXTURE // ASSIGN FAILED");
-                                            RefreshAssetBrowser();
-                                            return;
-                                        }
-                                        RefreshAssetBrowser();
-                                        RefreshInspector();
-                                        RefreshStatus();
-                                        studioChrome_.SetStatusText(
-                                            std::string("MATERIAL TEXTURE // ") + TextureSlotUiName(state->slot) +
-                                            " // GOVERNED + ASSIGNED // " +
-                                            fs::u8path(state->sourcePath).filename().generic_u8string());
-                                    });
-                            });
+                            std::string("MATERIAL TEXTURE // ") + TextureSlotUiName(state->slot) +
+                            " // GOVERNED + ASSIGNED // " +
+                            fs::u8path(state->sourcePath).filename().generic_u8string());
                     });
             });
     }
