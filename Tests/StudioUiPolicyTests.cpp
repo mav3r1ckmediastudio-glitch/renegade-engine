@@ -9,6 +9,22 @@ static void Check(bool condition, const char* message)
 }
 int main()
 {
+    const auto hd = DefaultScenePanels(1920.f);
+    Check(hd.hierarchy == 236.f && hd.inspector == 296.f,
+        "Full HD initial layout should reserve 1388 pixels for the scene");
+    for (int w = 1024; w <= 3840; ++w)
+    {
+        const auto panels = DefaultScenePanels(float(w));
+        Check(panels.hierarchy >= 220 && panels.inspector >= 280 &&
+            w - panels.hierarchy - panels.inspector >= w * .5f,
+            "Initial layout must respect panel minima and reserve half the width");
+        const float toolsEnd = CompactSceneTools(float(w)) ? 712.f : 860.f;
+        Check(w - 268.f - 12.f - TestGameWidth(float(w)) >= toolsEnd,
+            "Test Game overlaps the left toolbar");
+    }
+    Check(TestGameWidth(1280.f) == 32 && TestGameWidth(1366.f) == 160,
+        "Test Game must keep the compact button on narrow layouts");
+
     // Every blocking surface must independently suppress world markers,
     // including a loading cover retained after background work completes.
     for (unsigned mask = 0; mask < 64; ++mask)

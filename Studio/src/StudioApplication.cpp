@@ -1264,7 +1264,8 @@ namespace renegade::studio
         hierarchySearch_.Create("Hierarchy Search");
         hierarchySearch_.SetDescription("");
         hierarchySearch_.SetValue("");
-        hierarchySearch_.SetPlaceholder("SEARCH SCENE...");
+        hierarchySearch_.SetPlaceholder("Search scene...");
+        hierarchySearch_.SetRenderTextSize(13);
         hierarchySearch_.SetTooltip("Filter the visible scene hierarchy");
         hierarchySearch_.SetCancelInputEnabled(false);
         hierarchySearch_.OnInput([this](const wi::gui::EventArgs& args)
@@ -4379,7 +4380,7 @@ namespace renegade::studio
         // Wicked cannot repaint its rounded cyan window or section pills.
         inspectorPanel_.wi::gui::Widget::SetColor(wi::Color::Transparent());
         inspectorPanel_.SetColor(
-            wi::Color(8, 11, 13, 255),
+            theme::Canvas,
             wi::gui::WIDGET_ID_WINDOW_BASE);
         inspectorPanel_.SetShadowRadius(0.0f);
 
@@ -5570,8 +5571,8 @@ namespace renegade::studio
         hierarchyTree_.SetSize(XMFLOAT2(
             leftWidth - 20.0f,
             height - toolbarHeight - 82.0f));
-        hierarchySearch_.SetPos(XMFLOAT2(12.0f, 117.0f));
-        hierarchySearch_.SetSize(XMFLOAT2(leftWidth - 24.0f, 31.0f));
+        hierarchySearch_.SetPos(XMFLOAT2(34.0f, 117.0f));
+        hierarchySearch_.SetSize(XMFLOAT2(leftWidth - 46.0f, 31.0f));
 
         inspectorPanel_.SetPos(XMFLOAT2(
             projectHubVisible_ ? width - rightWidth - 8.0f :

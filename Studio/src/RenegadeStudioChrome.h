@@ -537,8 +537,8 @@ namespace renegade::studio
         bool physicsWorkspaceActive_=false;
         float width_ = 1920.0f;
         float height_ = 1080.0f;
-        float hierarchyWidth_ = 320.0f;
-        float inspectorWidth_ = 360.0f;
+        float hierarchyWidth_ = ui::DefaultScenePanels(1920.f).hierarchy;
+        float inspectorWidth_ = ui::DefaultScenePanels(1920.f).inspector;
         float assistantDockWidth_ = 0.0f;
         float drawerHeight_ = 238.0f;
         bool layoutInitialized_ = false;
@@ -562,6 +562,8 @@ namespace renegade::studio
         bool pointerConsumed_ = false;
         wi::Resource brandLockup_;
         std::vector<HierarchyRow> hierarchyRows_;
+        std::array<std::size_t, static_cast<std::size_t>(HierarchyCategory::Count)>
+            hierarchyCategoryCounts_{};
         std::vector<VisibleHierarchyItem> visibleHierarchyRows_;
         std::vector<AssetFolderRow> assetBrowserFolders_;
         std::vector<std::size_t> visibleAssetFolderRows_;

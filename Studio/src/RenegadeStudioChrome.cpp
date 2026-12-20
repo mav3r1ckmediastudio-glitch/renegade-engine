@@ -22,12 +22,10 @@ namespace
     constexpr float AssetCardHeight = 112.0f;
     constexpr float AssetCardGap = 10.0f;
 
-    // Scene UI Gate 3 typography. Creator-critical Scene chrome no longer
-    // falls below 10 px; hierarchy entity names are given the strongest
-    // readable treatment while compact secondary shell text remains 10 px.
-    constexpr int SceneChromeSmallTextSize = 10;
-    constexpr int SceneChromeStandardTextSize = 11;
-    constexpr int SceneHierarchyEntityTextSize = 12;
+    // The secondary size also drives the status text width estimate.
+    constexpr int SceneChromeSmallTextSize = 12;
+    constexpr int SceneChromeStandardTextSize = 13;
+    constexpr int SceneHierarchyEntityTextSize = 14;
 
     std::size_t HierarchyRowCapacity(const float height) noexcept
     {
@@ -39,20 +37,10 @@ namespace
             std::floor((rowsBottom - rowsTop) / HierarchyRowHeight)));
     }
 
-    std::size_t HierarchyTextCapacity(
-        const float hierarchyWidth,
-        const float textX) noexcept
+    float HierarchyIndent(float width, int depth) noexcept
     {
-        constexpr float RightSideGutter = 36.0f;
-        constexpr float ApproximateGlyphWidth =
-            static_cast<float>(SceneHierarchyEntityTextSize) * 0.72f;
-        const float available = std::max(
-            24.0f,
-            hierarchyWidth - RightSideGutter - textX);
-        return std::max<std::size_t>(
-            3,
-            static_cast<std::size_t>(
-                std::floor(available / ApproximateGlyphWidth)));
+        // Keep a useful name and disclosure target even on deeply nested assets.
+        return std::min(14.f + std::max(0, depth) * 16.f, width - 136.f);
     }
 
     using HierarchyCategory =
@@ -70,40 +58,32 @@ namespace
         HierarchyCategory::Other,
     };
 
-    const char* HierarchyCategoryLabel(
-        const HierarchyCategory category) noexcept
+    struct CategoryPresentation { const char* label; const char* icon; };
+
+    constexpr CategoryPresentation CategoryStyle(HierarchyCategory category) noexcept
     {
         switch (category)
         {
-        case HierarchyCategory::Lights:
-            return "LIGHTS";
-        case HierarchyCategory::Models:
-            return "MODELS";
-        case HierarchyCategory::Characters:
-            return "CHARACTERS";
-        case HierarchyCategory::Cameras:
-            return "CAMERAS";
-        case HierarchyCategory::Terrain:
-            return "TERRAIN";
-        case HierarchyCategory::Effects:
-            return "EFFECTS";
-        case HierarchyCategory::Audio:
-            return "AUDIO";
-        case HierarchyCategory::Zones: return "ZONES";
-        case HierarchyCategory::Other:
-        default:
-            return "SCENE OBJECTS";
+        case HierarchyCategory::Lights: return {"Lights", "lighting"};
+        case HierarchyCategory::Models: return {"Models", "scene"};
+        case HierarchyCategory::Characters: return {"Characters", "characters"};
+        case HierarchyCategory::Cameras: return {"Cameras", "camera"};
+        case HierarchyCategory::Terrain: return {"Terrain", "terrain"};
+        case HierarchyCategory::Effects: return {"Effects", "particles"};
+        case HierarchyCategory::Audio: return {"Audio", "audio"};
+        case HierarchyCategory::Zones: return {"Zones", "layers"};
+        default: return {"Scene objects", "prefabs"};
         }
     }
 
     constexpr wi::Color Surface0 = renegade::studio::theme::Canvas;
     constexpr wi::Color Surface2 = renegade::studio::theme::Panel;
     constexpr wi::Color Border = renegade::studio::theme::Border;
-    constexpr wi::Color BorderSoft = wi::Color(25, 36, 43, 255);
+    constexpr wi::Color BorderSoft = wi::Color(46, 46, 52, 255);
     constexpr wi::Color Text = wi::Color(214, 214, 214, 255);
     constexpr wi::Color TextStrong = wi::Color(244, 244, 244, 255);
     constexpr wi::Color TextSecondary = wi::Color(226, 226, 226, 255);
-    constexpr wi::Color Muted = wi::Color(142, 151, 156, 255);
+    constexpr wi::Color Muted = wi::Color(163, 164, 174, 255);
     constexpr wi::Color Forge = renegade::studio::theme::Accent;
     constexpr wi::Color HoverEdge = wi::Color(72, 78, 82, 255);
     constexpr wi::Color Success = wi::Color(76, 195, 138, 255);
@@ -119,6 +99,23 @@ namespace
         wi::image::Params params(x, y, width, height, color);
         params.blendFlag = wi::enums::BLENDMODE_ALPHA;
         wi::image::Draw(nullptr, params, cmd);
+    }
+
+    // The Studio font does not contain the right-pointing triangle.
+    void DrawDisclosure(float cx, float cy, bool open, wi::Color colour,
+                        wi::graphics::CommandList cmd)
+    {
+        for (float sign : {-1.f, 1.f})
+        {
+            wi::image::Params arm;
+            arm.pos = {cx + (open ? sign * 1.75f : 0.f),
+                       cy + (open ? 0.f : sign * 1.75f), 0.f};
+            arm.pivot = {0.5f, 0.5f};
+            arm.siz = {6.f, 1.5f};
+            arm.rotation = -sign * XM_PIDIV4;
+            arm.color = colour;
+            wi::image::Draw(nullptr, arm, cmd);
+        }
     }
 
     void DrawText(
@@ -140,7 +137,7 @@ namespace
             color,
             wi::Color::Transparent());
         params.spacingX = tracking;
-        params.bolden = bolden;
+        params.bolden = bolden * 0.35f;
         wi::font::Draw(text, params, cmd);
     }
 
@@ -282,7 +279,7 @@ namespace
         constexpr float StatusTextX = 105.0f;
         constexpr float RightGroupOffset = 402.0f;
         constexpr float SafetyGutter = 12.0f;
-        constexpr float ApproximateGlyphWidth = 7.2f;
+        constexpr float ApproximateGlyphWidth = SceneChromeSmallTextSize * 0.72f;
         const float available = std::max(
             24.0f,
             width - RightGroupOffset - SafetyGutter - StatusTextX);
@@ -373,7 +370,7 @@ namespace renegade::studio
             translation.y,
             scale.x,
             scale.y,
-            wi::Color(6, 10, 12, 248),
+            wi::Color(16, 16, 19, 255),
             IsEnabled() ? edge : BorderSoft,
             cmd);
         ApplyScissor(canvas, scissorRect, cmd);
@@ -1021,7 +1018,9 @@ namespace renegade::studio
         icons::Load();
         brandLockup_ = wi::resourcemanager::Load(
             "Content/ui/renegade-engine-fractured-crest-logo.png");
-        SetLayout(width_, height_);
+        // Wait for the real canvas before choosing first-run widths.
+        SetPos(XMFLOAT2(0.f, 0.f));
+        SetSize(XMFLOAT2(width_, height_));
         ResetDisclosureState();
         SetShadowRadius(0.0f);
     }
@@ -1034,9 +1033,9 @@ namespace renegade::studio
         height_ = std::max(1.0f, height);
         if (!layoutInitialized_)
         {
-            hierarchyWidth_ = width_ < 1350.0f ? 260.0f : 320.0f;
-            inspectorWidth_ = width_ < 1350.0f ? 310.0f : 360.0f;
-            layoutInitialized_ = true;
+            const auto panels = ui::DefaultScenePanels(width_);
+            hierarchyWidth_ = panels.hierarchy;
+            inspectorWidth_ = panels.inspector;
         }
         SetPanelSizes(hierarchyWidth_, inspectorWidth_, drawerHeight_);
         SetPos(XMFLOAT2(0.0f, 0.0f));
@@ -1047,13 +1046,22 @@ namespace renegade::studio
         const float width) noexcept
     {
         assistantDockWidth_ = std::max(0.0f, width);
-        SetPanelSizes(hierarchyWidth_, inspectorWidth_, drawerHeight_);
+        if (layoutInitialized_)
+            SetPanelSizes(hierarchyWidth_, inspectorWidth_, drawerHeight_);
     }
 
     void RenegadeStudioChrome::SetHierarchyRows(
         std::vector<HierarchyRow> rows)
     {
         hierarchyRows_ = std::move(rows);
+        // Category totals describe the full inventory even during a search.
+        hierarchyCategoryCounts_.fill(0);
+        for (const auto& row : hierarchyRows_)
+        {
+            const auto i = static_cast<std::size_t>(row.category);
+            if (row.logicalAsset && i < hierarchyCategoryCounts_.size())
+                ++hierarchyCategoryCounts_[i];
+        }
         ResetHierarchyDisclosureToSelection();
         const auto selected = std::find_if(
             hierarchyRows_.begin(),
@@ -1274,6 +1282,8 @@ namespace renegade::studio
         const float inspectorWidth,
         const float drawerHeight) noexcept
     {
+        // Saved preferences may arrive before the first ResizeLayout.
+        layoutInitialized_ = true;
         const float availableWidth = std::max(760.0f, width_ - assistantDockWidth_);
         const float maximumHierarchy = std::max(
             220.0f,
@@ -1537,7 +1547,7 @@ namespace renegade::studio
     {
         std::vector<icons::Control> c;
         const char* tools[]={"select","move","rotate","scale"};
-        const bool compact=width_<1150.f;
+        const bool compact = ui::CompactSceneTools(width_);
         const float side=compact?28.f:32.f, step=side+4.f;
         for(int i=0;i<4;++i)c.push_back({i,tools[i],{compact?588.f+i*step:600.f+i*step,16,side,side},true,activeTool_==i,i==1?"Move / Translate (W)":i==2?"Rotate (E)":i==3?"Scale (R)":"Select"});
         if(!compact) {
@@ -1546,7 +1556,9 @@ namespace renegade::studio
         c.push_back({6,"save",{828,16,32,32},true,false,"Save (Ctrl+S)"});
         }
         const float start=width_-268.f;
-        c.push_back({7,testLevelState_==TestLevelState::Running?"stop":"play",{start-44,16,32,32},testLevelState_!=TestLevelState::Starting,false,
+        const float playWidth = ui::TestGameWidth(width_);
+        c.push_back({7,testLevelState_==TestLevelState::Running?"stop":"play",
+            {start - 12.f - playWidth,16,playWidth,32},testLevelState_!=TestLevelState::Starting,false,
             testLevelState_==TestLevelState::Starting?"Starting Test Game":testLevelState_==TestLevelState::Running?"Stop Test Game":"Test Game"});
         const char* modes[]={"scene","environment","terrain","vegetation","render","physics"};
         const bool active[]={IsSceneWorkspaceActive()&&!physicsWorkspaceActive_,environmentWorkspaceActive_,terrainWorkspaceActive_ && !vegetationWorkspace_,terrainWorkspaceActive_ && vegetationWorkspace_,renderWorkspaceActive_,physicsWorkspaceActive_};
@@ -1957,7 +1969,7 @@ namespace renegade::studio
             bool drawerTabInteraction = false;
 
             constexpr std::array<const char*, 6> menus = {
-                "FILE", "EDIT", "ADD", "VIEW", "BUILD", "WINDOW"};
+                "File", "Edit", "Add", "View", "Build", "Window"};
             std::array<float, 6> menuPositions = {};
             float menuX = 222.0f;
             for (std::size_t index = 0; index < menus.size(); ++index)
@@ -2001,7 +2013,7 @@ namespace renegade::studio
 
             float chipX = hierarchyWidth_ + 12.0f;
             constexpr std::array<const char*, 3> chips = {
-                "PERSPECTIVE", "LIT", "SHOW"};
+                "Perspective", "Lit", "Show"};
             for (int index = 0; index < 3; ++index)
             {
                 const float chipWidth =
@@ -2069,8 +2081,7 @@ namespace renegade::studio
                         // Disclosure is owned by the chevron hit area only. A
                         // row click selects; it must never also collapse or
                         // expand the object being selected.
-                        const float disclosureRight = 14.0f +
-                            std::max(0, row.depth) * 16.0f + 15.0f;
+                        const float disclosureRight = HierarchyIndent(hierarchyWidth_, row.depth) + 15.f;
                         if (HierarchyRowHasChildren(item.rowIndex) &&
                             x < disclosureRight)
                         {
@@ -2125,7 +2136,7 @@ namespace renegade::studio
                     drawerTabInteraction = true;
                 }
                 constexpr std::array<const char*, 4> tabs = {
-                    "ASSET BROWSER", "CONSOLE", "OUTPUT", "DIAGNOSTICS"};
+                    "Asset Browser", "Console", "Output", "Diagnostics"};
                 float tabX = hierarchyWidth_;
                 for (int index = 0; !drawerTabInteraction && index < 4; ++index)
                 {
@@ -2619,18 +2630,13 @@ namespace renegade::studio
             1.0f,
             Border,
             cmd);
-        DrawRect(7.0f, 7.0f, width_ - 14.0f, 1.0f, BorderSoft, cmd);
-        DrawRect(7.0f, height_ - 8.0f, width_ - 14.0f, 1.0f, BorderSoft, cmd);
-        DrawRect(7.0f, 7.0f, 1.0f, height_ - 14.0f, BorderSoft, cmd);
-        DrawRect(width_ - 8.0f, 7.0f, 1.0f, height_ - 14.0f, BorderSoft, cmd);
-
         // Owner-supplied transparent fractured-crest lockup. Preserve its
         // aspect ratio and alpha; the logo never inherits additive UI glow.
         if (brandLockup_.IsValid())
         {
             const auto desc = brandLockup_.GetTexture().GetDesc();
             constexpr float maxWidth = 168.0f;
-            constexpr float maxHeight = 62.0f;
+            constexpr float maxHeight = 52.0f;
             float drawWidth = maxWidth;
             float drawHeight = maxHeight;
             if (desc.width > 0 && desc.height > 0)
@@ -2646,7 +2652,7 @@ namespace renegade::studio
                 }
             }
             wi::image::Params logo(
-                18.0f,
+                (204.0f - drawWidth) * 0.5f,
                 (TopBarHeight - drawHeight) * 0.5f,
                 drawWidth,
                 drawHeight);
@@ -2658,7 +2664,7 @@ namespace renegade::studio
 
         // Menus are deliberately quiet. Ember is reserved for active state.
         constexpr std::array<const char*, 6> menus = {
-            "FILE", "EDIT", "ADD", "VIEW", "BUILD", "WINDOW"};
+            "File", "Edit", "Add", "View", "Build", "Window"};
         float menuX = 222.0f;
         int menuIndex = 0;
         for (const char* menu : menus)
@@ -2688,9 +2694,32 @@ namespace renegade::studio
         }
         DrawRect(menuX, 0.0f, 1.0f, TopBarHeight, BorderSoft, cmd);
 
-        for(const auto& c:ToolbarControls())
-            icons::Button(c,icons::Contains(c.bounds,wi::input::GetPointer())&&!HasOpenMenuPopup(),
-                toolbarInteraction_.Held(c.command),toolbarInteraction_.Focused(c.command),cmd);
+        const auto pointer = wi::input::GetPointer();
+        for (const auto& c : ToolbarControls())
+        {
+            const auto& b = c.bounds;
+            const bool hover = icons::Contains(b, pointer) && !HasOpenMenuPopup();
+            const bool held = toolbarInteraction_.Held(c.command);
+            const bool focus = toolbarInteraction_.Focused(c.command);
+            if (c.command != 7 || b.z <= 32.f)
+            {
+                icons::Button(c, hover, held, focus, cmd);
+                continue;
+            }
+            // The entire labelled control shares the icon's gesture and tooltip.
+            const ui::ButtonVisual play{c.enabled, hover, held, true, false};
+            const float down = play.Depression();
+            const auto face = !c.enabled ? theme::Disabled : held ? theme::Active :
+                hover ? theme::Focus : theme::Selected;
+            const auto edge = !c.enabled ? Border : focus ? TextStrong : Forge;
+            theme::ButtonRect(b.x, b.y, b.z, b.w, edge, cmd, 6);
+            theme::ButtonRect(b.x + 1, b.y + 1 + down, b.z - 2, b.w - 2 - down, face, cmd, 5);
+            const int size = c.enabled ? SceneChromeStandardTextSize : SceneChromeSmallTextSize;
+            const float labelWidth = wi::font::TextWidth(c.title, wi::font::Params(0, 0, size));
+            const float x = b.x + (b.z - labelWidth - 24.f) * .5f;
+            icons::Draw(c.icon, x, b.y + 7.f + down, 18.f, c.enabled ? theme::AccentHover : Muted, cmd);
+            DrawText(c.title, x + 24.f, b.y + 9.f + down, size, c.enabled ? TextStrong : Muted, cmd);
+        }
 
         // Left hierarchy panel:
         DrawRect(
@@ -2721,43 +2750,13 @@ namespace renegade::studio
             1.0f,
             BorderSoft,
             cmd);
-        DrawText(
-            "SCENE HIERARCHY",
-            14.0f,
-            TopBarHeight + 15.0f,
-            SceneHierarchyEntityTextSize,
-            TextSecondary,
-            cmd,
-            1.45f,
-            0.18f);
-        DrawText(
-            "+   ...",
-            hierarchyWidth_ - 62.0f,
-            TopBarHeight + 15.0f,
-            SceneChromeStandardTextSize,
-            Muted,
-            cmd,
-            1.0f);
+        DrawRoundedRect(12.f, TopBarHeight + 14.f, 3.f, 15.f, 1.5f, Forge, cmd);
+        DrawText("Scene hierarchy", 24.f, TopBarHeight + 13.f,
+            SceneHierarchyEntityTextSize, TextStrong, cmd);
 
+        // The actual search field owns its text, placeholder and focus.
         const float searchY = TopBarHeight + PanelHeaderHeight + 10.0f;
-        DrawBorderedRect(
-            12.0f,
-            searchY,
-            hierarchyWidth_ - 24.0f,
-            31.0f,
-            wi::Color(8, 12, 15, 255),
-            BorderSoft,
-            cmd);
-        DrawText(
-            "SEARCH SCENE...",
-            40.0f,
-            searchY + 9.0f,
-            SceneChromeStandardTextSize,
-            TextSecondary,
-            cmd,
-            0.7f,
-            0.18f);
-        DrawText("⌕", 22.0f, searchY + 7.0f, 13, Muted, cmd);
+        icons::Draw("search", 11.f, searchY + 7.f, 17.f, Muted, cmd);
 
         const float rowsTop = searchY + 42.0f;
         const float rowsBottom = statusTop - 8.0f;
@@ -2779,36 +2778,17 @@ namespace renegade::studio
                     static_cast<std::size_t>(item.category);
                 const bool expanded = !hierarchyFilter_.empty() ||
                     !collapsedHierarchyCategories_[categoryIndex];
-                const auto itemCount = static_cast<std::size_t>(std::count_if(
-                    hierarchyRows_.begin(),
-                    hierarchyRows_.end(),
-                    [&item](const HierarchyRow& row)
-                    {
-                        return row.category == item.category && row.logicalAsset;
-                    }));
-                DrawRect(
-                    8.0f,
-                    rowY,
-                    hierarchyWidth_ - 16.0f,
-                    HierarchyRowHeight,
-                    wi::Color(16, 23, 28, 235),
-                    cmd);
-                DrawText(
-                    expanded ? "▼" : "▶",
-                    16.0f,
-                    rowY + 8.0f,
-                    SceneChromeSmallTextSize,
-                    Forge,
-                    cmd);
-                DrawText(
-                    HierarchyCategoryLabel(item.category),
-                    34.0f,
-                    rowY + 7.0f,
-                    SceneChromeStandardTextSize,
-                    TextStrong,
-                    cmd,
-                    1.0f,
-                    0.16f);
+                const auto itemCount = hierarchyCategoryCounts_[categoryIndex];
+                const auto style = CategoryStyle(item.category);
+                const bool hover = pointer.x >= 8 && pointer.x < hierarchyWidth_ - 8 &&
+                    pointer.y >= rowY && pointer.y < rowY + HierarchyRowHeight && !HasOpenMenuPopup();
+                if (expanded || hover)
+                    DrawRoundedRect(8.f, rowY + 1.f, hierarchyWidth_ - 16.f,
+                        HierarchyRowHeight - 2.f, 4.f, hover ? theme::Focus : Surface2, cmd);
+                DrawDisclosure(19.f, rowY + 14.f, expanded, expanded ? Forge : Muted, cmd);
+                icons::Draw(style.icon, 31.f, rowY + 6.f, 16.f, expanded ? theme::AccentHover : Forge, cmd);
+                DrawText(style.label, 55.f, rowY + 7.f, SceneChromeStandardTextSize,
+                    expanded ? TextStrong : TextSecondary, cmd);
                 if (item.category == HierarchyCategory::Zones)
                     DrawText("+", hierarchyWidth_ - 60, rowY + 7, SceneChromeStandardTextSize, Forge, cmd);
                 DrawText(
@@ -2829,7 +2809,7 @@ namespace renegade::studio
                     rowY,
                     hierarchyWidth_ - 16.0f,
                     HierarchyRowHeight,
-                    wi::Color(67, 28, 13, 150),
+                    theme::Selected,
                     cmd);
                 DrawRect(
                     8.0f,
@@ -2839,42 +2819,22 @@ namespace renegade::studio
                     Forge,
                     cmd);
             }
-            const float indent = 14.0f + std::max(0, row.depth) * 16.0f;
+            const float indent = HierarchyIndent(hierarchyWidth_, row.depth);
             const bool hasChildren = HierarchyRowHasChildren(item.rowIndex);
             const bool collapsed = hasChildren &&
                 collapsedHierarchyEntities_.count(row.entity) != 0;
+            const float hierarchyNameX = indent + 36.f;
+            if (hasChildren)
+                DrawDisclosure(indent + 6.f, rowY + 14.f, !collapsed, Muted, cmd);
+            icons::Draw(hasChildren ? "assets" : CategoryStyle(row.category).icon,
+                indent + 15.f, rowY + 6.f, 16.f, row.selected ? theme::AccentHover : Muted, cmd);
             DrawText(
-                hasChildren ? (collapsed ? "▶" : "▼") : "",
-                indent,
-                rowY + 8.0f,
-                SceneChromeSmallTextSize,
-                collapsed ? Muted : Forge,
-                cmd);
-            DrawText(
-                "◇",
-                indent + 15.0f,
-                rowY + 7.0f,
-                SceneChromeSmallTextSize,
-                row.selected ? Forge : wi::Color(198, 118, 41, 255),
-                cmd);
-            const float hierarchyNameX = indent + 36.0f;
-            DrawText(
-                Ellipsize(
-                    row.name,
-                    HierarchyTextCapacity(hierarchyWidth_, hierarchyNameX)),
+                ElideText(row.name, hierarchyWidth_ - hierarchyNameX - 16.f,
+                    SceneHierarchyEntityTextSize),
                 hierarchyNameX,
                 rowY + 6.0f,
                 SceneHierarchyEntityTextSize,
                 row.selected ? TextStrong : TextSecondary,
-                cmd,
-                0.0f,
-                0.18f);
-            DrawText(
-                "◉",
-                hierarchyWidth_ - 25.0f,
-                rowY + 7.0f,
-                SceneChromeSmallTextSize,
-                Muted,
                 cmd);
         }
 
@@ -2927,7 +2887,8 @@ namespace renegade::studio
             Forge,
             cmd);
         DrawText(
-            sceneName_ + ".WISCENE" + (sceneDirty_ ? " *" : ""),
+            ElideText(sceneName_, 128.f, SceneChromeStandardTextSize) +
+                ".WISCENE" + (sceneDirty_ ? " *" : ""),
             hierarchyWidth_ + 14.0f,
             TopBarHeight + 12.0f,
             SceneChromeStandardTextSize,
@@ -2959,7 +2920,7 @@ namespace renegade::studio
         // Viewport overlays are chrome, not scene content.
         float chipX = hierarchyWidth_ + 12.0f;
         int chipIndex = 0;
-        for (const char* chip : {"PERSPECTIVE", "LIT", "SHOW"})
+        for (const char* chip : {"Perspective", "Lit", "Show"})
         {
             const float chipWidth = std::string(chip).size() * 7.5f + 24.0f;
             DrawBorderedRect(
@@ -2967,7 +2928,7 @@ namespace renegade::studio
                 viewportTop + 10.0f,
                 chipWidth,
                 28.0f,
-                wi::Color(9, 14, 17, 220),
+                wi::Color(22, 22, 25, 235),
                 (activeViewportMenu_ == chipIndex || (chipIndex == 2 && viewportViewMode_ != 0)) ? Forge : Border,
                 cmd);
             DrawText(
@@ -3103,7 +3064,7 @@ namespace renegade::studio
             bottomTabsTop,
             inspectorX - hierarchyWidth_,
             BottomTabsHeight,
-            wi::Color(8, 16, 21, 250),
+            Surface0,
             cmd);
         DrawRect(
             hierarchyWidth_,
@@ -3112,10 +3073,11 @@ namespace renegade::studio
             1.0f,
             Border,
             cmd);
+        constexpr const char* drawerIcons[] = {"assets", "note", "layers", "validate"};
         float bottomX = hierarchyWidth_ + 15.0f;
         int tabIndex = 0;
         for (const char* tab : {
-                 "ASSET BROWSER", "CONSOLE", "OUTPUT", "DIAGNOSTICS"})
+                 "Asset Browser", "Console", "Output", "Diagnostics"})
         {
             if (activeBottomTab_ == tabIndex)
             {
@@ -3124,15 +3086,10 @@ namespace renegade::studio
                     std::string(tab).size() * 7.2f + 18.0f,
                     2.0f, Forge, cmd);
             }
-            DrawText(
-                tab,
-                bottomX,
-                bottomTabsTop + 10.0f,
-                SceneChromeSmallTextSize,
-                TextSecondary,
-                cmd,
-                0.9f,
-                0.18f);
+            icons::Draw(drawerIcons[tabIndex], bottomX - 8.f, bottomTabsTop + 8.f,
+                16.f, activeBottomTab_ == tabIndex ? theme::AccentHover : Muted, cmd);
+            DrawText(tab, bottomX + 12.f, bottomTabsTop + 9.f,
+                SceneChromeSmallTextSize, activeBottomTab_ == tabIndex ? TextStrong : TextSecondary, cmd);
             bottomX += std::string(tab).size() * 7.2f + 31.0f;
             DrawRect(
                 bottomX - 16.0f,
@@ -3215,7 +3172,7 @@ namespace renegade::studio
         DrawRect(0.0f, statusTop, width_, 1.0f, Border, cmd);
         DrawRect(16.0f, statusTop + 10.0f, 7.0f, 7.0f, Success, cmd);
         DrawText(
-            "READY",
+            "Ready",
             31.0f,
             statusTop + 8.0f,
             SceneChromeSmallTextSize,
@@ -3250,8 +3207,8 @@ namespace renegade::studio
             cmd,
             0.75f);
         DrawText(
-            "RENEGADE STUDIO // OWNED CHROME",
-            width_ - 285.0f,
+            "Renegade Studio",
+            width_ - 149.0f,
             statusTop + 8.0f,
             SceneChromeSmallTextSize,
             TextSecondary,
@@ -3399,7 +3356,7 @@ namespace renegade::studio
         if (activeMenu_ >= 0)
         {
             constexpr std::array<const char*, 6> menuLabels = {
-                "FILE", "EDIT", "ADD", "VIEW", "BUILD", "WINDOW"};
+                "File", "Edit", "Add", "View", "Build", "Window"};
             float popupX = 214.0f;
             for (int index = 0; index < activeMenu_; ++index)
             {

@@ -141,8 +141,12 @@ require_text(studio_source
 require_text(studio_source
     "inspectorPanel_.SetSize(XMFLOAT2("
     "Inspector window layout authority")
+file(READ "${RENEGADE_SOURCE_DIR}/Studio/src/StudioTheme.h" theme_source)
+require_text(theme_source
+    "Canvas{22, 22, 25, 255}"
+    "opaque shared workspace canvas")
 require_text(studio_source
-    "inspectorPanel_.SetColor(\n            wi::Color(8, 11, 13, 255),\n            wi::gui::WIDGET_ID_WINDOW_BASE);"
+    "inspectorPanel_.SetColor(\n            theme::Canvas,\n            wi::gui::WIDGET_ID_WINDOW_BASE);"
     "opaque Inspector host")
 file(READ "${RENEGADE_SOURCE_DIR}/Studio/src/S1BInspectorSectionMigration.cpp" inspector_layout_source)
 require_text(inspector_layout_source
@@ -159,14 +163,14 @@ require_text(terrain_inspector_source
 # Scene-owned chrome has a named readability floor. Asset Browser card/detail
 # typography is intentionally outside Gate 3 and remains for Gate 4.
 require_text(chrome_source
-    "constexpr int SceneChromeSmallTextSize = 10;"
-    "10 px minimum Scene chrome secondary text")
+    "constexpr int SceneChromeSmallTextSize = 12;"
+    "12 px minimum Scene chrome secondary text")
 require_text(chrome_source
-    "constexpr int SceneChromeStandardTextSize = 11;"
-    "11 px standard Scene chrome text")
+    "constexpr int SceneChromeStandardTextSize = 13;"
+    "13 px standard Scene chrome text")
 require_text(chrome_source
-    "constexpr int SceneHierarchyEntityTextSize = 12;"
-    "12 px Hierarchy entity names")
+    "constexpr int SceneHierarchyEntityTextSize = 14;"
+    "14 px Hierarchy entity names")
 require_text(chrome_source
     "row.name,"
     "Hierarchy entity-name renderer")
@@ -176,9 +180,19 @@ require_text(chrome_source
 require_text(chrome_source
     "row.selected ? TextStrong : TextSecondary,"
     "Hierarchy selection readability")
-require_text(chrome_source
-    "SEARCH SCENE..."
+require_text(studio_source
+    "hierarchySearch_.SetPlaceholder(\"Search scene...\");"
     "Hierarchy search presentation")
+
+require_text(studio_source
+    "hierarchySearch_.SetRenderTextSize(13);"
+    "13 px hierarchy search field")
+require_text(chrome_source
+    "DrawDisclosure(19.f, rowY + 14.f, expanded"
+    "hierarchy category arrows drawn without optional font glyphs")
+require_text(chrome_source
+    "const auto itemCount = hierarchyCategoryCounts_[categoryIndex];"
+    "category totals read without a scene scan during rendering")
 
 # Long Scene status/error strings may never run beneath the FPS/ownership group.
 # The footer is a bounded summary while Output presents the same raw status in

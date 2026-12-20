@@ -635,14 +635,12 @@ namespace renegade::studio
             bounds.y,
             bounds.z,
             bounds.w,
-            Surface0,
-            active ? Forge : Border,
+            theme::Canvas,
+            active ? theme::Accent : theme::Border,
             cmd);
-        DrawText(
-            "AUDIO",
-            bounds.x + 10.0f,
-            bounds.y + 8.0f,
-            active ? TextStrong : TextSecondary,
-            cmd);
+        wi::font::Params label(bounds.x + bounds.z * .5f, bounds.y + bounds.w * .5f,
+            12, wi::font::WIFALIGN_CENTER, wi::font::WIFALIGN_CENTER, theme::Text);
+        label.bolden = .05f;
+        wi::font::Draw("Audio", label, cmd);
     }
 }
