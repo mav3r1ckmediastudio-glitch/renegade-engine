@@ -1,3 +1,18 @@
+# Studio per-object mapping and rotation (20 December 2026)
+
+Local preview branch `feature/studio-ui-refresh-20261220`, base `1ce1bfa`, implementation `f93df310c472107f59c53981c344c61ba4c40429`. This follow-up only updates HANDOFF.md. Supersedes the shared mapping behaviour below.
+
+- `Studio/src/Phase5Gate4MaterialInspector.cpp`, `Studio/src/StudioApplication.h` and `Studio/src/StudioTextureDrag.h` add E to rotate around the grab with horizontal LMB drag. Hold Shift to snap the stroke in 15 degree steps. W moves, R scales, Enter applies one command and Esc cancels. The selected object’s numeric mapping sliders are relative and reset after each adjustment. A direct material entity edit still changes its shared defaults.
+- `EngineBridge/include/renegade/bridge/SurfaceMapping.h` edits one static UV0 slot and its corresponding LOD slots. A shared mesh gets a private copy only when edited. Subset edges are split as needed. Undo and Cancel restore the original data and sharing. Material bindings and source textures stay intact. `docs/ARCHITECTURE.md` and `docs/FEATURE_MATRIX.csv` document this boundary.
+- `Tests/StudioUiPolicyTests.cpp` verifies anchoring, snap, turn, move and scale. `Tests/SurfaceMappingGraphicsProof.h` is wired into `Tests/MaterialTextureGraphicsProof.cpp`. The fixture passed on DX12 inside the temporary Studio test harness, including two instances, shared corners, a second slot, LODs, Undo/Redo, re-edit and in-memory native scene serialization/deserialization. The full standalone graphics-proof executable was not run.
+
+Local Windows x64 verification in the isolated Release build with cached engine libraries and matching changed sources.
+
+- Ran `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe`. Used `RenegadeStudio.exe dx12 character-texture-review` with a temporary scripted input harness and a disposable exterior test scene project. Inspected native captures of test wall 02 before, rotated 90 degrees and after a combined edit. The adjoining masonry stayed horizontal. test wall 01 and a temporary instance sharing the original mesh kept their UVs and tangents. No material or object transform change. Pivot and move errors stayed below 0.000001 UV. A stationary drag after rotation was stable for 120 updates. Verified one history entry, Undo/Redo, re-grab, cancellation, selection change, offset slider and unique mesh rollback. exterior test scene scene SHA-256 remained unchanged. No owner scene save.
+- Restored both clean entry sources, forced their recompilation, relinked and checked that the resulting executable contains neither test probe string. `RenegadeStudioUiPolicyTests.exe`, `RenegadeEditorPointLookupFocusedTests.exe` and `RenegadeStudio.exe dx12 startup-smoke` passed. Ran `cmake -DRENEGADE_SOURCE_DIR=<checkout> -P <contract>` for all ten Tests/*SourceContract.cmake matches of SceneUi, PointLookup, MarkerIcons, InspectorMigration, DisclosurePolicy or Phase5Gate4. All passed. `git diff --cached --check` passed.
+
+Limitations and next checks. A material slot can span several faces on one object. Animated, skinned and unsafe split cases are excluded. Assess dense mesh upload cost during dragging, physical keyboard and mouse input and DPI settings, then run the full graphics target and independent release checklist. The [unrelated embedded texture save issue](docs/Renegade-Scene-Save-Issue.md) remains open. Use disposable copies only.
+
 # Studio viewport texture mapping (20 December 2026)
 
 Local preview on `feature/studio-ui-refresh-20261220`, base `f2305f7`, implementation `701fd44c691a02fd70a347bdb853083aaae54461`. This follow-up only changes HANDOFF.md.
