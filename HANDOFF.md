@@ -1,3 +1,24 @@
+# Studio Materials Inspector preview (20 December 2026)
+
+Branch `feature/studio-ui-refresh-20261220`. Base `1ae6c8a63c6f799b73f7b983636c01ae8aa93869`. Implementation `1e5e77e2503917a6675ead0abf5eff2ece1ee408`. This follow-up only updates HANDOFF.md. Local preview only. No release, main branch, upstream or serialization changes.
+
+**Open data-loss issue.** See [the scene save report](docs/Renegade-Scene-Save-Issue.md). The exterior test scene lost all 316 embedded textures and three embedded audio records from the archive on a save and fresh-process reopen, including when no materials were edited. A 17 December Studio save already had an empty table. A project-managed texture and tint did survive. Use disposable copies only. Original and two pre-test scene backups have identical SHA-256. The owner requested documentation only for this issue. The scene writer remains out of scope.
+
+## Changes
+
+- Under `Studio/src/`, `Phase5Gate4MaterialInspector.cpp`, `S1BInspectorSectionMigration.cpp` and `StudioApplication.h` implement material and shader selection, Albedo / Normal / Surface previews, base colour with the existing wheel and outlined Apply, U/V tiling, optional advanced controls, draft identity checks and texture assignment through the existing bridge.
+- `Studio/src/RenegadeStudioChrome.cpp`, `Studio/src/RenegadeStudioChrome.h` and `Studio/src/RenegadeStudioChromeAssets.cpp` add a texture-only drawer, exact dragged-path lookup and on-demand image card previews. A single background WIC decode at a time is limited to 8192 x 8192 pixels in total. Files unsupported by WIC or above that budget can use the fallback card.
+- `Studio/src/StudioUiPolicy.h`, `Tests/StudioUiPolicyTests.cpp` and `Tests/Phase5Gate4SourceContract.cmake` cover layout and material interaction guards. `docs/FEATURE_MATRIX.csv` records exposure. `docs/Renegade-Scene-Save-Issue.md` records the separate save failure.
+
+## Local checks
+
+1. Used the isolated Windows x64 DX12 preview build from the workspace preview below. `.\build.cmd` runs the VS x64 environment and `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe` with the matching cached engine and bridge libraries. Incremental Release build only. Packaging and full CI were not run.
+2. Disposable capture build only, `python matharness.py` and `.\build.cmd`, then from its Studio directory `.\RenegadeStudio.exe dx12 character-texture-review` with RENEGADE_G4_STUDIO_TEST_PROJECT pointing at each copy and RGUI_PROBE selecting matsave, matreload, matcontrol or controlreload. Temporary capture/probe scripts are excluded from Git. Inspected native 1920 x 1009 captures of the compact section, Advanced settings, inline wheel and texture drawer. The filtered fresh project had 380 matching cards and no non-texture results. Visible image previews rendered. Initial map hit tests, Cancel, colour Apply preserving opacity, Undo/Redo, rejection outside tiles, direct assignment of a loose image to Normal and registered texture to Surface, and Undo of Clear passed in the scripted checks. The material tint and assigned Normal ID returned after restart. Embedded textures failed as described above. Read-only archive counts via `python auditmaps.py` and file comparisons via `Get-FileHash` are described in the report.
+3. Restored the normal entry point and StudioApplication.cpp, removed capture hooks from the build, restored the isolated settings and rebuilt. The final path lookup for unregistered drops and browser button enablement received compile and source checks after capture. Built source hashes matched the checkout. `.\Studio\RenegadeStudioUiPolicyTests.exe`, `.\RenegadeStudio.exe dx12 startup-smoke` from Studio and the unchanged `RenegadeEditorPointLookupFocusedTests.exe` passed. Verified the binary lacks RGUI_PROBE.
+4. From the source checkout, `$repo=(Get-Location).Path; Get-ChildItem Tests\*SourceContract.cmake | Where-Object Name -match 'SceneUi|PointLookup|MarkerIcons|InspectorMigration|DisclosurePolicy|Phase5Gate4' | ForEach-Object { cmake "-DRENEGADE_SOURCE_DIR=$repo" -P $_.FullName }` passed all ten contracts. `git diff --cached --check` passed.
+
+Next Inspector check is a manual pointer run on a disposable copy, including a loose image other than the first card, registered assets, changing selection, scrolling and toggling Advanced. Automated probes called handlers and checked positions without driving a physical mouse. Check high DPI and narrow layouts. No standalone gameplay or performance claim. Release remains blocked by scene data loss and requires independent verification.
+
 # Studio scene workspace preview (20 December 2026)
 
 Local branch `feature/studio-ui-refresh-20261220`, base `bd25930e5f9888f342952a7166a7a637c8ccde14`, implementation `1bc4bdc5f04fb9999e1adf0ad38f141cadcb79af`. This follow-up changes HANDOFF.md only. No release or upstream change.
