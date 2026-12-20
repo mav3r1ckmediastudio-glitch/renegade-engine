@@ -955,6 +955,8 @@ namespace renegade::studio
             for (auto& tile : materialMapButtons_) tile.SetVisible(false);
             materialColour_.SetVisible(false);
             materialAdvanced_.SetVisible(false);
+            mappingEdit_.SetVisible(false);
+            mappingCancel_.SetVisible(false);
             materialWheel_.SetVisible(false);
             materialApply_.SetVisible(false);
             materialCancel_.SetVisible(false);
@@ -1026,6 +1028,8 @@ namespace renegade::studio
         for (auto& tile : materialMapButtons_) offset(tile);
         offset(materialColour_);
         offset(materialAdvanced_);
+        offset(mappingEdit_);
+        if (mapping_.active) offset(mappingCancel_);
         if (materialWheelOpen_)
         {
             offset(materialWheel_);

@@ -1,3 +1,4 @@
+#include "../Studio/src/StudioTextureDrag.h"
 #include "../Studio/src/StudioUiPolicy.h"
 #include <cstdlib>
 #include <iostream>
@@ -9,6 +10,35 @@ static void Check(bool condition, const char* message)
 }
 int main()
 {
+    {
+        TextureDrag drag;
+        const TextureDrag::Mapping start{2.f, 3.f, -.35f, .9f};
+        drag.Grab(start,.2f,.8f,400.f,false);
+        auto near = [](float a,float b) { return std::abs(a-b) < .00001f; };
+        auto moved = drag.At(.4f,.5f,410.f);
+        Check(near(.4f*moved.u + moved.x,.2f*start.u + start.x) &&
+            near(.5f*moved.v + moved.y,.8f*start.v + start.y),
+            "Drag must preserve the original texel under the pointer");
+        auto back = drag.At(.2f,.8f,500.f);
+        Check(near(back.x,start.x) && near(back.y,start.y),
+            "Returning the cursor to the start must not accumulate drift");
+        drag.Grab(moved,.4f,.5f,410.f,false);
+        auto resumed = drag.At(.4f,.5f,410.f);
+        Check(near(resumed.x,moved.x) && near(resumed.y,moved.y),
+            "Re-grabbing a preview must not reset the mapping");
+        drag.Grab(start,.2f,.8f,400.f,true);
+        auto scaled = drag.At(0,0,250.f);
+        Check(near(scaled.u,1.f) && near(scaled.v,1.5f) &&
+            near(.2f*scaled.u+scaled.x,.2f*start.u + start.x) &&
+            near(.8f*scaled.v+scaled.y,.8f*start.v + start.y),
+            "Scale must anchor the grabbed UV and keep aspect ratio");
+        for (float y : {-3000.f,3000.f})
+        {
+            scaled = drag.At(0,0,y);
+            Check(scaled.u >= .00999f && scaled.v <= 10.00001f &&
+                near(scaled.u/scaled.v,start.u/start.v), "Scale limits changed the aspect ratio");
+        }
+    }
     for (int panel = 280; panel <= 520; ++panel)
     {
         const float content = InspectorContentWidth(float(panel), 20.f);

@@ -18,6 +18,7 @@
 #include "ModelImportPreview.h"
 #include "LightPickerWindow.h"
 #include "StudioColourWheel.h"
+#include "StudioTextureDrag.h"
 #include "ParticlePickerWindow.h"
 #include "renegade/bridge/PlayerCameraPreviewService.h"
 #include <cstdint>
@@ -107,7 +108,7 @@ namespace renegade::studio
         }
         [[nodiscard]] bool SceneOverlayInputAllowed(const XMFLOAT4& pointer) const noexcept
         {
-            return SceneOverlaysVisible() && !scenePopupInputCaptured_ &&
+            return !mapping_.active && SceneOverlaysVisible() && !scenePopupInputCaptured_ &&
                 !studioChrome_.HasOpenMenuPopup() && !GetGUI().IsTyping() &&
                 IsPointerOverViewport(pointer);
         }
@@ -767,6 +768,13 @@ namespace renegade::studio
         void OpenMaterialMap(std::size_t index);
         void FinishMaterialColour(bool apply);
         void ResetMaterialDrafts();
+        void BeginTextureMapping();
+        void FinishTextureMapping(bool apply);
+        bool TextureMappingValid() const;
+        void GuardTextureMapping();
+        bool UpdateTextureMapping(const XMFLOAT4& pointer);
+        void DragTextureMapping(const XMFLOAT4& pointer, bool pressed, bool held, bool released, bool over);
+        void DrawTextureMapping(wi::graphics::CommandList cmd) const;
         void ClearSelectedMaterialTexture(bridge::MaterialTextureSlot slot);
         bool CommitSelectedEnvironmentProbe(
             const bridge::EnvironmentProbeState& state);
@@ -1107,6 +1115,18 @@ namespace renegade::studio
         std::array<MaterialSampleButton, 3> materialMapButtons_;
         MaterialSampleButton materialColour_;
         SceneInspectorCheckBox materialAdvanced_;
+        SceneInspectorButton mappingEdit_, mappingCancel_;
+        struct MappingSession
+        {
+            bool active = false, scale = false, offSurface = false;
+            wi::ecs::Entity owner = wi::ecs::INVALID_ENTITY;
+            wi::ecs::Entity material = wi::ecs::INVALID_ENTITY;
+            wi::ecs::Entity object = wi::ecs::INVALID_ENTITY;
+            int subset = -1;
+            std::uint64_t revision = 0;
+            XMFLOAT4 original{}, preview{};
+            ui::TextureDrag drag;
+        } mapping_;
         StudioColourWheel materialWheel_;
         SceneInspectorButton materialApply_, materialCancel_;
         bool materialWheelOpen_ = false;
