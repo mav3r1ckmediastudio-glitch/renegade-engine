@@ -1,3 +1,37 @@
+# Main Journey screen previews (21 December 2026)
+
+Local preview on `feature/studio-ui-refresh-20261220`. Implementation `e67ceb9787fd0d87ebff91c41954b05439d98207` on `ce27e501daa6a37308a0b6098aef981cd00e5d4b`. No push or alpha package.
+
+This supersedes the screen artwork and default order rules below. A fresh starter shows Title and reachable levels. Title can be moved or removed. Existing authored orders are preserved. Choose Add to Main Journey from the Screen library or a branch, then Earlier, Later, To branches or Remove card. Library-only cards, including HUDs, can be arranged independently of the graph. A separate Add to Graph action for eligible screens preserves the rank when a node takes over. The graph still controls game routes.
+
+Main Journey and Inspector preview the saved UI through the screen renderer. Hover over the Inspector preview to enlarge. Refresh on save, return from the designer, library refresh and project switch. Previews are input-free and exclude video and camera playback. Levels keep their artwork controls and branches remain compact.
+
+## Local verification
+
+- Windows x64 Release, existing isolated Ninja workspace. Linked the updated layout service ahead of the cached bridge archive. Checked changed sources against the build copies. `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe`, `RenegadeStudioUiPolicyTests.exe`, the existing `RenegadeEditorPointLookupFocusedTests.exe` and `RenegadeStudio.exe dx12 startup-smoke` passed. Production executable SHA-256 `1D420C6E704C4A3B2C20CD86038F07B2A58C88CDF97F7049D581BF597DC8DCD1`.
+- `ninja -f LiveJourneyQA\check.ninja -j 12 JourneyTests` and `Get-ChildItem .\LiveJourneyQA\StoryFlow*Tests.exe | ForEach-Object { & $_.FullName }` passed nine Story Flow executables, including layout persistence, invalid document IDs, reconciliation, authoring, level and screen lifecycle, outcome parity, thumbnails, routing and presentation. The subsequent Inspector hover change only affects Studio.
+- From the repo, `cmake "-DRENEGADE_SOURCE_DIR=$PWD" -P "Tests/$test.cmake"` passed for EditorPointLookupSourceContract, MarkerIconsSourceContract, SceneUiGate2SourceContract, SceneUiGate6SourceContract, StoryFlowGate10ProjectHomeCommandContract, StoryFlowGate9DSourceContract, StoryFlowJourneyRecovery9ASourceContract and StudioDisclosurePolicySourceContract. `git diff --cached --check` passed.
+- Local offscreen DX12 host `ninja -f LiveJourneyQA\qa.ninja -j 12 Studio\LiveJourneyCheck.exe`. From LiveJourneyQA, `.\run.ps1 liveui 168 1640 966 live`, `.\run.ps1 reopenui 136 1296 759 live` and `.\run.ps1 reopenbig 136 1936 1119 live` passed 29, 9 and 9 checks with an isolated starter and profiles. Exercised all 26 screen previews, Title movement and removal, custom order, library-only Inventory, a new passive HUD and original HUD return to Branches. Confirmed identical flow bytes, 30 nodes, 51 routes and restored five-card order across two restarts. Visually checked enlarged saved Title and reopened Journey at 1280x720 and 1920x1061. The local `python verify.py` check initially counted the explicit -1 branch preference as a rank. Corrected it to verify that preference belongs to Player HUD as well as checking all five positive ranks. Passed. Build and local test drivers stay outside the repository.
+
+## Limits and follow-up
+
+Tests simulated control selections and pointer input. The refresh test saved through the bridge and returned to Journey. Before release, have a different reviewer use `docs/VERIFICATION_CHECKLIST.md` on the exact implementation, check a clean packaged build, actual mouse input and UI Designer save, DPI and performance with large projects. Older builds with strict layout readers may reset editor preferences. Ordering stays outside semantic undo. No game format, runtime, upstream or example changes. Editor presentation only, no standalone player test. Next planned work is the UI Designer audit of the four original theme packs, sounds, states and scaling.
+
+## Implementation paths
+
+- `EngineBridge/include/renegade/bridge/StoryFlowLayoutService.h`
+- `EngineBridge/src/StoryFlowLayoutService.cpp`
+- `Studio/src/RenegadeStoryFlowJourneyCard.h`
+- `Studio/src/RenegadeStoryFlowRenderPath.h`
+- `Studio/src/RenegadeStoryFlowWorkspace.cpp`
+- `Studio/src/RenegadeStoryFlowWorkspace.h`
+- `Studio/src/StoryFlowJourneyTimeline.h`
+- `Studio/src/StoryFlowScreenPreviews.h`
+- `Studio/src/StoryFlowStudioIntegration.h`
+- `Tests/StoryFlowPresentationTests.cpp`
+- `docs/ARCHITECTURE.md`
+- `docs/FEATURE_MATRIX.csv`
+
 # Main Journey artwork and ordering (21 December 2026)
 
 Local preview on `feature/studio-ui-refresh-20261220`. Implementation `410729462f93227d4c713526e7269c89569be6c0` on `35934ba955f6d3af792b3c0d77be8e222d879718`. Changes supersede the first-exit row and tour description below. No push or alpha package.
