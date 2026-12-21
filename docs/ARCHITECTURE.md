@@ -2,15 +2,28 @@
 
 ## Story Flow overview and Graph connections (21 December 2026)
 
-Journey and Graph project the same flow document. Journey follows the first
-ordered exit at each step. In the supplied project that can put Credits in
-the top row while New Game and the first playable level appear under Progress.
-The order is a way to draw a branching game. Only a player's chosen action
-and the existing flow rules determine where they go. The fixed key and branch
-names describe common action names and automatic overlays. An orange border
-marks selection. Status dots and Inspector checks are independent of the
-branch colour. Fit reserves space for navigation and the overview. At low
-zoom, cards shorten their labels to fit the measured space.
+Journey and Graph share one flow document. The Journey timeline starts with
+reachable levels in deterministic traversal order. Authors can include a
+screen, send a destination to Branches or change the order with Earlier and
+Later. Game Start, endings and automatic overlays stay in Branches. The
+Inspector and Graph remain the authority for the actual exits. Reordering
+is a layout operation and does not add a command to the game edit history.
+
+Each Main Journey card reserves its portrait frame before artwork exists.
+The centre prompt opens the image picker. The title remains a selection
+and double-click target. Studio crops the preview to cover the frame and
+keeps a project copy keyed by node ID. Remove hides the image. Restore
+reveals that copy until it is replaced. Moving to Branches retains the
+image and loads no preview for the branch. The original file, screen
+widgets and playable scene are untouched.
+
+The optional story_order and artwork_hidden fields live on journey_cards
+in the editor layout. Absent or zero order uses the default position, -1
+pins to Branches and a positive rank orders the story. Existing v1 and
+v2 layouts open with defaults. An earlier Studio build with strict keys
+can reset its editor layout when opening the new fields. Branches group
+by role with up to six text cards per row. The key describes the lanes.
+Orange marks selection. Status dots show validation independently of role.
 
 Graph accepts a drag from an output to empty canvas. The Studio destination
 chooser holds the source, action and original route identity until confirmation.
@@ -21,7 +34,7 @@ Changing an existing connection preserves its route ID. Connecting a new
 ending adds the ending and the route as one undoable edit. Creating a screen
 or level runs the existing multi-file creation transaction with the incoming
 connection and pending flow edits. This operation saves files immediately.
-There is no schema, runtime or upstream change.
+Game document formats, runtime and upstream engine code are unchanged.
 
 The Inspector checks the project's screen references and actions. It warns
 about unreachable destinations and reachable nodes without an exit, excluding

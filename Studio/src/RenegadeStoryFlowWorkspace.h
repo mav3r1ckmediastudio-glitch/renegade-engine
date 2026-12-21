@@ -14,7 +14,7 @@
 #include "renegade/bridge/StoryFlowAuthoringModel.h"
 #include "renegade/bridge/StoryFlowAuthoringSession.h"
 #include "renegade/bridge/ScreenLibraryService.h"
-#include "renegade/bridge/StoryFlowJourneyModel.h"
+#include "StoryFlowJourneyTimeline.h"
 #include "renegade/bridge/StoryFlowJourneyThumbnailService.h"
 #include "renegade/bridge/StoryFlowLayoutService.h"
 #include "RenegadeStoryFlowJourneyCard.h"
@@ -180,6 +180,8 @@ namespace renegade::studio
         [[nodiscard]] XMFLOAT2 ScreenToCanvas(float x, float y) const noexcept;
         [[nodiscard]] XMFLOAT4 NodeScreenBounds(
             const bridge::StoryFlowNodeLayout& node) const noexcept;
+        [[nodiscard]] XMFLOAT4 JourneyCardCanvasBounds(
+            const bridge::StoryFlowJourneyCard& card) const noexcept;
         [[nodiscard]] XMFLOAT4 JourneyCardScreenBounds(
             const bridge::StoryFlowJourneyCard& card) const noexcept;
         [[nodiscard]] wi::graphics::Rect JourneyCanvasScissorRect() const noexcept;
@@ -204,9 +206,10 @@ namespace renegade::studio
         void RebuildJourneyObjects();
         void UpdateJourneyObjects(const wi::Canvas& canvas, float dt);
         void RefreshJourneyThumbnailResources();
-        void ChooseLevelThumbnail(const bridge::StableId& nodeId);
-        [[nodiscard]] std::string JourneyCardSubtitle(
-            const bridge::StoryFlowNodeView& node) const;
+        void ChooseJourneyArtwork(const bridge::StableId& nodeId);
+        void ImportJourneyArtwork(const bridge::StableId& id, const std::string& path);
+        void ArrangeJourney(StoryFlowJourneyTimeline::Change change);
+        void SetArtworkHidden(bool hidden);
         void RememberOrActivateNodeClick(
             const bridge::StoryFlowNodeView& node,
             const XMFLOAT4& pointer);
@@ -245,7 +248,7 @@ namespace renegade::studio
 
         bridge::StoryFlowAuthoringSession* session_ = nullptr;
         bridge::StoryFlowAuthoringModel* model_ = nullptr;
-        bridge::StoryFlowJourneyModel journeyModel_;
+        StoryFlowJourneyTimeline journeyModel_;
         bridge::StoryFlowLayoutDocument* layout_ = nullptr;
         bridge::StoryFlowJourneyThumbnailService journeyThumbnailService_;
         std::unordered_map<bridge::StableId, wi::Resource>
@@ -302,6 +305,8 @@ namespace renegade::studio
         RenegadeButton applyNodeButton_;
         RenegadeButton deleteNodeButton_;
         RenegadeButton openDestinationButton_;
+        RenegadeButton journeyMembership_, journeyEarlier_, journeyLater_;
+        RenegadeButton journeyArtwork_, journeyVisibility_;
         RenegadeButton addJourneyActionButton_;
 
         static constexpr std::size_t MaxJourneyInspectorExits = 5;

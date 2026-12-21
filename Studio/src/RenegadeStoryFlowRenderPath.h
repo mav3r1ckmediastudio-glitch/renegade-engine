@@ -1265,8 +1265,11 @@ namespace renegade::studio
             searchOpen_ = false;
             std::vector<ScreenControlTour::Step> steps = {
                 {&journeyViewButton_, &journeyViewButton_, "Your project at a glance",
-                    "Journey follows the first listed exit on each card.",
-                    "Branches show alternatives. All belong to one game."},
+                    "Reachable levels start on Main Journey. Select a",
+                    "screen to add it. Order here never changes play."},
+                {&journeyViewButton_, &journeyViewButton_, "Tell your story",
+                    "Click the plus on a card to add artwork.",
+                    "Use the Inspector to change the image or order."},
                 {&fitButton_, &fitButton_, "Find your starting point",
                     "Fit shows the whole project. Start at Game Start.",
                     "Choose New Game in Main Menu to reach your level."},

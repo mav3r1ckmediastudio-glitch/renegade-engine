@@ -209,8 +209,7 @@ namespace renegade::bridge
             const auto found = savedJourney.find(item.nodeId);
             if (found != savedJourney.end())
             {
-                item.offsetX = found->second.offsetX;
-                item.offsetY = found->second.offsetY;
+                item = found->second;
             }
         }
 
@@ -294,7 +293,7 @@ namespace renegade::bridge
                 return false;
             }
             if (!IsFiniteCoordinate(card.offsetX) ||
-                !IsFiniteCoordinate(card.offsetY))
+                !IsFiniteCoordinate(card.offsetY) || card.storyOrder < -1)
             {
                 error = "The Story Flow layout contains an invalid Journey card offset.";
                 return false;
@@ -359,6 +358,9 @@ namespace renegade::bridge
                 {"offset_x", card.offsetX},
                 {"offset_y", card.offsetY},
             });
+            auto& record = root["journey_cards"].back();
+            if (card.storyOrder != 0) record["story_order"] = card.storyOrder;
+            if (card.artworkHidden) record["artwork_hidden"] = true;
         }
         const std::string content = root.dump();
 
@@ -580,7 +582,7 @@ namespace renegade::bridge
                 parsed.journeyCards.reserve(root.at("journey_cards").size());
                 for (const auto& item : root.at("journey_cards"))
                 {
-                    if (!HasOnlyKeys(item, {"node_id", "offset_x", "offset_y"}) ||
+                if (!HasOnlyKeys(item, {"node_id", "offset_x", "offset_y", "story_order", "artwork_hidden"}) ||
                         !item.contains("node_id") ||
                         !item.at("node_id").is_string())
                     {
@@ -594,6 +596,25 @@ namespace renegade::bridge
                     {
                         return false;
                     }
+                if (item.contains("story_order"))
+                {
+                    const auto& order = item.at("story_order");
+                    if (!order.is_number_integer() || order < -1 || order > INT32_MAX)
+                    {
+                        error = "Invalid Main Journey card order.";
+                        return false;
+                    }
+                    card.storyOrder = order.get<std::int32_t>();
+                }
+                if (item.contains("artwork_hidden"))
+                {
+                    if (!item.at("artwork_hidden").is_boolean())
+                    {
+                        error = "Invalid Journey artwork visibility.";
+                        return false;
+                    }
+                    card.artworkHidden = item.at("artwork_hidden").get<bool>();
+                }
                     parsed.journeyCards.push_back(std::move(card));
                 }
             }

@@ -38,6 +38,10 @@ namespace renegade::bridge
         StableId nodeId;
         float offsetX = 0.0f;
         float offsetY = 0.0f;
+        // Editor presentation only. Zero follows the default, -1 keeps this
+        // destination in Branches, positive values set its place in Main Journey.
+        std::int32_t storyOrder = 0;
+        bool artworkHidden = false;
     };
 
     struct StoryFlowLayoutDocument

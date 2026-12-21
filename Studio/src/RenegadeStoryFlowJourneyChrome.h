@@ -200,9 +200,9 @@ namespace renegade::studio
             {
                 const float x = area.x + 210;
                 Text(graphViewActive_ ? "Connect screens, levels and endings"
-                    : "Follow a route from Game Start", x, area.y + 12, 14, TextStrong, cmd);
+                    : "Arrange your story", x, area.y + 12, 14, TextStrong, cmd);
                 Text(graphViewActive_ ? "Drag an output to an input or drop it on empty space."
-                    : "Select a card for details. Double-click a screen or level to edit it.",
+                    : "Select a card to change its place. Double-click to open its editor.",
                     x, area.y + 34, 12, TextSecondary, cmd);
             }
             if (!graphViewActive_ && area.width >= 814)
