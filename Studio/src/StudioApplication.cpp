@@ -124,14 +124,14 @@ namespace
     constexpr wi::Color HologramBorder = renegade::studio::theme::Border;
     constexpr wi::Color HologramPanel = renegade::studio::theme::Panel;
     constexpr wi::Color HologramSelected = renegade::studio::theme::Selected;
-    constexpr wi::Color HubBackground = wi::Color(4, 7, 10, 255);
-    constexpr wi::Color HubSurface = wi::Color(8, 14, 18, 255);
-    constexpr wi::Color HubSurfaceRaised = wi::Color(11, 20, 25, 255);
-    constexpr wi::Color HubBorder = wi::Color(28, 68, 82, 255);
-    constexpr wi::Color HubCyan = wi::Color(92, 208, 236, 255);
-    constexpr wi::Color HubOrange = wi::Color(222, 91, 29, 255);
-    constexpr wi::Color HubMuted = wi::Color(139, 158, 166, 255);
-    constexpr wi::Color HubSelected = wi::Color(13, 35, 43, 255);
+    constexpr wi::Color HubBackground = renegade::studio::theme::Canvas;
+    constexpr wi::Color HubSurface = renegade::studio::theme::Panel;
+    constexpr wi::Color HubSurfaceRaised = renegade::studio::theme::Focus;
+    constexpr wi::Color HubBorder = renegade::studio::theme::Border;
+    constexpr wi::Color HubCyan = renegade::studio::theme::Accent;
+    constexpr wi::Color HubOrange = renegade::studio::theme::AccentHover;
+    constexpr wi::Color HubMuted = renegade::studio::theme::Muted;
+    constexpr wi::Color HubSelected = renegade::studio::theme::Selected;
     constexpr wi::Color WarningAmber = wi::Color(255, 150, 40, 255);
     constexpr int LayoutPreferenceBits = 10;
 

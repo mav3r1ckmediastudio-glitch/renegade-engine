@@ -774,9 +774,9 @@ namespace renegade::studio
         };
 
         for (float x = 28.0f; x <= 1644.0f; x += 34.0f)
-            DrawRect(sx(x), sy(142.0f), std::max(1.0f, scale_ * 0.5f), sw(658.0f), wi::Color(36, 72, 89, 22), cmd);
+            DrawRect(sx(x), sy(142.0f), std::max(1.0f, scale_ * 0.5f), sw(658.0f), wi::Color(101, 101, 113, 18), cmd);
         for (float y = 142.0f; y <= 800.0f; y += 34.0f)
-            DrawRect(sx(28.0f), sy(y), sw(1616.0f), std::max(1.0f, scale_ * 0.5f), wi::Color(36, 72, 89, 22), cmd);
+            DrawRect(sx(28.0f), sy(y), sw(1616.0f), std::max(1.0f, scale_ * 0.5f), wi::Color(101, 101, 113, 18), cmd);
 
         panel(Header, PanelDeep, Border);
         panel(LeftPanel, Panel, Border);
@@ -916,7 +916,7 @@ namespace renegade::studio
             drawResourceContained(
                 projectArtwork_,
                 XMFLOAT4(Preview.x + 4.0f, Preview.y + 4.0f, Preview.z - 4.0f, Preview.w - 4.0f));
-            DrawRect(sx(Preview.x + 10.0f), sy(Preview.w - 40.0f), sw(Preview.z - Preview.x - 20.0f), sw(28.0f), wi::Color(3, 8, 12, 205), cmd);
+            DrawRect(sx(Preview.x + 10.0f), sy(Preview.w - 40.0f), sw(Preview.z - Preview.x - 20.0f), sw(28.0f), wi::Color(22, 22, 25, 205), cmd);
             if (hasSelected)
             {
                 text(
@@ -933,9 +933,9 @@ namespace renegade::studio
         else
         {
             for (float x = Preview.x + 20.0f; x < Preview.z - 20.0f; x += 42.0f)
-                DrawRect(sx(x), sy(Preview.y + 20.0f), std::max(1.0f, scale_ * 0.45f), sw(Preview.w - Preview.y - 40.0f), wi::Color(95, 216, 255, 20), cmd);
+                DrawRect(sx(x), sy(Preview.y + 20.0f), std::max(1.0f, scale_ * 0.45f), sw(Preview.w - Preview.y - 40.0f), wi::Color(193, 193, 200, 18), cmd);
             for (float y = Preview.y + 20.0f; y < Preview.w - 20.0f; y += 42.0f)
-                DrawRect(sx(Preview.x + 20.0f), sy(y), sw(Preview.z - Preview.x - 40.0f), std::max(1.0f, scale_ * 0.45f), wi::Color(95, 216, 255, 20), cmd);
+                DrawRect(sx(Preview.x + 20.0f), sy(y), sw(Preview.z - Preview.x - 40.0f), std::max(1.0f, scale_ * 0.45f), wi::Color(193, 193, 200, 18), cmd);
 
             text(hasSelected ? "NO PREVIEW LOADED" : "SELECT AN EDITABLE EXAMPLE", 792.0f, 367.0f, 15, TextStrong, wi::font::WIFALIGN_CENTER, 1.1f, 0.11f);
             text(
@@ -1007,7 +1007,7 @@ namespace renegade::studio
                     sy(imageRect.y),
                     sw(imageRect.z - imageRect.x),
                     sw(imageRect.w - imageRect.y),
-                    wi::Color(3, 8, 12, 255),
+                    wi::Color(26, 26, 30, 255),
                     cmd);
                 if (index < projectArtworkCache_.size() &&
                     projectArtworkCache_[index].IsValid())
@@ -1025,7 +1025,7 @@ namespace renegade::studio
                     sy(card.y + 132.0f),
                     sw(card.z - card.x - 8.0f),
                     sw(30.0f),
-                    wi::Color(4, 10, 14, 246),
+                    wi::Color(35, 35, 40, 246),
                     cmd);
                 text(
                     UpperAscii(Ellipsize(project.name, 22u)),
@@ -1147,7 +1147,7 @@ namespace renegade::studio
 
         if (newProjectMode_)
         {
-            DrawRect(sx(0.0f), sy(0.0f), sw(DesignWidth), sw(DesignHeight), wi::Color(0, 4, 7, 194), cmd);
+            DrawRect(sx(0.0f), sy(0.0f), sw(DesignWidth), sw(DesignHeight), wi::Color(8, 8, 10, 194), cmd);
             panel(XMFLOAT4(548.0f, 328.0f, 1124.0f, 558.0f), PanelRaised, CyanDim);
             text("CREATE NEW PROJECT", 604.0f, 354.0f, 21, TextStrong, wi::font::WIFALIGN_LEFT, 1.3f, 0.11f);
             text("PROJECT NAME", 604.0f, 390.0f, 8, Muted, wi::font::WIFALIGN_LEFT, 0.8f, 0.08f);

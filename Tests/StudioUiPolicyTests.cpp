@@ -1,3 +1,4 @@
+#include "../Studio/src/HeightProfile.h"
 #include "../Studio/src/StudioTextureDrag.h"
 #include "../Studio/src/StudioUiPolicy.h"
 #include <cstdlib>
@@ -10,6 +11,19 @@ static void Check(bool condition, const char* message)
 }
 int main()
 {
+    {
+        HeightProfile p{{.01f,.1f,.11f,.2f}};
+        Check(p.Valid() && p.Value(0)==0 && p.Value(.105f)==1 && p.Value(1)==0,
+            "Cloud ramp and plateau must match the native four breakpoints");
+        p.Move(1,1); p.Move(2,-1);
+        Check(p.Valid() && p.points[1]==p.points[2],"Overlapping plateau handles must remain editable");
+        p.Move(0,.8f); p.Move(3,0);
+        Check(p.Valid() && p.points[0]<p.points[1] && p.points[3]>p.points[2],"Ramps cannot collapse");
+        const auto before=p.points;
+        p.Move(0,NAN); p.Move(-1,.4f);
+        Check(p.points==before,"Invalid handles must not change the profile");
+    }
+
     {
         TextureDrag drag;
         const TextureDrag::Mapping start{2.f, 3.f, -.35f, .9f};

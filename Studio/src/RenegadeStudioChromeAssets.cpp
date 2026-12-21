@@ -185,7 +185,9 @@ namespace renegade::studio
         if (!texturePreviews_) texturePreviews_ = std::make_shared<TexturePreviewQueue>();
         auto& queue = *texturePreviews_;
         auto& cards = assetBrowserAssets_;
-        const float gridWidth = width_ - inspectorWidth_ - assistantDockWidth_ - hierarchyWidth_ - 52.f;
+        const float browserWidth=width_-inspectorWidth_-assistantDockWidth_-hierarchyWidth_;
+        const float pane=AssetBrowserFoldersVisible()?std::clamp(browserWidth*.28f,190.f,270.f):28.f;
+        const float gridWidth=browserWidth-pane-24.f;
         const auto columns = std::size_t(std::max(1, int((gridWidth + 10.f) / 158.f)));
         const auto rows = std::size_t(std::max(1, int((drawerHeight_ - 75.f) / 122.f)));
         const auto first = std::min(cards.size(), assetBrowserAssetScrollRow_ * columns);
@@ -663,6 +665,8 @@ namespace renegade::studio
 
         creatorAssetFormatCombo_.Create("Creator Asset Format Filter");
         creatorAssetFormatCombo_.AddItem("FORMAT", 0);
+        creatorAssetFormatCombo_.AddItem("Textures", 12);
+        creatorAssetFormatCombo_.AddItem("Models", 13);
         creatorAssetFormatCombo_.AddItem("FBX", 1);
         creatorAssetFormatCombo_.AddItem("GLTF", 2);
         creatorAssetFormatCombo_.AddItem("GLB", 3);
@@ -1097,10 +1101,18 @@ namespace renegade::studio
 
         const auto query = CreatorAssetQuery();
         auto matches = bridge::QueryAssetCatalogue(creatorAssetCatalogue_, query);
-        if (PickingTexture())
+        const bool images=PickingTexture() || creatorAssetFormatFilter_==12;
+        const bool models=!images && creatorAssetFormatFilter_==13;
+        if (images)
             matches.erase(std::remove_if(matches.begin(), matches.end(),
                 [](const auto& entry) { return !IsBrowserTexture(entry); }), matches.end());
-        const bool globalSearch = PickingTexture() || !query.text.empty();
+        if (models)
+            matches.erase(std::remove_if(matches.begin(),matches.end(),[](const auto& entry)
+            {
+                const auto fmt=UpperAscii(entry.sourceFormat);
+                return !entry.model.known && fmt!="FBX" && fmt!="GLB" && fmt!="GLTF";
+            }),matches.end());
+        const bool globalSearch = images || models || !query.text.empty();
         std::vector<AssetCard> cards;
         creatorVisibleAssetPaths_.clear();
         creatorVisibleThumbnailPaths_.clear();
@@ -1116,7 +1128,8 @@ namespace renegade::studio
             }
         }
         std::unordered_map<bridge::StableId, std::string> textureSources;
-        if (PickingTexture())
+        if (images || std::any_of(matches.begin(),matches.end(),[](const auto& e)
+            {return e.registered && IsBrowserTexture(e);}))
         {
             bridge::AssetRegistry registry;
             std::string error;
@@ -1142,7 +1155,7 @@ namespace renegade::studio
                 fs::u8path(project.rootPath) /
                 fs::u8path(entry.projectRelativePath);
             thumbnailPath.replace_extension(".thumbnail.png");
-            if (PickingTexture())
+            if (PickingTexture() || (IsBrowserTexture(entry) && !fs::exists(thumbnailPath)))
             {
                 std::string source;
                 if (!entry.registered) source = entry.projectRelativePath;
@@ -1200,7 +1213,9 @@ namespace renegade::studio
             if (globalSearch ? UpperAscii(card.relativePath).find(needle) == std::string::npos :
                 ParentPath(card.relativePath) != installedFolder_) continue;
             if (creatorAssetStateFilter_>1 || creatorAssetRigFilter_) continue;
-            if (creatorAssetFormatFilter_ && UpperAscii(query.sourceFormat) != card.typeLabel &&
+            if (images || (models && card.typeLabel!="MODEL" && card.typeLabel!="FBX" &&
+                card.typeLabel!="GLB" && card.typeLabel!="GLTF")) continue;
+            if (!models && creatorAssetFormatFilter_ && UpperAscii(query.sourceFormat) != card.typeLabel &&
                 !(query.sourceFormat=="glb" && card.typeLabel=="MODEL")) continue;
             cards.push_back(card);
             creatorVisibleAssetPaths_.push_back(card.relativePath);

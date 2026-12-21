@@ -473,6 +473,32 @@ namespace renegade::studio
         ui::ButtonVisual visual{enabled, enabled && state==wi::gui::FOCUS,
             enabled && (state==wi::gui::ACTIVE || state==wi::gui::DEACTIVATING),
             primaryStyle_, accentOutlineStyle_};
+        if (dynamic_cast<const SceneInspectorButton*>(this) && icon_.empty())
+        {
+            const auto text=GetText();
+            const float x=translation.x, y=translation.y, w=scale.x, h=scale.y;
+            if (text.rfind("+  ",0)==0 || text.rfind("-  ",0)==0 ||
+                text.rfind(u8"\u25BC ",0)==0 || text.rfind(u8"\u25B6 ",0)==0)
+            {
+                const bool expanded=text[0]=='-' || text.rfind(u8"\u25BC ",0)==0;
+                const auto marker=expanded?theme::Accent:theme::Muted;
+                theme::ButtonRect(x,y,w,h,visual.hovered?theme::Focus:expanded?theme::Control:theme::Idle,cmd,4);
+                if (expanded) theme::ButtonRect(x,y+4,3,h-8,theme::Accent,cmd,1);
+                const float mid=y+h*.5f;
+                for (int i=0;i<5;++i)
+                {
+                    const float k=float(i);
+                    if (expanded) { DrawRect(x+11+k,mid-2+k,2,2,marker,cmd); DrawRect(x+19-k,mid-2+k,2,2,marker,cmd); }
+                    else { DrawRect(x+13+k,mid-5+k,2,2,marker,cmd); DrawRect(x+13+k,mid+3-k,2,2,marker,cmd); }
+                }
+                const auto first=text.find_first_not_of(' ',text.find(' '));
+                const auto title=first==std::string::npos?std::string{}:text.substr(first);
+                DrawText(ElideText(title,w-32,12),x+28,mid-7,12,enabled?theme::Text:theme::Muted,cmd,.15f,.55f);
+                return;
+            }
+            theme::DrawButton(x,y,w,h,text,visual,renderTextSize_,cmd);
+            return;
+        }
         if(!icon_.empty()) {
             icons::Button({0,icon_,{translation.x,translation.y,scale.x,scale.y},enabled,iconSelected_},
                 visual.hovered,visual.pressed,false,cmd);
@@ -486,11 +512,26 @@ namespace renegade::studio
     }
 
     void RenegadeCheckBox::Render(
-        const wi::Canvas&,
+        const wi::Canvas& canvas,
         const wi::graphics::CommandList cmd) const
     {
         if (!IsVisible())
         {
+            return;
+        }
+        if (dynamic_cast<const SceneInspectorCheckBox*>(this))
+        {
+            ApplyScissor(canvas,scissorRect,cmd);
+            const float x=translation.x,y=translation.y+.5f*scale.y;
+            const auto edge=IsEnabled()?(checked || state==wi::gui::FOCUS?theme::Accent:theme::Border):theme::DisabledText;
+            theme::ButtonRect(x+1,y-8,16,16,edge,cmd,4);
+            theme::ButtonRect(x+2,y-7,14,14,checked?theme::Selected:theme::Idle,cmd,3);
+            if (checked)
+            {
+                for (int i=0;i<4;i++) DrawRect(x+4+i,y-1+i,2,2,edge,cmd);
+                for (int i=0;i<7;i++) DrawRect(x+7+i,y+2-i,2,2,edge,cmd);
+            }
+            DrawText(GetName(),x+23,y-7,scale.x>160?12:11,IsEnabled()?theme::Text:theme::DisabledText,cmd);
             return;
         }
         const float box = std::min(18.0f, scale.y - 4.0f);
@@ -538,12 +579,15 @@ namespace renegade::studio
             return;
         }
         const bool open = state == wi::gui::ACTIVE;
+        const bool dock=dynamic_cast<const SceneInspectorComboBox*>(this) ||
+            dynamic_cast<const CreatorAssetComboBox*>(this);
+        // A closed Wicked combo reserves an extra arrow area beyond its scissor.
         DrawBorderedRect(
             translation.x,
             translation.y,
             scale.x,
             scale.y,
-            wi::Color(6, 10, 12, 255),
+            dock ? theme::Idle : wi::Color(6, 10, 12, 255),
             open || state == wi::gui::FOCUS ? Forge : Border,
             cmd);
         const std::string value = selected >= 0 &&
@@ -551,12 +595,12 @@ namespace renegade::studio
             ? items[static_cast<std::size_t>(selected)].name
             : "SELECT...";
         DrawText(
-            ElideText(value, scale.x - 42.0f, renderTextSize_),
+            ElideText(value, scale.x - (dock?31.f:42.f), renderTextSize_),
             translation.x + 10.0f,
             translation.y + std::max(4.0f,
                 (scale.y - static_cast<float>(renderTextSize_)) * 0.5f),
             renderTextSize_,
-            TextStrong,
+            dock && !IsEnabled() ? theme::DisabledText : TextStrong,
             cmd,
             0.35f,
             0.16f);
@@ -746,6 +790,7 @@ namespace renegade::studio
         ApplyScissor(canvas, scissorRect, cmd);
         const XMFLOAT2 inputPos = valueInputField.GetPos();
         const XMFLOAT2 inputSize = valueInputField.GetSize();
+        const bool dock=dynamic_cast<const SceneInspectorSlider*>(this)!=nullptr;
         const float trackX = translation.x + 3.0f;
         const float trackWidth = std::max(
             24.0f,
@@ -761,7 +806,7 @@ namespace renegade::studio
             : 0.0f;
 
         DrawText(
-            label_,
+            dock ? ElideText(label_,trackWidth+4.f,labelTextSize_) : label_,
             translation.x + 3.0f,
             translation.y + 3.0f,
             labelTextSize_,
@@ -775,7 +820,7 @@ namespace renegade::studio
             trackWidth,
             4.0f,
             2.0f,
-            BorderSoft,
+            dock ? theme::Border : BorderSoft,
             cmd);
         DrawRoundedRect(
             trackX,
@@ -783,16 +828,25 @@ namespace renegade::studio
             trackWidth * normalized,
             4.0f,
             2.0f,
-            Forge,
+            dock && !IsEnabled() ? theme::DisabledText : Forge,
             cmd);
         const float knobX = trackX + trackWidth * normalized;
         const float knobY = trackY + 2.0f;
-        DrawDiamond(knobX + 1.0f, knobY + 1.0f, 9.0f,
-            wi::Color(0, 0, 0, 100), cmd);
-        DrawDiamond(knobX, knobY, 8.0f,
-            state == wi::gui::ACTIVE ? TextStrong : TextSecondary, cmd);
-        DrawDiamond(knobX, knobY, 5.0f, Forge, cmd);
-        DrawDiamond(knobX, knobY, 2.0f, TextStrong, cmd);
+        if (dock)
+        {
+            theme::ButtonRect(knobX-5,knobY-5,10,10,IsEnabled()?theme::Text:theme::DisabledText,cmd,5);
+            if (state==wi::gui::ACTIVE)
+                theme::ButtonRect(knobX-2,knobY-2,4,4,theme::Accent,cmd,2);
+        }
+        else
+        {
+            DrawDiamond(knobX + 1.0f, knobY + 1.0f, 9.0f,
+                wi::Color(0, 0, 0, 100), cmd);
+            DrawDiamond(knobX, knobY, 8.0f,
+                state == wi::gui::ACTIVE ? TextStrong : TextSecondary, cmd);
+            DrawDiamond(knobX, knobY, 5.0f, Forge, cmd);
+            DrawDiamond(knobX, knobY, 2.0f, TextStrong, cmd);
+        }
 
         const wi::Color inputBorder =
             valueInputField.GetState() == wi::gui::ACTIVE
@@ -805,7 +859,7 @@ namespace renegade::studio
             inputPos.y,
             inputSize.x,
             inputSize.y,
-            wi::Color(6, 10, 12, 255),
+            dock ? theme::Idle : wi::Color(6, 10, 12, 255),
             inputBorder,
             cmd);
         // The active native field owns the live editing buffer, caret and selection.
@@ -1873,7 +1927,7 @@ namespace renegade::studio
                 layoutPointer.x >= hierarchyWidth_ && layoutPointer.x < inspectorEdge)
                 pointerConsumed_ = true;
         }
-        if (activeBottomTab_ == 0 && PickingTexture()) UpdateTextureSamples();
+        if (activeBottomTab_ == 0) UpdateTextureSamples();
         if (activeBottomTab_ == 0 && std::abs(layoutPointer.z) > 0.1f)
         {
             const float drawerTop = bottomTabsEdge - drawerHeight_;
@@ -2571,7 +2625,7 @@ namespace renegade::studio
                 AssetCardWidth,
                 AssetCardHeight,
                 selected
-                    ? wi::Color(38, 22, 16, 255)
+                    ? theme::Selected
                     : Surface2,
                 selected ? Forge : Border,
                 cmd);
@@ -2580,7 +2634,7 @@ namespace renegade::studio
                 y + 7.0f,
                 AssetCardWidth - 14.0f,
                 68.0f,
-                wi::Color(8, 16, 21, 255),
+                theme::Idle,
                 cmd);
             if (asset.thumbnail.IsValid())
             {
@@ -2608,16 +2662,16 @@ namespace renegade::studio
                     0.16f);
             }
             DrawText(
-                Ellipsize(asset.name, 18),
+                ElideText(asset.name, AssetCardWidth - 16, 12),
                 x + 8.0f,
-                y + 82.0f,
-                9,
+                y + 79.0f,
+                12,
                 selected ? TextStrong : TextSecondary,
                 cmd,
                 0.1f,
                 0.16f);
             DrawText(
-                Ellipsize(asset.typeLabel, 22),
+                ElideText(asset.typeLabel, AssetCardWidth - 16, 10),
                 x + 8.0f,
                 y + 97.0f,
                 7,
@@ -3000,7 +3054,7 @@ namespace renegade::studio
             DrawRect(
                 hierarchyWidth_, drawerTop,
                 inspectorX - hierarchyWidth_, drawerHeight_,
-                wi::Color(8, 13, 16, 252), cmd);
+                theme::Panel, cmd);
             DrawRect(
                 hierarchyWidth_, drawerTop,
                 inspectorX - hierarchyWidth_, 1.0f, Border, cmd);

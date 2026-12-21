@@ -1,5 +1,38 @@
 # Architecture
 
+## Studio inspector, environment and surface tools (21 December 2026)
+
+Studio uses the charcoal and orange palette for shared inspector controls,
+Render and the project hub. The Asset Browser retains its collapsible drawer.
+Textures and Models are format groups that search across folders. Ordinary
+texture cards can use the visible thumbnail queue. The material picker still
+restricts selection to textures. The Materials gallery lists scene materials.
+
+The cloud height widget represents Wicked's four normalised thresholds for
+each of the small, medium and large gradients on the first volumetric layer.
+Drag a point or scrub a number horizontally. Left Shift slows movement and
+Escape cancels. Releasing a changed profile commits one AtmosphereCommand.
+The fog override uses the native shared horizon colour. Water and extinction
+use the existing ocean command. Opening or cancelling a wheel must keep the
+scene unchanged. Hide infrequently used weather parameters behind Advanced.
+
+Finish presets edit the selected material, including its other users. Use
+**Make unique** before editing one object. The bridge copies material-owned
+state and maps and reassigns one unambiguous static slot across compatible
+LODs in one undo record. The original mesh and material remain available
+for undo. Unsupported slots, camera feeds and custom shaders are excluded
+from copying. Surface presets leave the maps, tint and mapping intact.
+
+**Materials > Library** saves a named snapshot of the applied material to
+the current project's `Materials/<name>.rgmat`. Existing files are protected.
+Saving creates a file independently of scene undo. Use copy creates a new
+instance for the target slot and is undoable. Each trusted local file is a
+one-material native archive. Ordinary image data uses the existing embedded
+resource writer, which can add keyed image copies to the scene. Managed
+textures retain project asset IDs. Keep the project and its registry together.
+This is a local preview format with no cross-project compatibility guarantee.
+No material library is required to open a scene after application and save.
+
 ## Scene material drops and precision mapping (20 December 2026)
 
 Click a gallery sphere to pin it. Drag a tile or the large preview into

@@ -952,6 +952,7 @@ namespace renegade::studio
         }
         if (!visible)
         {
+            MoveSurfaceTools(true, 0.f);
             for (auto& tile : materialMapButtons_) tile.SetVisible(false);
             materialColour_.SetVisible(false);
             materialAdvanced_.SetVisible(false);
@@ -1025,6 +1026,7 @@ namespace renegade::studio
         {
             offset(*widget);
         }
+        MoveSurfaceTools(false, delta);
         for (auto& tile : materialMapButtons_) offset(tile);
         offset(materialColour_);
         offset(materialAdvanced_);

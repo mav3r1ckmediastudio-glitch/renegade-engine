@@ -186,6 +186,23 @@ namespace
                 "restored WISCENE material has no GPU texture"))
             return false;
 
+        {
+            SurfaceSample source,loaded;
+            if (!Require(source.Capture(reopened,bindings.front().materialEntity),
+                    "Could not sample project material")) return false;
+            source.name="Wall finish";
+            const auto root=projectRoot.generic_u8string();
+            if (!Require(!project_materials::ValidName("../outside") &&
+                    project_materials::Save(root,source,error) &&
+                    !project_materials::Save(root,source,error) &&
+                    project_materials::List(root)==std::vector<std::string>{source.name},
+                    "Project material creation, path or overwrite guard failed")) return false;
+            wi::resourcemanager::Clear();
+            if (!Require(project_materials::Load(root,ProjectId,source.name,loaded,error) &&
+                    loaded.bindings[0]==imported.assetId &&
+                    loaded.value.textures[wi::scene::MaterialComponent::BASECOLORMAP].GetGPUResource()!=nullptr,
+                    "Project material lost the stable texture binding")) return false;
+        }
         fs::remove(external);
         PreparedMaterialTextureAsset productOnly;
         if (!Require(PrepareMaterialTextureAsset(

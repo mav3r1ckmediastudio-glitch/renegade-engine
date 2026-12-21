@@ -35,11 +35,11 @@ namespace renegade::studio
             const char* text)
         {
             label.Create(name);
-            label.SetText(text);
+            label.SetText(std::string("  ")+text);
             label.font.params.size = theme::CaptionSize;
-            label.font.params.color = theme::Muted;
+            label.font.params.color = theme::AccentHover;
             label.font.params.h_align = wi::font::WIFALIGN_LEFT;
-            label.SetColor(wi::Color::Transparent());
+            label.SetColor(theme::Panel);
             renderWorkspacePanel_.AddWidget(&label);
         };
 
@@ -423,8 +423,8 @@ namespace renegade::studio
         const auto section = [fieldWidth, &y](wi::gui::Widget& widget)
         {
             widget.SetPos(XMFLOAT2(12.0f, y));
-            widget.SetSize(XMFLOAT2(fieldWidth, 20.0f));
-            y += 24.0f;
+            widget.SetSize(XMFLOAT2(fieldWidth, 25.0f));
+            y += 32.0f;
         };
         const auto full = [fieldWidth, &y](wi::gui::Widget& widget)
         {

@@ -1,4 +1,6 @@
 #pragma once
+#include "renegade/bridge/ProjectMaterials.h"
+#include "renegade/bridge/AtmosphereCommand.h"
 #include "renegade/bridge/SurfaceMaterialCommand.h"
 
 namespace renegade::tests
@@ -61,6 +63,40 @@ namespace renegade::tests
             scene.materials.GetCount()!=3 || !drop.TryUndo() || scene.meshes.GetCount()!=1 ||
             !drop.Execute() || scene.objects.GetComponent(a)->meshID!=changed ||
             !drop.TryUndo() || scene.objects.GetComponent(a)->meshID!=id) return false;
+        {
+            SurfaceSample sample;
+            if (!sample.Capture(scene,stone) || SurfaceSlot(scene,a,stone)!=0) return false;
+            const auto source=CaptureMaterial(sample.value);
+            for (int i=1;i<=7;++i)
+            {
+                const auto finish=SurfaceFinish(source,i);
+                if (finish.baseColor.x!=source.baseColor.x || finish.texMulAdd.x!=source.texMulAdd.x) return false;
+            }
+            CopySurfaceCommand local(scene,a,0,sample);
+            if (!local.Execute()) return false;
+            const auto localMesh=scene.objects.GetComponent(a)->meshID;
+            const auto* unique=scene.meshes.GetComponent(localMesh);
+            if (!unique || localMesh==id || unique->subsets[0].materialID!=local.MaterialID() ||
+                unique->subsets[2].materialID!=local.MaterialID() || unique->subsets[1].materialID!=trim ||
+                scene.objects.GetComponent(b)->meshID!=id) return false;
+            scene.materials.GetComponent(local.MaterialID())->baseColor.x=.22f;
+            if (scene.materials.GetComponent(stone)->baseColor.x!=source.baseColor.x ||
+                !local.TryUndo() || scene.materials.Contains(local.MaterialID()) ||
+                scene.objects.GetComponent(a)->meshID!=id || !local.Execute() || !local.TryUndo()) return false;
+        }
+        {
+            using C=AtmosphereCommand;
+            const auto weather=wi::ecs::CreateEntity();
+            auto& w=scene.weathers.Create(weather);
+            const auto before=C::Read(w,C::Field::Small);
+            C bad(scene,weather,C::Field::Medium,{.1f,.7f,.4f,.8f});
+            C gradient(scene,weather,C::Field::Small,{.05f,.18f,.27f,.63f});
+            C horizon(scene,weather,C::Field::Horizon,{.2f,.3f,.4f,1});
+            if (bad.Execute() || !gradient.Execute() || !horizon.Execute() || !w.IsOverrideFogColor() ||
+                w.horizon.z!=.4f || C::Read(w,C::Field::Small).w!=.63f || !horizon.TryUndo() ||
+                !gradient.TryUndo() || C::Read(w,C::Field::Small).w!=before.w) return false;
+            scene.weathers.Remove(weather);
+        }
         auto edit=SurfaceMapping::Begin(scene,a,0,stone);
         const XMFLOAT4 base(1,1,0,0), turn(1,1,.25f,.5f);
         if (!edit || !edit->Preview(scene,base,base,0) || scene.meshes.GetCount()!=1 ||

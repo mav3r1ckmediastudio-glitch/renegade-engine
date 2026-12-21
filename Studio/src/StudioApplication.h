@@ -2054,6 +2054,19 @@ namespace renegade::studio
         bool WriteMappedTake(bool explicitBake);
         std::array<float,3> appliedRigAngles_{};
         float displayedPoseTime_ = -FLT_MAX;
+        struct InspectorTools;
+        std::shared_ptr<InspectorTools> inspectorTools_;
+        void CreateInspectorTools();
+        void RefreshSurfaceTools();
+        void LayoutSurfaceTools(float width, float& y);
+        void MoveSurfaceTools(bool hide, float offset);
+        void RefreshProjectMaterials();
+        void ApplySurfaceCopy(bool library);
+        void SaveProjectMaterial();
+        void UpdateAtmosphereTools(bool visible, bool clouds,
+            std::array<std::vector<wi::gui::Widget*>, 11>& groups);
+        float AtmosphereRowHeight(const wi::gui::Widget* child) const;
+        void FinishAtmosphereColour(bool apply);
         mutable std::vector<XMFLOAT3> sourceScreenPoints_;
 
     };

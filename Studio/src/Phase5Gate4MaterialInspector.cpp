@@ -1,4 +1,8 @@
 #include "StudioApplication.h"
+#include "InspectorProfile.h"
+#include "renegade/bridge/AtmosphereCommand.h"
+#include "renegade/bridge/ProjectMaterials.h"
+#include <utility>
 #include "renegade/bridge/SurfaceMaterialCommand.h"
 
 #include "renegade/bridge/AssetRegistryService.h"
@@ -178,7 +182,7 @@ namespace renegade::studio
         {
             char hex[10];
             std::snprintf(hex, sizeof(hex), "#%02X%02X%02X", int(tint.getR()), int(tint.getG()), int(tint.getB()));
-            label("Base colour", x + 38, y + h * .5f, 13, theme::Text);
+            label(GetText(), x + 38, y + h * .5f, 13, theme::Text);
             theme::ButtonRect(x + 85, y + 2, w - 85, h - 4, edge, cmd);
             theme::ButtonRect(x + 86, y + 3, w - 87, h - 6, theme::Idle, cmd);
             theme::ButtonRect(x + 90, y + 6, w - 164, h - 12, tint, cmd, 2);
@@ -202,8 +206,11 @@ namespace renegade::studio
         label(GetText(), x + w * .5f, y + side + 11, 12, hot ? theme::AccentHover : theme::Text);
     }
 
+#include "StudioSurfaceTools.inl"
+
     void StudioRenderPath::CreateMaterialInspector()
     {
+        CreateInspectorTools();
         const auto createSection = [this](
             wi::gui::Label& label,
             const char* name,
@@ -252,6 +259,7 @@ namespace renegade::studio
         materialAdvanced_.OnClick([this](const wi::gui::EventArgs&) { QueueInspectorRefresh(); });
         inspectorPanel_.AddWidget(&materialAdvanced_);
         materialColour_.Create("Material base colour");
+        materialColour_.SetText("Base colour");
         materialColour_.swatch = true;
         materialColour_.SetTooltip("Tint the albedo. Opacity is independent.");
         materialColour_.OnClick([this](const wi::gui::EventArgs&)
@@ -574,6 +582,7 @@ namespace renegade::studio
 
         full(materialSelector_);
         full(materialShaderType_);
+        LayoutSurfaceTools(fieldWidth,y);
         const float side = std::min(104.f, ui::MaterialTileSide(fieldWidth));
         for (std::size_t i = 0; i < materialMapButtons_.size(); ++i)
         {
@@ -693,6 +702,7 @@ namespace renegade::studio
         {
             materialLabel_.SetVisible(false);
             materialShaderType_.SetVisible(visible);
+            if (!visible) MoveSurfaceTools(true,0);
             for (auto& tile : materialMapButtons_)
             {
                 tile.SetVisible(visible);
@@ -834,6 +844,7 @@ namespace renegade::studio
         bool hasUV0 = false;
         for (const auto& texture : material->textures)
             if (texture.uvset == 0 && texture.GetGPUResource()) { hasUV0 = true; break; }
+        RefreshSurfaceTools();
         const bool canMap = hasUV0 && material->texAnimFrameRate == 0 &&
             material->texMulAdd.x > 0 && material->texMulAdd.y > 0 &&
             material->GetCustomShaderID() < 0 && !pathTracePreviewActive_;
