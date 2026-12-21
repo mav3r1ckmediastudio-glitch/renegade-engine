@@ -1,5 +1,49 @@
 # Architecture
 
+## UI Designer theme packs (21 December 2026)
+
+Open Themes in UI Library or Themes & elements under Elements. Choose Fantasy,
+Cyberpunk, Military or Unknown Signal Horror. Drag artwork onto the canvas or
+use Add. Dragging respects the existing grid and Alt bypass. Buttons get a
+new symbolic action. Other artwork creates an image, including health bars,
+prompts and inventory art. Gameplay bindings are still a separate authoring
+step. Default restores the built-in button and toggle appearance. Custom
+opens the existing screen inheritance settings.
+
+Preview a selection, this screen or the project. Review affected screens with
+the arrows before applying. Preview renders a copy with the shared renderer
+and no live input, camera or video playback. A project preview saves pending
+edits first. Bulk edits apply a button family to ordinary buttons and toggles.
+A pack image follows its relative asset key when the destination has a match.
+Linked components, external artwork, mixed custom states, inherited artwork
+and inventory actions are left alone during bulk changes. The operation
+does not create a persistent style rule for future controls.
+
+ScreenPackLibrary imports only the selected families. The existing screen
+format stores relative PNG paths. Under Content/UI/GenreUI/v1 the pack,
+logical key and final folder identify the artwork and logical slice borders.
+ScreenService includes both densities, selected artwork and WAV dependencies
+for portability. ScreenRenderer selects density at draw time. Only declared
+slices preserve corners. Toggle values use selected art. A per-button click
+choice or project default takes priority over pack click sounds. Explicit
+silence suppresses the pack hover cue too.
+
+Selection and screen edits use normal history. A project change checks the
+reviewed snapshot of each affected screen and writes the screens and new
+files in one project transaction. Undo project theme restores the most recent
+project edit in this workspace if the affected files are unchanged. Undo
+leaves imported assets available for other screens. Changing projects or
+restarting ends this recovery window. Cameras, videos, project graph and
+scene documents are outside the theme transaction.
+
+The distribution library stays outside Git. Stage the authorised source ZIPs
+with Tools/Stage-AlphaUiPacks.py --sources <roots> --package <staging-directory>.
+Point the optional RENEGADE_UI_PACK_DIR CMake cache path at the resulting
+Content/UI/GenrePacks directory outside the build. The Studio asset target
+copies it beside the editor. Omit the option on builds without stock art.
+Run RenegadeScreenPackTests with that directory as its argument to verify
+all four catalogues. Without an argument the tests use a private fixture.
+
 ## Story Flow overview and Graph connections (21 December 2026)
 
 The supplied title and reachable levels start on Main Journey. A saved

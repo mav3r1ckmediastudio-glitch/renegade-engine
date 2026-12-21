@@ -124,6 +124,10 @@ namespace renegade::screen
         // Studio preview can confine the exact Runtime presentation to its
         // central canvas. Runtime leaves this unset and continues to use the
         // full RenderPath logical extent.
+        // UI Designer only. Resolve the proposed images without importing them on cancel.
+        [[nodiscard]] bool LoadPackPreview(const bridge::ScreenDocument& document,
+            const std::string& projectRoot, wi::RenderPath2D& path,
+            const std::unordered_map<std::string,std::string>& images, std::string& error);
         void SetViewport(const bridge::ScreenRect& viewport) noexcept;
         void SetBackgroundCamera(const bridge::StableId& widget,std::optional<bridge::ScreenCameraSource> source,std::uint64_t revision,bool useAuthoredMedia);
         void SetWidgetMedia(const bridge::StableId& widget,const std::optional<bridge::ScreenVideoPanel>& video,const std::string& hints);
@@ -194,6 +198,9 @@ namespace renegade::screen
         [[nodiscard]] bool IsLoaded() const noexcept;
 
     private:
+        bool LoadResources(const bridge::ScreenDocument&,const std::string&,wi::RenderPath2D&,
+            ActivateSink,std::string&,ControlSink,DragSink,
+            const std::unordered_map<std::string,std::string>*);
         struct Impl;
         std::unique_ptr<Impl> impl_;
     };

@@ -495,6 +495,13 @@ namespace renegade::studio
             else OpenStateImagePicker();
         }
 
+        void OpenCustomTheme()
+        {
+            OpenAppearanceForSelection();
+            page_=Page::Theme;
+            themeInspector_.Bind(session_,selectedId_,projectRoot_,documentChanged_);
+        }
+
         void OpenAppearanceForSelection()
         {
             if (!session_ || !workspace_) return;

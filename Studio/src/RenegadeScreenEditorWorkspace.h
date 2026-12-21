@@ -15,6 +15,7 @@
 #include "renegade/screen/ScreenRenderer.h"
 #include "RenegadeStudioChrome.h"
 #include "ScreenEditorPanelLayout.h"
+#include "ScreenPackBrowser.h"
 #include "ScreenEditorLibraryPalette.h"
 #include "RenegadeScreenChoicePicker.h"
 #include "ScreenEditorUndoTimeline.h"
@@ -163,7 +164,7 @@ namespace renegade::studio
         void SetOverlayInputBlocked(bool blocked) noexcept { overlayInputBlocked_ = blocked; }
         [[nodiscard]] bool HasOpenPopup() const noexcept
         {
-            return workspaceTour_.Active() || hurtEditorOpen_ || minimapEditorOpen_ || navigationEditorOpen_ || liquidEditorOpen_ || carouselEditorOpen_ || screenSettingsPicker_.IsOpen() || basicActionPicker_.IsOpen() ||
+            return packs_.open || workspaceTour_.Active() || hurtEditorOpen_ || minimapEditorOpen_ || navigationEditorOpen_ || liquidEditorOpen_ || carouselEditorOpen_ || screenSettingsPicker_.IsOpen() || basicActionPicker_.IsOpen() ||
                 destinationPicker_.IsOpen();
         }
         [[nodiscard]] bool IsFocusCanvas() const noexcept
@@ -217,6 +218,13 @@ namespace renegade::studio
         RenegadeScreenInventoryInspector inventoryInspector_;
         std::function<void(bool)> graphicRequested_;
         void CreateControls();
+        friend class RenegadeScreenEditorRenderPath;
+        ScreenPackBrowser packs_;
+        void OpenPacks();
+        void PreviewPack(bridge::ScreenPackScope scope);
+        void UpdatePacks(const XMFLOAT4&,bool click,bool held,bool esc);
+        void DrawPacks(wi::graphics::CommandList cmd)const;
+        void AddPackItem(const XMFLOAT4* point);
         void LayoutControls();
         void UpdateControls(const wi::Canvas& canvas, float dt);
         void OpenScreenWizard();

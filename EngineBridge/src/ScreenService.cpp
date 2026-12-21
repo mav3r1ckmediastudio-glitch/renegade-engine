@@ -1,4 +1,5 @@
 #include "ScreenNavigationSerialization.h"
+#include "renegade/bridge/ScreenPackArtwork.h"
 #include "ScreenHurtSerialization.h"
 #include "renegade/bridge/ScreenService.h"
 #include "ScreenBindingPersistence.h"
@@ -470,8 +471,21 @@ namespace renegade::bridge
                 };
                 for (const auto* state : states)
                 {
-                    if (!state->imageResourcePath.empty())
-                        addUnique(document.imagePaths, state->imageResourcePath);
+                    if (state->imageResourcePath.empty()) continue;
+                    const auto& path=state->imageResourcePath;
+                    addUnique(document.imagePaths,path);
+                    ScreenPackArtwork art;
+                    if (ScreenPackArtwork::Parse(path,art))
+                    {
+                        addUnique(document.imagePaths,ScreenPackArtwork::High(path));
+                        if (art.button && state==&widget.style.normal)
+                        {
+                            addUnique(document.imagePaths,art.Texture("selected"));
+                            addUnique(document.imagePaths,art.Texture("selected",true));
+                            addUnique(document.audioPaths,art.folder+"button_press.wav");
+                            addUnique(document.audioPaths,art.folder+"hover.wav");
+                        }
+                    }
                 }
                 if ((widget.kind == ScreenWidgetKind::Text ||
                      IsScreenInteractive(widget.kind)) &&

@@ -1054,6 +1054,7 @@ namespace renegade::bridge
         [[nodiscard]] const StableId& ProjectId() const noexcept;
 
     private:
+        friend class ScreenPackLibrary;
         bool UpdateWidgetGeometry(const StableId& widgetId,
             ScreenWidgetAuthoringEdit edit, bool manualOverride, std::string& error);
         friend class ScreenFlowAtomicSaveService;

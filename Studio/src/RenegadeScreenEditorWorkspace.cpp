@@ -156,6 +156,7 @@ namespace renegade::studio
         screen::ScreenRenderer* renderer)
     {
         workspaceTour_.Stop();
+        packs_.Close();
         session_ = session;
         renderer_ = renderer;
         selectedWidgetId_.clear();
@@ -183,6 +184,7 @@ namespace renegade::studio
 
     void RenegadeScreenEditorWorkspace::Clear() noexcept
     {
+        packs_.Close();
         if(carouselEditor_)carouselEditor_->Close();
         if(liquidEditor_)liquidEditor_->Close();liquidEditorOpen_=false;
         if(navigationEditor_)navigationEditor_->Close();navigationEditorOpen_=false;
@@ -1418,12 +1420,16 @@ namespace renegade::studio
         {
             const auto& sounds=bridge::ProjectClickSounds(gridProjectRoot_);
             const bridge::ScreenClickSounds::Key key={session_->Document().envelope.documentId,selectedWidgetId_};
-            const auto clip=sounds.Resolve(key);
+            auto clip=sounds.Resolve(key);
+            bridge::ScreenPackArtwork art;
+            const bool themed=sounds.buttons.count(key)==0 && clip.empty() &&
+                bridge::ScreenPackArtwork::Parse(selected->style.normal.imageResourcePath,art) && art.button;
+            if (themed) clip=art.folder+"button_press.wav";
             const auto it=sounds.buttons.find(key);
             const auto name=std::filesystem::u8path(clip).filename().u8string();
             const auto label=it==sounds.buttons.end() ? (clip.empty() ? std::string("Add sound...") : "Default: "+name) :
                 (clip.empty() ? std::string("Silent") : name);
-            clickSound_.SetText("Click sound: "+label);
+            clickSound_.SetText(themed?"Click sound: Theme":"Click sound: "+label);
             clickSound_.SetTooltip("Choose a project clip, import audio, follow the project default, or silence this button.");
             previewSound_.SetEnabled(!clip.empty());
             defaultSound_.SetEnabled(it!=sounds.buttons.end() && !clip.empty());
@@ -2719,6 +2725,12 @@ namespace renegade::studio
         {carouselEditor_->Update(canvas,dt);return;}
         if (overlayInputBlocked_) { designerHelp_.Clear(); return; }
         if (HasOpenPopup()) designerHelp_.Clear();
+        if (packs_.open)
+        {
+            UpdatePacks(wi::input::GetPointer(),wi::input::Press(wi::input::MOUSE_BUTTON_LEFT),
+                wi::input::Down(wi::input::MOUSE_BUTTON_LEFT),wi::input::Press(wi::input::KEYBOARD_BUTTON_ESCAPE));
+            return;
+        }
         // Modal pickers own input before underlying Inspector widgets update.
         // Updating widgets first can replace the picker and callback under its click.
         if (screenSettingsPicker_.IsOpen()) { screenSettingsPicker_.UpdateGuided(canvas); return; }
@@ -2962,6 +2974,16 @@ namespace renegade::studio
         }
 
         const auto view = PreviewViewport();
+        // Keep preview screens free of the active document's handles, grid and minimap.
+        if (packs_.reviewing)
+        {
+            RenderControls(canvas,cmd);
+            Rect(0,HeaderHeight,preview.x,height_-HeaderHeight,wi::Color(0,0,0,160),cmd);
+            Rect(preview.x+preview.width,HeaderHeight,width_-preview.x-preview.width,
+                height_-HeaderHeight,wi::Color(0,0,0,160),cmd);
+            DrawPacks(cmd);
+            return;
+        }
         wi::graphics::Rect canvasClip{
             static_cast<int32_t>(std::ceil(preview.x)),
             static_cast<int32_t>(std::ceil(preview.y)),
@@ -3149,6 +3171,7 @@ namespace renegade::studio
         if(navigationEditor_&&navigationEditor_->IsVisible())navigationEditor_->Render(canvas,cmd);
         if(hurtEditor_&&hurtEditor_->IsVisible())hurtEditor_->Render(canvas,cmd);
         if(minimapEditor_&&minimapEditor_->IsVisible())minimapEditor_->Render(canvas,cmd);
+        if (packs_.open) DrawPacks(cmd);
     }
 }
 
@@ -3267,6 +3290,8 @@ namespace renegade::studio
             wi::input::MOUSE_BUTTON_LEFT);
         if (pointer.y < layersTop)
         {
+            if (pressed && Contains({panels_.left-88,HeaderHeight+2,76,20},pointer))
+            { OpenPacks();return; }
             const float tabTop = HeaderHeight + 24.0f;
             const float tabsWidth = (panels_.left - 20.0f) * 0.25f;
             if (pressed && pointer.y >= tabTop &&
@@ -3329,6 +3354,7 @@ namespace renegade::studio
             if (!item) return;
             switch (item->action)
             {
+            case ScreenToolboxAction::ThemePacks: OpenPacks();break;
             case ScreenToolboxAction::SaveUiPrefab: SaveSelectedUiPrefab();break;
             case ScreenToolboxAction::InsertUiPrefab: ChooseUiPrefab();break;
             case ScreenToolboxAction::LocationAnnouncement:
@@ -3522,6 +3548,8 @@ namespace renegade::studio
     {
         const float left = panels_.left;
         const float layersTop = LayersTop();
+        Outline(left-88,HeaderHeight+2,76,20,Cyan,1,cmd);
+        Label("Themes",left-69,HeaderHeight+5,11,Text,cmd);
         constexpr const char* tabs[4] =
             {"SCREENS", "GAMEPLAY", "ELEMENTS", "GLOBALS"};
         const float tabWidth = (left - 20.0f) * 0.25f;
@@ -3698,7 +3726,12 @@ namespace renegade::studio
         std::string error;
         if(command=="preview")
         {
-            if(!bridge::PlayScreenClick(gridProjectRoot_,current.Resolve(key),error)) SetStatus(error);
+            auto path=current.Resolve(key);
+            bridge::ScreenPackArtwork art;
+            if (!current.buttons.count(key) && path.empty() &&
+                bridge::ScreenPackArtwork::Parse(button->style.normal.imageResourcePath,art) && art.button)
+                path=art.folder+"button_press.wav";
+            if(!bridge::PlayScreenClick(gridProjectRoot_,path,error)) SetStatus(error);
             return;
         }
         auto next=bridge::ScreenClickSounds::Read(gridProjectRoot_);
@@ -4159,3 +4192,5 @@ namespace renegade::studio
         },[this]{hurtEditorOpen_=false;if(documentChanged_)documentChanged_();});hurtEditorOpen_=true;
     }
 }
+
+#include "ScreenPackBrowser.inl"

@@ -507,7 +507,26 @@ add_custom_command(TARGET RenegadeStudio POST_BUILD
 # Shared readable modal viewport and pinned action footer.
 target_sources(RenegadeStudio PRIVATE src/StudioModalWindow.cpp src/StudioModalWindow.h src/StudioNumericControl.h src/StudioNumericControl.cpp)
 
-target_sources(RenegadeStudio PRIVATE src/TerrainPropPalette.cpp src/StockUiGraphicPicker.cpp)
+target_sources(RenegadeStudio PRIVATE src/TerrainPropPalette.cpp src/StockUiGraphicPicker.cpp
+    src/ScreenPackBrowser.h src/ScreenPackBrowser.inl)
+
+# Optional owner-supplied library, outside the public source tree. Use an explicit
+# target so a missing local install can also be restored without relinking Studio.
+set(RENEGADE_UI_PACK_DIR "" CACHE PATH "Staged GenrePacks directory for Studio")
+if(RENEGADE_UI_PACK_DIR)
+    foreach(pack IN ITEMS "Fantasy" "Cyberpunk" "Military" "Unknown Signal Horror")
+        foreach(asset IN ITEMS "1x/Button_States/button_styles.json" "2x/Button_States/button_styles.json" "SFX/cues.json")
+            if(NOT EXISTS "${RENEGADE_UI_PACK_DIR}/${pack}/${asset}")
+                message(FATAL_ERROR "Missing Studio theme file ${pack}/${asset}")
+            endif()
+        endforeach()
+    endforeach()
+    add_custom_target(RenegadeStudioThemeAssets
+        COMMAND "${CMAKE_COMMAND}" -E copy_directory
+            "${RENEGADE_UI_PACK_DIR}" "$<TARGET_FILE_DIR:RenegadeStudio>/Content/UI/GenrePacks"
+        VERBATIM)
+    add_dependencies(RenegadeStudio RenegadeStudioThemeAssets)
+endif()
 add_custom_command(TARGET RenegadeStudio POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/assets/ui/loading"
         "$<TARGET_FILE_DIR:RenegadeStudio>/Content/UI/Loading" VERBATIM)

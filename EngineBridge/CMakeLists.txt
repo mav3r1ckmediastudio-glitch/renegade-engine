@@ -214,6 +214,7 @@ add_library(RenegadeEngineBridge STATIC
     src/StoryFlowScreenReferenceService.cpp
     src/StoryFlowLayoutService.cpp
     src/ScreenService.cpp
+    src/ScreenPackLibrary.cpp
     src/ScreenAuthoringSession.cpp
     src/ScreenInventoryGridAuthoring.cpp
     src/IdentityService.cpp

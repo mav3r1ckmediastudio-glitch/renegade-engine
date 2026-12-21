@@ -197,6 +197,12 @@ add_test(NAME RenegadeForkLightningTests COMMAND RenegadeForkLightningTests)
 
 # Gate 3 governed creator Lua weather gameplay contract. Same sandbox and
 # shared runtime state as production; no second Lua interpreter.
+add_executable(RenegadeScreenPackTests ScreenPackTests.cpp)
+target_link_libraries(RenegadeScreenPackTests PRIVATE Renegade::EngineBridge)
+set_target_properties(RenegadeScreenPackTests PROPERTIES FOLDER "Renegade/Tests")
+add_test(NAME RenegadeScreenPackTests COMMAND RenegadeScreenPackTests)
+add_dependencies(RenegadeBridgeTests RenegadeScreenPackTests)
+
 add_executable(RenegadeScreenClickSoundTests ScreenClickSoundTests.cpp)
 target_link_libraries(RenegadeScreenClickSoundTests PRIVATE Renegade::RuntimeBootstrap)
 set_target_properties(RenegadeScreenClickSoundTests PROPERTIES FOLDER "Renegade/Tests")

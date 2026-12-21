@@ -52,6 +52,11 @@ namespace renegade::studio
             advancedInspector_.SetEnabled(false);
 
             workspace_.Create();
+            workspace_.packs_.custom=[this](){
+                advancedInspector_.OpenCustomTheme();
+                advancedExpanded_=true;
+                workspace_.SetInspectorSuppressed(true);
+            };
             closePreview_.Create("Close interactive preview");
             closePreview_.SetText("Close preview (Esc)");
             closePreview_.SetTooltip("Return to editing this screen. You can also press Esc.");
@@ -570,6 +575,17 @@ namespace renegade::studio
             }
             renderer_.SetViewport(workspace_.PreviewViewport());
                 renderer_.SetClipViewport(workspace_.PreviewBounds());
+            auto& packs=workspace_.packs_;
+            if (packs.reviewing)
+            {
+                auto preview=packs.plan.changes.at(packs.review).preview;
+                for (auto& w:preview.widgets) {w.video.reset();w.cameraSource.reset();}
+                renderer_.SetInputEnabled(false);
+                packs.ready=renderer_.LoadPackPreview(preview,projectRoot_,*this,packs.plan.files,error);
+                if (!packs.ready) packs.message=error;
+                else renderer_.ApplyLayout(*this);
+                return packs.ready;
+            }
             const bool loaded = renderer_.Load(
                 session_.Document(), projectRoot_, *this,
                 [this](const bridge::StableId& widgetId)
