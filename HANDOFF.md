@@ -1,3 +1,49 @@
+# UI Designer theme packs (21 December 2026)
+
+Local implementation `8425ef7a6e43d2ac877045f0ef55f3466eecec78` on `19e35b0a179e050a9539d2c20dbe0d2a970e5ed2` on `feature/studio-ui-refresh-20261220`. No push, tester release, example edit or upstream change. See docs/ARCHITECTURE.md for the workflow.
+
+The existing development Studio now has all four original packs. The owner-supplied content stays outside Git. For another build use the optional RENEGADE_UI_PACK_DIR CMake path to an external staging copy or run Tools/Stage-AlphaUiPacks.py with the authorised source archives. The normal local incremental build recipe includes the new code and standalone target. Backups and disposable tests remain in GenreQA in the local build folder.
+
+## Local verification
+
+Windows x64 Release and DX12. The isolated Ninja build uses the current Studio sources and updated bridge and screen renderer objects ahead of cached libraries. The local QA host adds a disposable project, scripted UI input and screen captures. It is separate from the production binaries.
+
+- From the local GenreQA folder, `python restore.py` performed the initial one-time extraction into an absent destination from the 4 December IconFix1 tester archive. Checked artwork against the four pack digests and verified the restored files. `.\env.cmd assets.ps1` exercised the new CMake block in isolation with a clean destination and compared 5,234 files byte for byte. All 64 cue registry WAVs had readable 24-bit stereo PCM headers at 48 kHz. No listening test.
+- From GenreQA, `python build.py` and `.\make.cmd genre Studio\RenegadeStudio.exe Runtime\RenegadeRuntime.exe Studio\RenegadeStudioUiPolicyTests.exe` passed. Checked the compiled source copies against the worktree with `python sync.py` before committing. From the build root `.\build.cmd` returned RESULT 0 after the local recipe update. Studio SHA-256 `722f4ad179c7aedfdda7cdb1876c85ea9655d1284b29ec6caf6ed0b061149377`. Runtime SHA-256 `85fd54f61c32d327a2dd19c353e041c621895c4c96c5faa1d5be406311078337`.
+- From GenreQA, `python tests.py`, `.\make.cmd check GenreQA\ScreenPackTests.exe`, `.\ScreenPackTests.exe` and `.\ScreenPackTests.exe ..\Studio\Content\UI\GenrePacks` passed 33 and 2,813 checks respectively. Includes paired resolutions, selection undo, original actions and focus, injected rollback, external edits, custom artwork and logical image matching. `python regress.py`, `.\make.cmd regress suite -k 0` and `Get-Content suite.txt | ForEach-Object { & ".\$_.exe" }` passed ScreenClickSoundTests, ScreenRendererTests, ScreenAuthoringSessionTests, ScreenLibraryTests, ScreenTests, ScreenCompositionPersistenceTests, ScreenCompositionTests, ScreenUsageTests, ScreenProgressTests. The local regression harness needed the runtime Media Foundation and Shlwapi libraries before linking.
+- From GenreQA, `python qa.py`, `.\make.cmd qa Studio\GenreCheck.exe`, `.\run.ps1 second 110 1936 1119 suite2` and after extending the local restart driver `.\run.ps1 reopen3_ 78 1296 759 suite2` passed 21 and 9 scripted checks. Entered MainMenu from Story Flow. Opened the picker with a workspace hook, simulated point selections and drags. Exercised Fantasy preview, 52 controls across project, restore, new independent button, avatar frame, Cyberpunk matching, save and reopen, next screen, cancel, Default, Custom and Military paging. Inspected picker and previews at 1920x1061 and 1280x720. First frames after changing screens can show incomplete glyphs while the font atlas fills. The settled Accessibility capture showed the complete labels. No physical mouse or monitor scaling test.
+- From GenreQA, `.\make.cmd author GenreQA\author.exe` and `.\author.exe "$PWD\PackPlayer" "$PWD\..\Studio\Content\UI\GenrePacks" "$PWD\example2"` themed both buttons on a disposable LP03 Valid Screen copy. Published, inspected and re-adopted the portable screen, including the density pairs and both cues. From Runtime, `.\RenegadeRuntime.exe dx12 "--project=$PWD\..\GenreQA\PackPlayer\ScreenProject.renegade" --renegade-smoke-autoplay --renegade-smoke-exit --flow-outcome=level.complete --flow-outcome=level.complete` passed. Verified DX12, smoke_status=PASS, Play, Level One, Level Two and Complete Game. The initial run without outcomes stopped at Level One as expected for this flow.
+- `RenegadeStudio.exe dx12 startup-smoke`, `RenegadeStudioUiPolicyTests.exe` and the existing `RenegadeEditorPointLookupFocusedTests.exe` returned zero. From the repository, `cmake "-DRENEGADE_SOURCE_DIR=$PWD" -P "Tests/$test.cmake"` passed EditorPointLookupSourceContract, MarkerIconsSourceContract, SceneUiGate2SourceContract through SceneUiGate6SourceContract, StoryFlowGate10ProjectHomeCommandContract, StoryFlowGate9DSourceContract, StoryFlowJourneyRecovery9ASourceContract and StudioDisclosurePolicySourceContract. `git diff --cached --check` passed.
+
+## Limits and next task
+
+This is an explicit styling pass. It does not impose a default on future controls. Decorative artwork creates images and requires separate gameplay wiring. Default clears managed button styles. Bulk changes skip custom image states, inherited images, inventory actions and linked controls. Matching pack art follows its original key. Project preview saves pending edits first. Restore is limited to the last project theme in the current workspace and aborts on changed screen files. Imported assets remain after undo.
+
+Before release, use a different reviewer and docs/VERIFICATION_CHECKLIST.md on this exact implementation. Run a clean packaged build with the authorised art on another machine, exercise real pointer and keyboard input, check audio and silence, Studio to Story Flow preview refresh, high DPI, large-project timings and memory. Verify the standalone on a machine without a Studio content folder. The local player smoke and portable test cover a project, not a distributed game package. No release gate claimed.
+
+## Implementation paths
+
+- `EngineBridge/CMakeLists.txt`
+- `EngineBridge/include/renegade/bridge/ScreenAuthoringSession.h`
+- `EngineBridge/include/renegade/bridge/ScreenPackArtwork.h`
+- `EngineBridge/include/renegade/bridge/ScreenPackLibrary.h`
+- `EngineBridge/src/ScreenPackLibrary.cpp`
+- `EngineBridge/src/ScreenService.cpp`
+- `ScreenRenderer/include/renegade/screen/ScreenRenderer.h`
+- `ScreenRenderer/src/ScreenRenderer.cpp`
+- `Studio/CMakeLists.txt`
+- `Studio/src/RenegadeScreenEditorAdvancedInspector.h`
+- `Studio/src/RenegadeScreenEditorRenderPath.h`
+- `Studio/src/RenegadeScreenEditorWorkspace.cpp`
+- `Studio/src/RenegadeScreenEditorWorkspace.h`
+- `Studio/src/ScreenEditorLibraryPalette.h`
+- `Studio/src/ScreenPackBrowser.h`
+- `Studio/src/ScreenPackBrowser.inl`
+- `Tests/CMakeLists.txt`
+- `Tests/ScreenPackTests.cpp`
+- `docs/ARCHITECTURE.md`
+- `docs/FEATURE_MATRIX.csv`
+
 # Main Journey screen previews (21 December 2026)
 
 Local preview on `feature/studio-ui-refresh-20261220`. Implementation `e67ceb9787fd0d87ebff91c41954b05439d98207` on `ce27e501daa6a37308a0b6098aef981cd00e5d4b`. No push or alpha package.
