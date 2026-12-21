@@ -1,3 +1,35 @@
+# Main Journey artwork and ordering (21 December 2026)
+
+Local preview on `feature/studio-ui-refresh-20261220`. Implementation `410729462f93227d4c713526e7269c89569be6c0` on `35934ba955f6d3af792b3c0d77be8e222d879718`. Changes supersede the first-exit row and tour description below. No push or alpha package.
+
+The top row starts with the reachable levels. To put a story screen there, select its branch card and use Add to Main Journey. Earlier and Later set presentation order. Select To branches to take a destination off the timeline. Main cards reserve the same portrait with or without an image. The central prompt opens the artwork picker. Use the title for selection or double-click to open the editor. Remove hides the managed project image. Restore brings it back until a replacement is chosen. Branches retain compact text at all zooms. Graph continues to own routing.
+
+## Local verification
+
+- Windows x64 Release, incremental Studio preview using the existing Ninja workspace. Compiled the updated layout service ahead of the cached bridge archive. Compared all changed Studio and bridge files with the preview sources. `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe`, `RenegadeStudioUiPolicyTests.exe`, the existing `RenegadeEditorPointLookupFocusedTests.exe` probe and `RenegadeStudio.exe dx12 startup-smoke` passed. Production executable SHA-256 `B87B54E6E9630359D543E6243CB83C7FC9CC29FEF0EDB7218FEC80FA6E48F7B0`.
+- `ninja -f CardQA\check.ninja -j 12 JourneyTests` and `Get-ChildItem .\CardQA\StoryFlow*Tests.exe | ForEach-Object { & $_.FullName }` passed nine executables covering authoring, level and screen lifecycle, outcome parity, thumbnail storage, visual routing, nonlinear authoring, UI layout and presentation. Tests include the new empty timeline, inclusion and exclusion, reordering, saved visibility, reconciliation and invalid order.
+- From the repo, `cmake "-DRENEGADE_SOURCE_DIR=$PWD" -P "Tests/$test.cmake"` passed for EditorPointLookupSourceContract, MarkerIconsSourceContract, SceneUiGate2SourceContract, SceneUiGate6SourceContract, StoryFlowGate10ProjectHomeCommandContract, StoryFlowGate9DSourceContract, StoryFlowJourneyRecovery9ASourceContract and StudioDisclosurePolicySourceContract. `git diff --cached --check` passed.
+- Local offscreen DX12 test host `ninja -f CardQA\qa.ninja -j 12 Studio\CardCheck.exe`. From CardQA, ran `.\run.ps1 cardstest 125 1640 966 journey`, `.\run.ps1 reloadtest 133 1296 759 journey` and `.\run.ps1 hiddentest 135 1936 1119 journey` in separate processes with an isolated starter and profiles. Passed 21, 7 and 6 checks. Simulated pointer and file selection, invoked Inspector callbacks, inspected the native output. Tested add, replacement, removal, restore, moving cards between rows, earlier/later, switching Graph and Journey, then reopening twice. Verified original image hashes against all three project copies, six saved layout ranks, 30 cards, 51 routes and identical flow file bytes before and after each run. An earlier test expected six after adding seven and was corrected. Visual review caught stretched images and a long 720p status. Fixed both. Local driver and build files stay outside the repo.
+
+## Limits and follow-up
+
+Portrait framing crops from the centre. At small scales the prompt shortens or shows a plus. Long labels truncate. The optional layout fields may cause older Studio builds to discard editor layout preferences. Artwork and ordering are outside semantic undo. Automatic roles use action hints. No changes to runtime, route ordering, upstream engine, sample projects or game document formats. This change is editor only. No new standalone player test. Before release, have a different reviewer use `docs/VERIFICATION_CHECKLIST.md` on the exact implementation, exercise the physical Windows picker and cancellation, DPI and keyboard, and verify a clean packaged build. Next planned work is the UI Designer audit of the four theme packs, sounds, states and scaling.
+
+## Implementation paths
+
+- `EngineBridge/include/renegade/bridge/StoryFlowLayoutService.h`
+- `EngineBridge/src/StoryFlowLayoutService.cpp`
+- `Studio/src/RenegadeStoryFlowJourneyCard.h`
+- `Studio/src/RenegadeStoryFlowJourneyChrome.h`
+- `Studio/src/RenegadeStoryFlowRenderPath.h`
+- `Studio/src/RenegadeStoryFlowWorkspace.cpp`
+- `Studio/src/RenegadeStoryFlowWorkspace.h`
+- `Studio/src/StoryFlowJourneyTimeline.h`
+- `Tests/StoryFlowJourneyRecovery9ASourceContract.cmake`
+- `Tests/StoryFlowPresentationTests.cpp`
+- `docs/ARCHITECTURE.md`
+- `docs/FEATURE_MATRIX.csv`
+
 # Story Flow overview and destination chooser (21 December 2026)
 
 Local Windows preview `feature/studio-ui-refresh-20261220`. Implementation `a90fd33b46649e38ba3c66951101f3d66738e1ba` on `bc83d369cfea2194bf4ccfdac7add5d31c7c0733`. No push, package, upstream edit, player change or format change.
