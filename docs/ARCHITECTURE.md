@@ -1,5 +1,27 @@
 # Architecture
 
+## Inspector disclosure (21 December 2026)
+
+Start the shared inspector with its section headers closed. Keep identity
+and action controls accessible. The selected entity and active workspace
+determine the lifetime of open sections. A selection or workspace change
+resets the scroll position and disclosure before layout. Temporary asset
+drawers, normal refresh and resizing preserve open sections. Explicit
+actions such as dropping a material or navigating to custom faction
+settings can still reveal their target.
+
+Section buttons toggle independently. Expand all and Collapse all affect
+property groups. Optional advanced controls start closed. Changing a
+fold must never switch on a scene feature, apply an edit, or persist a
+layout preference to the project. The registry retains its optional
+preference adapter for other consumers. Studio uses a transient registry
+and ignores old saved expansion preferences, including terrain and ocean.
+
+Scene, Environment, Terrain, Vegetation, selected rivers, Render and
+particle emitter groups follow the same convention. Render retains one
+scroll owner and sets parent visibility without exposing hidden children.
+Existing specialist workspaces keep their layouts and authoring behaviour.
+
 ## Studio inspector, environment and surface tools (21 December 2026)
 
 Studio uses the charcoal and orange palette for shared inspector controls,

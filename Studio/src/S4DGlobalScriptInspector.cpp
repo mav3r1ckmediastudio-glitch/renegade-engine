@@ -98,18 +98,7 @@ namespace renegade::studio
                     "Expand or collapse Level-wide GLOBAL SCRIPT attachments.");
                 header_.OnClick([this](const wi::gui::EventArgs&)
                 {
-                    const bool opening =
-                        !registry_->IsExpanded(S4DGlobalScriptSectionId);
-                    for (const char* section : {
-                        "transform", "rendering", "materials",
-                        S4BActionSectionId, S4BScriptSectionId,
-                        S4DGlobalScriptSectionId})
-                    {
-                        (void)registry_->SetExpanded(section, false);
-                    }
-                    if (opening)
-                        (void)registry_->SetExpanded(
-                            S4DGlobalScriptSectionId, true);
+                    (void)registry_->ToggleExpanded(S4DGlobalScriptSectionId);
                     RequestRefresh();
                 });
                 panel_->AddWidget(&header_);

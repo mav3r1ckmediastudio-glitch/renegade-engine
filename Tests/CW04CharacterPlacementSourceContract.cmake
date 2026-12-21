@@ -71,8 +71,18 @@ require_text(drag_source
     "placed->PlacedEntity()"
     "placed Character wrapper selection handoff")
 require_text(inspector_source
-    "descriptor_.defaultExpanded = true;"
-    "default-expanded Character inspector")
+    "descriptor_.id = AICharacterSectionId;"
+    "Character inspector provider")
+require_text(inspector_source
+    "descriptor_.defaultExpanded = false;"
+    "closed-by-default Character inspector")
+string(FIND "${inspector_source}" "descriptor_.defaultExpanded = true;" auto_open)
+if(NOT auto_open EQUAL -1)
+    message(FATAL_ERROR "Character sections must start closed")
+endif()
+require_text(inspector_source
+    "ToggleExpanded(AICharacterSectionId)"
+    "manually accessible Character inspector")
 require_text(inspector_source
     "isCharacter_ = promotion.alreadyCharacter;"
     "selection routing from actual Character state")

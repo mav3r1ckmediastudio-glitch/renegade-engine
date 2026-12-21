@@ -67,16 +67,7 @@ namespace renegade::studio
                 header_.SetTooltip("Wicked-native animation playback and authored clip settings.");
                 header_.OnClick([this](const wi::gui::EventArgs&)
                 {
-                    const bool opening = !registry_->IsExpanded(Phase7AnimationSectionId);
-                    for (const char* sectionId : {
-                        "transform", "rendering", "materials",
-                        S4BActionSectionId, S4BScriptSectionId, S4DGlobalScriptSectionId,
-                        Phase7AnimationSectionId})
-                    {
-                        (void)registry_->SetExpanded(sectionId, false);
-                    }
-                    if (opening)
-                        (void)registry_->SetExpanded(Phase7AnimationSectionId, true);
+                    (void)registry_->ToggleExpanded(Phase7AnimationSectionId);
                     RequestRefresh();
                 });
                 panel_->AddWidget(&header_);

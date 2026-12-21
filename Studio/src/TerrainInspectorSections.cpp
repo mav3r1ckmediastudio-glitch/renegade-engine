@@ -10,9 +10,6 @@ namespace renegade::studio
 namespace
 {
     constexpr int TerrainParents[16]={-1,0,0,-1,-1,4,4,4,4,4,4,-1,11,11,11,-1};
-    constexpr const char* TerrainIds[16]={"terrain","terrain.size","terrain.sculpt","terrain.materials",
-        "rivers","rivers.paint","rivers.bed","rivers.flow","rivers.appearance","rivers.waterfalls","rivers.advanced",
-        "vegetation","vegetation.paint","vegetation.appearance","vegetation.simulation","terrain.props"};
     constexpr const char* TerrainTitles[16]={"TERRAIN","SIZE & HEIGHT RANGE","SCULPTING","TERRAIN PAINTING",
         "RIVERS","PAINTING","RIVERBED & BANKS","FLOW & DIRECTION","WATER COLOUR & CLARITY","WATERFALLS","ADVANCED",
         "GRASS","PAINTING","APPEARANCE","SIMULATION & DETAIL","TERRAIN PROPS"};
@@ -174,7 +171,6 @@ void StudioRenderPath::LayoutTerrainSections()
         {
             auto& header=terrainSectionHeaders_[i];header.Create(std::string("Terrain disclosure ")+TerrainTitles[i]);
             header.SetTooltip("Expand or collapse this group. Tool settings and active brushes are preserved.");
-            if(session_){ProjectInspectorSectionPreferenceStore prefs(session_->Projects());terrainSectionExpanded_[i]=prefs.ReadExpanded(TerrainIds[i],i==11 || i==12);}
             header.OnClick([this,i](const wi::gui::EventArgs&){
                 if(selectedRiverInspectorActive_ && (i==4 || (i>=6 && i<=8)))
                 {
@@ -184,7 +180,6 @@ void StudioRenderPath::LayoutTerrainSections()
                 else
                 {
                     terrainSectionExpanded_[i]=!terrainSectionExpanded_[i];
-                    if(session_){ProjectInspectorSectionPreferenceStore prefs(session_->Projects());prefs.WriteExpanded(TerrainIds[i],terrainSectionExpanded_[i]);}
                 }
                 QueueInspectorRefresh();
             });
@@ -195,8 +190,20 @@ void StudioRenderPath::LayoutTerrainSections()
     terrainLabel_.SetVisible(false);terrainMaterialLabel_.SetVisible(false);terrainSculptLabel_.SetVisible(false);terrainRiverLabel_.SetVisible(false);
     // Resolve each row visibility once. Hide/show cycling clears native ACTIVE drag state.
     createTerrainButton_.SetVisible(active&&!hasTerrain);
-    if(active&&!hasTerrain)Place(createTerrainButton_,12,44,width);
-    float y=hasTerrain?44.f:84.f;
+    float y = active || selectedMode ? LayoutInspectorActionsRow(width, 44.f) : 44.f;
+    if (active && !hasTerrain)
+    {
+        Place(createTerrainButton_, 12, y, width);
+        y += 40.f;
+    }
+    // These controls sit directly under the selected river header and
+    // are outside the nested flow rows below.
+    if (!selectedMode || !selectedRiverInspectorExpanded_)
+    {
+        riverFlowSliders_[6].SetVisible(false);
+        riverNodeWidth_.SetVisible(false);
+        riverNodeWidthReset_.SetVisible(false);
+    }
     constexpr size_t sectionOrder[] = {0,1,2,4,5,6,7,8,9,10,11,12,13,14,3,15};
     for(size_t i : sectionOrder)
     {
@@ -283,7 +290,6 @@ void StudioRenderPath::LayoutTerrainSections()
 }
 float StudioRenderPath::LayoutOceanSubsections(float top,float width,bool visible)
 {
-    constexpr const char* ids[4]={"ocean.surface","ocean.waves","ocean.wind","ocean.colour"};
     constexpr const char* titles[4]={"SURFACE & QUALITY","WAVES & ANIMATION","WIND","COLOUR & VISIBILITY"};
     const std::array<std::vector<wi::gui::Widget*>,4> rows={{
         {&oceanEnabled_,&oceanPreset_,&oceanWaterHeight_,&oceanPatchLength_,&oceanResolution_,&oceanSurfaceDetail_,&oceanDisplacementTolerance_},
@@ -297,19 +303,15 @@ float StudioRenderPath::LayoutOceanSubsections(float top,float width,bool visibl
         {
             auto& header=oceanSubsectionHeaders_[i];header.Create(std::string("Ocean disclosure ")+titles[i]);
             header.SetTooltip("Expand or collapse these Ocean settings.");
-            if(session_){ProjectInspectorSectionPreferenceStore prefs(session_->Projects());oceanSubsectionExpanded_[i]=prefs.ReadExpanded(ids[i],false);}
-            const std::string id=ids[i];
-            header.OnClick([this,i,id](const wi::gui::EventArgs&){
+            header.OnClick([this,i](const wi::gui::EventArgs&){
                 oceanSubsectionExpanded_[i]=!oceanSubsectionExpanded_[i];
-                if(session_){ProjectInspectorSectionPreferenceStore prefs(session_->Projects());prefs.WriteExpanded(id,oceanSubsectionExpanded_[i]);}
                 QueueInspectorRefresh();
             });
             inspectorPanel_.AddWidget(&header);
         }
         oceanSubsectionsCreated_=true;
     }
-    constexpr size_t sectionOrder[] = {0,1,2,4,5,6,7,8,9,10,11,12,13,14,3,15};
-    for(size_t i : sectionOrder)
+    for (size_t i = 0; i < rows.size(); ++i)
     {
         auto& header=oceanSubsectionHeaders_[i];header.SetVisible(visible);
         header.SetText(std::string(oceanSubsectionExpanded_[i]?"-  ":"+  ")+titles[i]);

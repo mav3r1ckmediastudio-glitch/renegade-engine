@@ -33,7 +33,7 @@ namespace renegade::studio
                 descriptor_.id = Phase7HairMaterialSectionId;
                 descriptor_.title = "HAIR / FUR // TEXTURE / ATLAS";
                 descriptor_.order = 37;
-                descriptor_.defaultExpanded = true;
+                descriptor_.defaultExpanded = false;
                 descriptor_.headerHeight = 28.0f;
                 descriptor_.spacingAfter = 6.0f;
             }

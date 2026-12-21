@@ -29,6 +29,17 @@
         }
     };
 
+    void StudioRenderPath::ResetOptionalInspectorRows()
+    {
+        materialAdvanced_.SetCheck(false);
+        if (!inspectorTools_) return;
+        auto& tools = *inspectorTools_;
+        tools.open = false;
+        for (auto& toggle : tools.more) toggle.SetCheck(false);
+        for (auto& graph : tools.profiles) graph.Cancel();
+        tools.editing = -1;
+    }
+
     void StudioRenderPath::CreateInspectorTools()
     {
         inspectorTools_=std::make_shared<InspectorTools>();

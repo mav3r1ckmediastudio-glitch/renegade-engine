@@ -65,16 +65,7 @@ header_.SetTooltip(
 "Native Wicked humanoid mapping, pose reset and baked animation retargeting.");
 header_.OnClick([this](const wi::gui::EventArgs&)
 {
-const bool opening = !registry_->IsExpanded(Phase7HumanoidRetargetSectionId);
-for (const char* sectionId : {
-"transform", "rendering", "materials",
-S4BActionSectionId, S4BScriptSectionId, S4DGlobalScriptSectionId,
-Phase7HumanoidRetargetSectionId, Phase7AnimationSectionId})
-{
-(void)registry_->SetExpanded(sectionId, false);
-}
-if (opening)
-(void)registry_->SetExpanded(Phase7HumanoidRetargetSectionId, true);
+(void)registry_->ToggleExpanded(Phase7HumanoidRetargetSectionId);
 RequestRefresh();
 });
 panel_->AddWidget(&header_);

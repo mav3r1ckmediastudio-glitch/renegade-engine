@@ -91,18 +91,7 @@ namespace renegade::studio
                     "Wicked-native screen-space mesh blending for ordinary creator materials. This is not limited to Terrain Blended materials.");
                 header_.OnClick([this](const wi::gui::EventArgs&)
                 {
-                    const bool opening = !registry_->IsExpanded(Phase7MeshBlendSectionId);
-                    for (const char* sectionId : {
-                        "transform", "rendering", "materials",
-                        S4BActionSectionId, S4BScriptSectionId, S4DGlobalScriptSectionId,
-                        Phase7AnimationSectionId, Phase7HumanoidRetargetSectionId,
-                        Phase7CharacterControlsSectionId, Phase7NativeTimelineSectionId,
-                        Phase7SpecialistSectionId, Phase7MeshBlendSectionId})
-                    {
-                        (void)registry_->SetExpanded(sectionId, false);
-                    }
-                    if (opening)
-                        (void)registry_->SetExpanded(Phase7MeshBlendSectionId, true);
+                    (void)registry_->ToggleExpanded(Phase7MeshBlendSectionId);
                     RequestRefresh();
                 });
                 panel_->AddWidget(&header_);

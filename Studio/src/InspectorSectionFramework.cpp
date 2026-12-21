@@ -161,6 +161,12 @@ namespace renegade::studio
         return true;
     }
 
+    void InspectorSectionRegistry::SetAllExpanded(bool expanded)
+    {
+        for (const auto& provider : providers_)
+            expansionCache_[provider->Descriptor().id] = expanded;
+    }
+
     bool InspectorSectionRegistry::ToggleExpanded(
         const std::string_view sectionId)
     {

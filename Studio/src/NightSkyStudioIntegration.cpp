@@ -133,7 +133,7 @@ namespace renegade::studio
         if (nightColourOpen_ && (!procedural || EditableWeatherEntity() != nightColourEntity_))
             FinishNightColour(false);
         UpdateAtmosphereTools(visible, visible && cloudCoverage_.IsEnabled(), children);
-        float y = 44.0f;
+        float y = visible ? LayoutInspectorActionsRow(width, 44.f) : 44.f;
         for (std::size_t i = 0; i < children.size(); ++i)
         {
             auto& header = environmentSectionHeaders_[i];

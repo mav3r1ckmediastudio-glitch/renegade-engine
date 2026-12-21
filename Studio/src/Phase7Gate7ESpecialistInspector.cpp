@@ -147,18 +147,7 @@ namespace renegade::studio
                     "Expose remaining Wicked-native creator components without embedding stock Wicked editor windows.");
                 header_.OnClick([this](const wi::gui::EventArgs&)
                 {
-                    const bool opening = !registry_->IsExpanded(Phase7SpecialistSectionId);
-                    for (const char* sectionId : {
-                        "transform", "rendering", "materials",
-                        S4BActionSectionId, S4BScriptSectionId, S4DGlobalScriptSectionId,
-                        Phase7AnimationSectionId, Phase7HumanoidRetargetSectionId,
-                        Phase7CharacterControlsSectionId, Phase7NativeTimelineSectionId,
-                        Phase7SpecialistSectionId})
-                    {
-                        (void)registry_->SetExpanded(sectionId, false);
-                    }
-                    if (opening)
-                        (void)registry_->SetExpanded(Phase7SpecialistSectionId, true);
+                    (void)registry_->ToggleExpanded(Phase7SpecialistSectionId);
                     RequestRefresh();
                 });
                 panel_->AddWidget(&header_);

@@ -102,17 +102,7 @@ namespace renegade::studio
                     "Wicked-native IK, humanoid head/eye look-at, blinking, talking and expression weights.");
                 header_.OnClick([this](const wi::gui::EventArgs&)
                 {
-                    const bool opening = !registry_->IsExpanded(Phase7CharacterControlsSectionId);
-                    for (const char* sectionId : {
-                        "transform", "rendering", "materials",
-                        S4BActionSectionId, S4BScriptSectionId, S4DGlobalScriptSectionId,
-                        Phase7HumanoidRetargetSectionId, Phase7AnimationSectionId,
-                        Phase7CharacterControlsSectionId})
-                    {
-                        (void)registry_->SetExpanded(sectionId, false);
-                    }
-                    if (opening)
-                        (void)registry_->SetExpanded(Phase7CharacterControlsSectionId, true);
+                    (void)registry_->ToggleExpanded(Phase7CharacterControlsSectionId);
                     RequestRefresh();
                 });
                 panel_->AddWidget(&header_);

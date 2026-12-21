@@ -387,15 +387,7 @@ namespace renegade::studio
                     [this, presentation](const wi::gui::EventArgs&)
                     {
                         const char* id = RoleSectionId(presentation);
-                        const bool opening = !registry_->IsExpanded(id);
-                        for (const char* section : {
-                            "transform", "rendering", "materials",
-                            S4BActionSectionId, S4BScriptSectionId})
-                        {
-                            (void)registry_->SetExpanded(section, false);
-                        }
-                        if (opening)
-                            (void)registry_->SetExpanded(id, true);
+                        (void)registry_->ToggleExpanded(id);
                         RequestRefresh();
                     });
                 panel_->AddWidget(&controls.header);

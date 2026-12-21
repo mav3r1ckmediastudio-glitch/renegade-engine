@@ -1034,7 +1034,20 @@ namespace renegade::studio
         wi::gui::TreeList hierarchyTree_;
         SceneInspectorTextInputField hierarchySearch_;
         wi::gui::Window inspectorPanel_;
-        std::unique_ptr<ProjectInspectorSectionPreferenceStore> inspectorSectionPreferences_;
+        // Fold state belongs to the current editing context.
+        SceneInspectorButton expandInspector_, collapseInspector_, surfaceHeader_, componentHeader_;
+        bool componentExpanded_ = false;
+        void SyncInspectorDisclosure();
+        void SetInspectorSectionsExpanded(bool expanded);
+        void ResetOptionalInspectorRows();
+        float LayoutInspectorActionsRow(float width, float top);
+        SceneInspectorButton expandRender_, collapseRender_;
+        static constexpr size_t RenderSectionCount = 17;
+        std::array<SceneInspectorButton,RenderSectionCount> renderHeaders_;
+        std::array<bool,RenderSectionCount> renderExpanded_{};
+        bool renderPreviewReady_ = false;
+        bool LayoutRenderSection(size_t index, const std::string& title, float width, float& top);
+        void SetRenderSectionsExpanded(bool expanded);
         InspectorSectionRegistry inspectorSectionRegistry_;
         std::weak_ptr<IInspectorSectionProvider> physicsInspectorSection_;
         std::weak_ptr<IInspectorSectionProvider> cockpitCameraInspectorSection_;
@@ -1305,8 +1318,8 @@ namespace renegade::studio
         // The selected-river Inspector has its own disclosure state; the Terrain
         // workspace's persisted tool layout must not silently collapse it.
         bool selectedRiverInspectorActive_ = false;
-        bool selectedRiverInspectorExpanded_ = true;
-        std::array<bool, 3> selectedRiverSubsectionExpanded_ = {true, true, true};
+        bool selectedRiverInspectorExpanded_ = false;
+        std::array<bool, 3> selectedRiverSubsectionExpanded_ = {};
         std::array<SceneInspectorButton, 4> oceanSubsectionHeaders_;
         std::array<bool, 4> oceanSubsectionExpanded_ = {};
         bool oceanSubsectionsCreated_ = false;
@@ -1321,7 +1334,7 @@ namespace renegade::studio
         XMFLOAT3 nightColourValue_;
 
         std::array<SceneInspectorButton, 11> environmentSectionHeaders_;
-        std::array<bool, 11> environmentSectionExpanded_ = {true, false, false, false, false, false, true, true, false, false, false};
+        std::array<bool, 11> environmentSectionExpanded_ = {};
         bool environmentSectionsCreated_ = false;
         SceneInspectorComboBox environmentPreset_;
         SceneInspectorSlider weatherTransitionDuration_;

@@ -400,36 +400,39 @@ namespace renegade::studio
         float& y)
     {
         auto& controls = Controls();
-        const auto section = [fieldWidth, &y](wi::gui::Widget& widget)
+        bool open = true;
+        const auto section = [this, fieldWidth, &y, &open](size_t index, wi::gui::Label& label)
         {
-            widget.SetPos(XMFLOAT2(12.0f, y));
-            widget.SetSize(XMFLOAT2(fieldWidth, 20.0f));
-            y += 24.0f;
+            label.SetVisible(false);
+            open = LayoutRenderSection(index, label.GetText(), fieldWidth, y);
         };
-        const auto full = [fieldWidth, &y](wi::gui::Widget& widget)
+        const auto full = [fieldWidth, &y, &open](wi::gui::Widget& widget)
         {
+            widget.SetVisible(open);
+            if (!open) return;
             widget.SetPos(XMFLOAT2(12.0f, y));
             widget.SetSize(XMFLOAT2(fieldWidth, 28.0f));
             y += 32.0f;
         };
 
-        section(controls.viewLabel);
+        section(13, controls.viewLabel);
         full(controls.viewMode);
         full(controls.shadingMode);
-        section(controls.sceneLabel);
+        section(14, controls.sceneLabel);
         full(controls.envProbes);
         full(controls.cameras);
         full(controls.partitionTree);
         full(controls.raytraceBvh);
         full(controls.freezeCulling);
-        section(controls.rendererLabel);
+        section(15, controls.rendererLabel);
         full(controls.lightCulling);
         full(controls.taaDebug);
         full(controls.surfelDebug);
+        controls.status.SetVisible(open);
         controls.status.SetPos(XMFLOAT2(12.0f, y));
         controls.status.SetSize(XMFLOAT2(fieldWidth, 42.0f));
-        y += 46.0f;
-        section(controls.profilerLabel);
+        if (open) y += 46.0f;
+        section(16, controls.profilerLabel);
         full(controls.profilerEnabled);
         full(controls.reset);
 

@@ -152,16 +152,33 @@ namespace renegade::studio
             button.SetTooltip(tooltip);
             button.OnClick([this, sectionId](const wi::gui::EventArgs&)
             {
-                const bool opening =
-                    !inspectorSectionRegistry_.IsExpanded(sectionId);
-                ResetS1BInspectorDisclosure();
-                if (opening)
-                    (void)inspectorSectionRegistry_.SetExpanded(sectionId, true);
+                (void)inspectorSectionRegistry_.ToggleExpanded(sectionId);
                 QueueInspectorRefresh();
             });
             inspectorPanel_.AddWidget(&button);
         };
 
+        const auto createAll = [this](SceneInspectorButton& button, bool expanded)
+        {
+            button.Create(expanded ? "Expand all" : "Collapse all");
+            button.OnClick([this, expanded](const wi::gui::EventArgs&)
+            {
+                SetInspectorSectionsExpanded(expanded);
+                inspectorPanel_.scrollbar_vertical.SetOffset(0);
+                QueueInspectorRefresh();
+            });
+            inspectorPanel_.AddWidget(&button);
+        };
+        createAll(expandInspector_, true);
+        createAll(collapseInspector_, false);
+        componentHeader_.Create("Component properties");
+        componentHeader_.OnClick([this](const wi::gui::EventArgs&)
+        {
+            componentExpanded_ = !componentExpanded_;
+            QueueInspectorRefresh();
+        });
+        inspectorPanel_.AddWidget(&componentHeader_);
+        createHeader(surfaceHeader_, "Surface type", "Impact and footstep surfaces.", "surface");
         createHeader(inspectorMetadataHeader_,"Scene metadata header","Layers and metadata for the selected object.","object-metadata");
         createHeader(
             transformSectionHeader_,
@@ -180,8 +197,7 @@ namespace renegade::studio
             "materials");
 
         std::string error;
-        auto surfaceDescriptor = MakeSection("surface", "SURFACE", 5, true);
-        surfaceDescriptor.headerHeight = 1.0f;
+        auto surfaceDescriptor = MakeSection("surface", "SURFACE TYPE", 5, false);
         auto surface = std::make_shared<CallbackInspectorSectionProvider>(
             std::move(surfaceDescriptor),
             [this](const InspectorSectionContext&)
@@ -193,7 +209,7 @@ namespace renegade::studio
                         session_->Scenes().GetScene(),
                         session_->Selection().SelectedEntity());
             },
-            [](const InspectorSectionContext&, float) { return 90.0f; },
+            [](const InspectorSectionContext&, float) { return 68.0f; },
             [this](const InspectorSectionContext&)
             {
                 objectFootstepSurface_.SetVisible(false);
@@ -201,17 +217,19 @@ namespace renegade::studio
             },
             [this](const InspectorSectionContext&, const InspectorSectionLayout& layout)
             {
-                objectSurfaceLabel_.SetVisible(true);
-                objectSurfaceLabel_.SetPos(XMFLOAT2(12.0f, layout.contentTop));
-                objectSurfaceLabel_.SetSize(XMFLOAT2(layout.width, 20.0f));
+                surfaceHeader_.SetVisible(true);
+                surfaceHeader_.SetPos({12.f, layout.top});
+                surfaceHeader_.SetSize({layout.width, layout.headerHeight});
+                surfaceHeader_.SetText(std::string(layout.expanded ? "-  " : "+  ") + "SURFACE TYPE");
+                if (!layout.expanded) return;
                 materialImpactSurface_.SetVisible(true);
-                materialImpactSurface_.SetPos(XMFLOAT2(12.0f, layout.contentTop + 24.0f));
-                materialImpactSurface_.SetSize(XMFLOAT2(layout.width, 28.0f));
+                materialImpactSurface_.SetPos({12.f, layout.contentTop + 4.f});
+                materialImpactSurface_.SetSize({layout.width, 28.f});
+                objectFootstepSurface_.SetVisible(true);
+                objectFootstepSurface_.SetPos({12.f, layout.contentTop + 38.f});
+                objectFootstepSurface_.SetSize({layout.width, 28.f});
                 const auto& scene = session_->Scenes().GetScene();
                 const auto entity = session_->Selection().SelectedEntity();
-                objectFootstepSurface_.SetVisible(true);
-                objectFootstepSurface_.SetPos(XMFLOAT2(12.f,layout.contentTop+56.f));
-                objectFootstepSurface_.SetSize(XMFLOAT2(layout.width,28.f));
                 objectFootstepSurface_.SetSelectedByUserdataWithoutCallback(bridge::AuthoredFootstepSurface(scene,entity));
                 materialImpactSurface_.SetSelectedByUserdataWithoutCallback(
                     static_cast<std::uint64_t>(
@@ -1042,14 +1060,42 @@ namespace renegade::studio
         for (auto& widget : materialTextureClear_) offset(widget);
     }
 
+    void StudioRenderPath::SetInspectorSectionsExpanded(bool expanded)
+    {
+        inspectorSectionRegistry_.SetAllExpanded(expanded);
+        componentExpanded_ = expanded;
+        environmentSectionExpanded_.fill(expanded);
+        terrainSectionExpanded_.fill(expanded);
+        selectedRiverInspectorExpanded_ = expanded;
+        selectedRiverSubsectionExpanded_.fill(expanded);
+        oceanSubsectionExpanded_.fill(expanded);
+        if (!expanded) ResetOptionalInspectorRows();
+    }
+
     void StudioRenderPath::ResetS1BInspectorDisclosure()
     {
-        for (const char* sectionId : {"object-metadata", AICharacterSectionId, "transform", "physics", "cockpit-camera", "rendering", "materials", Phase7AnimationSectionId, S4BActionSectionId, S4BScriptSectionId, S4DGlobalScriptSectionId})
-            (void)inspectorSectionRegistry_.SetExpanded(sectionId, false);
+        SetInspectorSectionsExpanded(false);
+    }
+
+    float StudioRenderPath::LayoutInspectorActionsRow(float width, float top)
+    {
+        const float half = (width - 8.f) * .5f;
+        expandInspector_.SetVisible(true);
+        collapseInspector_.SetVisible(true);
+        expandInspector_.SetPos({12.f, top});
+        collapseInspector_.SetPos({20.f + half, top});
+        expandInspector_.SetSize({half, 24.f});
+        collapseInspector_.SetSize({half, 24.f});
+        return top + 32.f;
     }
 
     void StudioRenderPath::LayoutS1BInspectorSections()
     {
+        SyncInspectorDisclosure();
+        expandInspector_.SetVisible(false);
+        collapseInspector_.SetVisible(false);
+        surfaceHeader_.SetVisible(false);
+        componentHeader_.SetVisible(false);
         LayoutWaterfallInspector();
         LayoutEnvironmentSections();
         LayoutTerrainSections();
@@ -1064,15 +1110,6 @@ namespace renegade::studio
         sceneStaticObject_.SetVisible(false);
         renderingSectionHeader_.SetVisible(false);
         materialsSectionHeader_.SetVisible(false);
-
-        if (session_ != nullptr && inspectorSectionPreferences_ == nullptr)
-        {
-            inspectorSectionPreferences_ =
-                std::make_unique<ProjectInspectorSectionPreferenceStore>(
-                    session_->Projects());
-            inspectorSectionRegistry_.SetPreferenceStore(
-                inspectorSectionPreferences_.get());
-        }
 
         const float panelWidth = inspectorPanel_.GetSize().x;
         // Reserve the scrollbar column before it appears, avoiding a one-frame
@@ -1106,34 +1143,6 @@ namespace renegade::studio
             : wi::ecs::INVALID_ENTITY;
         const bool multiple=hasSession && session_->Selection().Entities().size()>1;
         const std::uint64_t selectionRevision=hasSession?session_->Selection().Revision():0;
-        const int viewToken = projectHubVisible_
-            ? 1
-            : environmentWorkspaceActive_ ? 2
-            : terrainWorkspaceActive_ ? 3
-            : renderWorkspaceActive_ ? 4
-            : studioChrome_.IsAudioWorkspaceActive() ? 5
-            : studioChrome_.IsPhysicsLabActive() ? 6
-            : 16 + studioChrome_.ActiveBottomTab();
-        // Opening the asset drawer must keep the selected material drop targets
-        // visible. Preserve every other workspace's existing reset behaviour.
-        const bool materialDrawer = inspectorSectionRegistry_.IsExpanded("materials") &&
-            ((viewToken == 16 && inspectorDisclosureViewToken_ == 15) ||
-             (viewToken == 15 && inspectorDisclosureViewToken_ == 16));
-        if (materialDrawer) inspectorDisclosureViewToken_ = viewToken;
-        if (selectionRevision != inspectorDisclosureSelectionRevision_ ||
-            viewToken != inspectorDisclosureViewToken_)
-        {
-            ResetS1BInspectorDisclosure();
-            // A newly selected asset starts at its identity and primary controls,
-            // rather than inheriting the previous asset's scroll position.
-            inspectorPanel_.scrollbar_vertical.SetOffset(0);
-            inspectorPanel_.scrollbar_horizontal.SetOffset(0);
-            inspectorDisclosureSelectionRevision_ = selectionRevision;
-            inspectorDisclosureViewToken_ = viewToken;
-            if(hasSession && session_->Scenes().GetScene().characters.Contains(selected))
-                (void)inspectorSectionRegistry_.SetExpanded(AICharacterSectionId,true);
-            if(multiple)(void)inspectorSectionRegistry_.SetExpanded("transform",true);
-        }
         static wi::scene::Scene emptyScene;
         const auto& scene = hasSession
             ? session_->Scenes().GetScene()
@@ -1212,129 +1221,143 @@ namespace renegade::studio
             if(auto* name=scene.names.GetComponent(selected))sceneNameInput_.SetValue(name->name);
             registryTop=104;
         }
+        if (hasSession && !projectHubVisible_ && !renderWorkspaceActive_)
+            registryTop = LayoutInspectorActionsRow(innerWidth, registryTop);
+
+        const char* componentTitle = multiple ? nullptr :
+            player ? "PLAYER START" : camera ? "CAMERA" : decal ? "DECAL" :
+            probe ? "ENVIRONMENT PROBE" : light ? "LIGHT" : nullptr;
+        if (componentTitle)
+        {
+            componentHeader_.SetText(std::string(componentExpanded_ ? "-  " : "+  ") + componentTitle);
+            componentHeader_.SetPos({12.f, registryTop});
+            componentHeader_.SetSize({innerWidth, 28.f});
+            componentHeader_.SetVisible(true);
+            registryTop += 34.f;
+        }
         float bottom=registryTop;
         const auto fullAt = [innerWidth](wi::gui::Widget& widget, const float y, const float height = 28.0f)
         {
             widget.SetPos(XMFLOAT2(12.0f, y));
             widget.SetSize(XMFLOAT2(innerWidth, height));
         };
-        if (player)
+        for (auto* label : {&playerLabel_, &cameraLabel_, &decalLabel_, &environmentProbeLabel_, &lightLabel_})
+            label->SetVisible(false);
+        if (componentTitle && componentExpanded_)
         {
-            float y = bottom + 8.0f;
-            fullAt(playerLabel_, y, 20.0f); y += 20.0f;
-            fullAt(playerCameraMode_, y, 32.0f); y += 36.0f;
-            fullAt(playerPrefab_, y); y += 34.0f;
-            fullAt(playerPrefabSave_, y); y += 34.0f;
-            fullAt(playerPrefabReset_, y); y += 34.0f;
-            fullAt(playerPrefabStatus_, y, 28.0f); y += 34.0f;
-            fullAt(playerFirstPersonArms_, y); y += 34.0f;
-            fullAt(playerHandGrips_, y); y += 34.0f;
-            fullAt(playerAssembly_, y); y += 34.0f;
-            fullAt(playerEquipment_, y); y += 34.0f;
-            for (wi::gui::Widget* widget : {
-                static_cast<wi::gui::Widget*>(&playerCapsuleRadius_),
-                static_cast<wi::gui::Widget*>(&playerCapsuleHeight_),
-                static_cast<wi::gui::Widget*>(&playerEyeHeight_),
-                static_cast<wi::gui::Widget*>(&playerWalkSpeed_),
-                static_cast<wi::gui::Widget*>(&playerSprintSpeed_),
-                static_cast<wi::gui::Widget*>(&playerJumpSpeed_),
-                static_cast<wi::gui::Widget*>(&playerLookSensitivity_),
-                static_cast<wi::gui::Widget*>(&playerMaximumSlope_),
-                static_cast<wi::gui::Widget*>(&playerGravityFactor_),
-                static_cast<wi::gui::Widget*>(&playerMinimumPitch_),
-                static_cast<wi::gui::Widget*>(&playerMaximumPitch_)})
+            if (player)
             {
-                fullAt(*widget, y); y += 34.0f;
+                float y = bottom;
+                fullAt(playerCameraMode_, y, 32.0f); y += 36.0f;
+                fullAt(playerPrefab_, y); y += 34.0f;
+                fullAt(playerPrefabSave_, y); y += 34.0f;
+                fullAt(playerPrefabReset_, y); y += 34.0f;
+                fullAt(playerPrefabStatus_, y, 28.0f); y += 34.0f;
+                fullAt(playerFirstPersonArms_, y); y += 34.0f;
+                fullAt(playerHandGrips_, y); y += 34.0f;
+                fullAt(playerAssembly_, y); y += 34.0f;
+                fullAt(playerEquipment_, y); y += 34.0f;
+                for (wi::gui::Widget* widget : {
+                    static_cast<wi::gui::Widget*>(&playerCapsuleRadius_),
+                    static_cast<wi::gui::Widget*>(&playerCapsuleHeight_),
+                    static_cast<wi::gui::Widget*>(&playerEyeHeight_),
+                    static_cast<wi::gui::Widget*>(&playerWalkSpeed_),
+                    static_cast<wi::gui::Widget*>(&playerSprintSpeed_),
+                    static_cast<wi::gui::Widget*>(&playerJumpSpeed_),
+                    static_cast<wi::gui::Widget*>(&playerLookSensitivity_),
+                    static_cast<wi::gui::Widget*>(&playerMaximumSlope_),
+                    static_cast<wi::gui::Widget*>(&playerGravityFactor_),
+                    static_cast<wi::gui::Widget*>(&playerMinimumPitch_),
+                    static_cast<wi::gui::Widget*>(&playerMaximumPitch_)})
+                {
+                    if (widget->IsVisible()) { fullAt(*widget, y); y += 34.0f; }
+                }
+                bottom = y;
             }
-            bottom = y;
-        }
-        else if (camera)
-        {
-            float y = bottom + 8.0f;
-            fullAt(cameraLabel_, y, 20.0f); y += 20.0f;
-            for (wi::gui::Widget* widget : {
-                static_cast<wi::gui::Widget*>(&cameraProjection_),
-                static_cast<wi::gui::Widget*>(&cameraFieldOfView_),
-                static_cast<wi::gui::Widget*>(&cameraNearPlane_),
-                static_cast<wi::gui::Widget*>(&cameraFarPlane_),
-                static_cast<wi::gui::Widget*>(&cameraFocalLength_),
-                static_cast<wi::gui::Widget*>(&cameraApertureSize_),
-                static_cast<wi::gui::Widget*>(&cameraOrthoVerticalSize_)})
+            else if (camera)
             {
-                fullAt(*widget, y); y += 34.0f;
+                float y = bottom;
+                for (wi::gui::Widget* widget : {
+                    static_cast<wi::gui::Widget*>(&cameraProjection_),
+                    static_cast<wi::gui::Widget*>(&cameraFieldOfView_),
+                    static_cast<wi::gui::Widget*>(&cameraNearPlane_),
+                    static_cast<wi::gui::Widget*>(&cameraFarPlane_),
+                    static_cast<wi::gui::Widget*>(&cameraFocalLength_),
+                    static_cast<wi::gui::Widget*>(&cameraApertureSize_),
+                    static_cast<wi::gui::Widget*>(&cameraOrthoVerticalSize_)})
+                {
+                    if (widget->IsVisible()) { fullAt(*widget, y); y += 34.0f; }
+                }
+                const float half = (innerWidth - 8.0f) * 0.5f;
+                cameraAlignToView_.SetPos(XMFLOAT2(12.0f, y));
+                cameraViewFrom_.SetPos(XMFLOAT2(20.0f + half, y));
+                cameraAlignToView_.SetSize(XMFLOAT2(half, 28.0f));
+                cameraViewFrom_.SetSize(XMFLOAT2(half, 28.0f));
+                bottom = y + 34.0f;
             }
-            const float half = (innerWidth - 8.0f) * 0.5f;
-            cameraAlignToView_.SetPos(XMFLOAT2(12.0f, y));
-            cameraViewFrom_.SetPos(XMFLOAT2(20.0f + half, y));
-            cameraAlignToView_.SetSize(XMFLOAT2(half, 28.0f));
-            cameraViewFrom_.SetSize(XMFLOAT2(half, 28.0f));
-            bottom = y + 34.0f;
-        }
-        else if (decal)
-        {
-            float y = bottom + 8.0f;
-            fullAt(decalLabel_, y, 20.0f); y += 22.0f;
-            for (wi::gui::Widget* widget : {
-                static_cast<wi::gui::Widget*>(&decalBaseColorOnlyAlpha_),
-                static_cast<wi::gui::Widget*>(&decalSlopeBlend_)})
+            else if (decal)
             {
-                fullAt(*widget, y); y += 34.0f;
+                float y = bottom;
+                for (wi::gui::Widget* widget : {
+                    static_cast<wi::gui::Widget*>(&decalBaseColorOnlyAlpha_),
+                    static_cast<wi::gui::Widget*>(&decalSlopeBlend_)})
+                {
+                    if (widget->IsVisible()) { fullAt(*widget, y); y += 34.0f; }
+                }
+                fullAt(decalMaterialLabel_, y, 20.0f); y += 24.0f;
+                for (wi::gui::Widget* widget : {
+                    static_cast<wi::gui::Widget*>(&decalBaseColorRed_),
+                    static_cast<wi::gui::Widget*>(&decalBaseColorGreen_),
+                    static_cast<wi::gui::Widget*>(&decalBaseColorBlue_),
+                    static_cast<wi::gui::Widget*>(&decalOpacity_),
+                    static_cast<wi::gui::Widget*>(&decalBaseColorTexture_)})
+                {
+                    if (widget->IsVisible()) { fullAt(*widget, y); y += 34.0f; }
+                }
+                bottom = y;
             }
-            fullAt(decalMaterialLabel_, y, 20.0f); y += 24.0f;
-            for (wi::gui::Widget* widget : {
-                static_cast<wi::gui::Widget*>(&decalBaseColorRed_),
-                static_cast<wi::gui::Widget*>(&decalBaseColorGreen_),
-                static_cast<wi::gui::Widget*>(&decalBaseColorBlue_),
-                static_cast<wi::gui::Widget*>(&decalOpacity_),
-                static_cast<wi::gui::Widget*>(&decalBaseColorTexture_)})
+            else if (probe)
             {
-                fullAt(*widget, y); y += 34.0f;
+                float y = bottom;
+                for (wi::gui::Widget* widget : {
+                    static_cast<wi::gui::Widget*>(&environmentProbeResolution_),
+                    static_cast<wi::gui::Widget*>(&environmentProbeRealtime_),
+                    static_cast<wi::gui::Widget*>(&environmentProbeInterval_),
+                    static_cast<wi::gui::Widget*>(&environmentProbeMsaa_),
+                    static_cast<wi::gui::Widget*>(&environmentProbeViewDistance_),
+                    static_cast<wi::gui::Widget*>(&environmentProbeRefresh_)})
+                {
+                    if (widget->IsVisible()) { fullAt(*widget, y); y += 34.0f; }
+                }
+                bottom = y;
             }
-            bottom = y;
-        }
-        else if (probe)
-        {
-            float y = bottom + 8.0f;
-            fullAt(environmentProbeLabel_, y, 20.0f); y += 24.0f;
-            for (wi::gui::Widget* widget : {
-                static_cast<wi::gui::Widget*>(&environmentProbeResolution_),
-                static_cast<wi::gui::Widget*>(&environmentProbeRealtime_),
-                static_cast<wi::gui::Widget*>(&environmentProbeInterval_),
-                static_cast<wi::gui::Widget*>(&environmentProbeMsaa_),
-                static_cast<wi::gui::Widget*>(&environmentProbeViewDistance_),
-                static_cast<wi::gui::Widget*>(&environmentProbeRefresh_)})
+            else if (light)
             {
-                fullAt(*widget, y); y += 34.0f;
+                float y = bottom;
+                for (wi::gui::Widget* widget : {
+                    static_cast<wi::gui::Widget*>(&lightPickerButton_),
+                    static_cast<wi::gui::Widget*>(&lightType_),
+                    static_cast<wi::gui::Widget*>(&lightColorRed_),
+                    static_cast<wi::gui::Widget*>(&lightColorGreen_),
+                    static_cast<wi::gui::Widget*>(&lightColorBlue_),
+                    static_cast<wi::gui::Widget*>(&lightIntensity_),
+                    static_cast<wi::gui::Widget*>(&lightRange_),
+                    static_cast<wi::gui::Widget*>(&lightOuterCone_),
+                    static_cast<wi::gui::Widget*>(&lightInnerCone_),
+                    static_cast<wi::gui::Widget*>(&lightRadius_),
+                    static_cast<wi::gui::Widget*>(&lightLength_),
+                    static_cast<wi::gui::Widget*>(&lightHeight_),
+                    static_cast<wi::gui::Widget*>(&lightCastShadow_),
+                    static_cast<wi::gui::Widget*>(&lightVolumetrics_),
+                    static_cast<wi::gui::Widget*>(&lightVolumetricBoost_)})
+                {
+                    if (widget->IsVisible()) { fullAt(*widget, y); y += 34.0f; }
+                }
+                bottom = y;
             }
-            bottom = y;
-        }
-        else if (light)
-        {
-            float y = bottom + 8.0f;
-            fullAt(lightLabel_, y, 20.0f); y += 20.0f;
-            for (wi::gui::Widget* widget : {
-                static_cast<wi::gui::Widget*>(&lightPickerButton_),
-                static_cast<wi::gui::Widget*>(&lightType_),
-                static_cast<wi::gui::Widget*>(&lightColorRed_),
-                static_cast<wi::gui::Widget*>(&lightColorGreen_),
-                static_cast<wi::gui::Widget*>(&lightColorBlue_),
-                static_cast<wi::gui::Widget*>(&lightIntensity_),
-                static_cast<wi::gui::Widget*>(&lightRange_),
-                static_cast<wi::gui::Widget*>(&lightOuterCone_),
-                static_cast<wi::gui::Widget*>(&lightInnerCone_),
-                static_cast<wi::gui::Widget*>(&lightRadius_),
-                static_cast<wi::gui::Widget*>(&lightLength_),
-                static_cast<wi::gui::Widget*>(&lightHeight_),
-                static_cast<wi::gui::Widget*>(&lightCastShadow_),
-                static_cast<wi::gui::Widget*>(&lightVolumetrics_),
-                static_cast<wi::gui::Widget*>(&lightVolumetricBoost_)})
-            {
-                fullAt(*widget, y); y += 34.0f;
-            }
-            bottom = y;
-        }
 
-        registryTop=bottom+8.f;
+        }
+        registryTop=bottom;
         InspectorSectionContext context;
         context.transformOnly=multiple||groupSelection;
         if (context.transformOnly)
@@ -1435,21 +1458,33 @@ namespace renegade::studio
                 static_cast<wi::gui::Widget*>(&saveAsButton_),
                 static_cast<wi::gui::Widget*>(&reopenButton_)})
                 widget->SetVisible(true);
-            fullAt(sceneIdentityLabel_,20,20);fullAt(sceneNameInput_,44);
-            fullAt(lightPickerButton_,84,32);
+            surfaceHeader_.SetVisible(false);
+            componentHeader_.SetVisible(false);
+            objectFootstepSurface_.SetVisible(false);
+            materialImpactSurface_.SetVisible(false);
+            fullAt(sceneIdentityLabel_,44,20);fullAt(sceneNameInput_,68);
+            LayoutInspectorActionsRow(innerWidth, 104.f);
+            fullAt(lightPickerButton_,136,32);
+            const bool expanded = inspectorSectionRegistry_.IsExpanded("transform");
+            transformSectionHeader_.SetVisible(true);
+            transformSectionHeader_.SetText(expanded ? "-  TRANSFORM" : "+  TRANSFORM");
+            fullAt(transformSectionHeader_,176);
+            const float actions = expanded ? 398.f : 212.f;
             const float fieldWidth=(innerWidth-16)/3;
             const auto vectorRow=[&](wi::gui::Widget& label,wi::gui::Widget& x,
                 wi::gui::Widget& y,wi::gui::Widget& z,float top) {
+                for (auto* field : {&label, &x, &y, &z}) field->SetVisible(expanded);
+                if (!expanded) return;
                 fullAt(label,top,20);
                 wi::gui::Widget* fields[]={&x,&y,&z};
                 for(int i=0;i<3;++i){fields[i]->SetPos({12+i*(fieldWidth+8),top+20});fields[i]->SetSize({fieldWidth,28});}
             };
-            vectorRow(positionLabel_,translationX_,translationY_,translationZ_,134);
-            vectorRow(rotationLabel_,rotationX_,rotationY_,rotationZ_,194);
-            vectorRow(scaleLabel_,scaleX_,scaleY_,scaleZ_,254);
-            focusButton_.SetPos({12,326});duplicateButton_.SetPos({12+three+gap,326});deleteButton_.SetPos({12+(three+gap)*2,326});
-            undoButton_.SetPos({12,366});redoButton_.SetPos({20+two,366});
-            saveButton_.SetPos({12,406});saveAsButton_.SetPos({12+three+gap,406});reopenButton_.SetPos({12+(three+gap)*2,406});
+            vectorRow(positionLabel_,translationX_,translationY_,translationZ_,210);
+            vectorRow(rotationLabel_,rotationX_,rotationY_,rotationZ_,270);
+            vectorRow(scaleLabel_,scaleX_,scaleY_,scaleZ_,330);
+            focusButton_.SetPos({12,actions});duplicateButton_.SetPos({12+three+gap,actions});deleteButton_.SetPos({12+(three+gap)*2,actions});
+            undoButton_.SetPos({12,actions+40});redoButton_.SetPos({20+two,actions+40});
+            saveButton_.SetPos({12,actions+80});saveAsButton_.SetPos({12+three+gap,actions+80});reopenButton_.SetPos({12+(three+gap)*2,actions+80});
         }
     }
 }

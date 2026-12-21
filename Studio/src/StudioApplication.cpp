@@ -3368,15 +3368,6 @@ namespace renegade::studio
         studioChrome_.OnAction(
             [this](const RenegadeStudioChrome::Action action)
         {
-            if (action == RenegadeStudioChrome::Action::ProjectHub ||
-                action == RenegadeStudioChrome::Action::SceneWorkspace ||
-                action == RenegadeStudioChrome::Action::EnvironmentWorkspace ||
-                action == RenegadeStudioChrome::Action::TerrainWorkspace ||
-                action == RenegadeStudioChrome::Action::VegetationWorkspace ||
-                action == RenegadeStudioChrome::Action::RenderWorkspace)
-            {
-                ResetS1BInspectorDisclosure();
-            }
             switch (action)
             {
             case RenegadeStudioChrome::Action::ProjectHub:
@@ -4641,8 +4632,8 @@ namespace renegade::studio
         {
             // The Window owns child transforms while it processes scrolling and
             // pointer state. Never relayout its children from the frame loop.
-            renderWorkspacePanel_.SetVisible(
-                !projectHubVisible_);
+            // Window::SetVisible(true) would re-enable every collapsed child.
+            renderWorkspacePanel_.wi::gui::Widget::SetVisible(!projectHubVisible_);
             inspectorPanel_.SetVisible(false);
             TickGate8BakeControls();
         }
@@ -6103,8 +6094,32 @@ namespace renegade::studio
         inspectorRefreshPending_ = true;
     }
 
+    void StudioRenderPath::SyncInspectorDisclosure()
+    {
+        // A drawer is temporary UI over the current workspace. Opening it to
+        // pick a texture must leave the target and any other open rows intact.
+        const int view = projectHubVisible_ ? 1 :
+            environmentWorkspaceActive_ ? 2 :
+            terrainWorkspaceActive_ ? (vegetationWorkspace_ ? 4 : 3) :
+            renderWorkspaceActive_ ? 5 :
+            studioChrome_.IsParticleWorkspaceActive() ? 6 :
+            studioChrome_.IsNavigationWorkspaceActive() ? 7 :
+            studioChrome_.IsAudioWorkspaceActive() ? 8 :
+            studioChrome_.IsPhysicsLabActive() ? 9 : 0;
+        const auto revision = session_ ? session_->Selection().Revision() : 0;
+        if (inspectorDisclosureViewToken_ == view && inspectorDisclosureSelectionRevision_ == revision)
+            return;
+        inspectorDisclosureViewToken_ = view;
+        inspectorDisclosureSelectionRevision_ = revision;
+        ResetS1BInspectorDisclosure();
+        locationAdvancedOpen_ = false;
+        inspectorPanel_.scrollbar_vertical.SetOffset(0);
+        inspectorPanel_.scrollbar_horizontal.SetOffset(0);
+    }
+
     void StudioRenderPath::RefreshInspector()
     {
+        SyncInspectorDisclosure();
         if (LayoutZoneInspector()) return;
         // Standalone waterfall selection owns a dedicated panel, not the generic component inspector.
         if(session_ && session_->Selection().Entities().size()<2 && LayoutWaterfallInspector())return;
@@ -6285,9 +6300,9 @@ namespace renegade::studio
             hasCamera || hasDecal || hasEnvironmentProbe,
             hasPlayerStart);
 
-        const auto setPlayerVisible = [hasPlayerStart](wi::gui::Widget& widget)
+        const auto setPlayerVisible = [this, hasPlayerStart](wi::gui::Widget& widget)
         {
-            widget.SetVisible(hasPlayerStart);
+            widget.SetVisible(hasPlayerStart && componentExpanded_);
         };
         setPlayerVisible(playerPrefab_);
         setPlayerVisible(playerPrefabSave_);
@@ -6409,26 +6424,26 @@ namespace renegade::studio
                 settings.maximumPitch / XM_PI * 180.0f);
         }
 
-        cameraLabel_.SetVisible(hasCamera);
-        cameraProjection_.SetVisible(hasCamera);
-        cameraFieldOfView_.SetVisible(hasCamera);
-        cameraNearPlane_.SetVisible(hasCamera);
-        cameraFarPlane_.SetVisible(hasCamera);
-        cameraFocalLength_.SetVisible(hasCamera);
-        cameraApertureSize_.SetVisible(hasCamera);
-        cameraOrthoVerticalSize_.SetVisible(hasCamera);
-        cameraAlignToView_.SetVisible(hasCamera);
-        cameraViewFrom_.SetVisible(hasCamera);
+        cameraLabel_.SetVisible(componentExpanded_ && hasCamera);
+        cameraProjection_.SetVisible(componentExpanded_ && hasCamera);
+        cameraFieldOfView_.SetVisible(componentExpanded_ && hasCamera);
+        cameraNearPlane_.SetVisible(componentExpanded_ && hasCamera);
+        cameraFarPlane_.SetVisible(componentExpanded_ && hasCamera);
+        cameraFocalLength_.SetVisible(componentExpanded_ && hasCamera);
+        cameraApertureSize_.SetVisible(componentExpanded_ && hasCamera);
+        cameraOrthoVerticalSize_.SetVisible(componentExpanded_ && hasCamera);
+        cameraAlignToView_.SetVisible(componentExpanded_ && hasCamera);
+        cameraViewFrom_.SetVisible(componentExpanded_ && hasCamera);
 
-        decalLabel_.SetVisible(hasDecal);
-        decalBaseColorOnlyAlpha_.SetVisible(hasDecal);
-        decalSlopeBlend_.SetVisible(hasDecal);
-        decalMaterialLabel_.SetVisible(hasDecal && decalMaterial != nullptr);
-        decalBaseColorRed_.SetVisible(hasDecal && decalMaterial != nullptr);
-        decalBaseColorGreen_.SetVisible(hasDecal && decalMaterial != nullptr);
-        decalBaseColorBlue_.SetVisible(hasDecal && decalMaterial != nullptr);
-        decalOpacity_.SetVisible(hasDecal && decalMaterial != nullptr);
-        decalBaseColorTexture_.SetVisible(hasDecal && decalMaterial != nullptr);
+        decalLabel_.SetVisible(componentExpanded_ && hasDecal);
+        decalBaseColorOnlyAlpha_.SetVisible(componentExpanded_ && hasDecal);
+        decalSlopeBlend_.SetVisible(componentExpanded_ && hasDecal);
+        decalMaterialLabel_.SetVisible(componentExpanded_ && hasDecal && decalMaterial != nullptr);
+        decalBaseColorRed_.SetVisible(componentExpanded_ && hasDecal && decalMaterial != nullptr);
+        decalBaseColorGreen_.SetVisible(componentExpanded_ && hasDecal && decalMaterial != nullptr);
+        decalBaseColorBlue_.SetVisible(componentExpanded_ && hasDecal && decalMaterial != nullptr);
+        decalOpacity_.SetVisible(componentExpanded_ && hasDecal && decalMaterial != nullptr);
+        decalBaseColorTexture_.SetVisible(componentExpanded_ && hasDecal && decalMaterial != nullptr);
         if (hasDecal && decalMaterial != nullptr)
         {
             decalBaseColorTexture_.SetText(
@@ -6452,13 +6467,13 @@ namespace renegade::studio
             }
         }
 
-        environmentProbeLabel_.SetVisible(hasEnvironmentProbe);
-        environmentProbeResolution_.SetVisible(hasEnvironmentProbe);
-        environmentProbeRealtime_.SetVisible(hasEnvironmentProbe);
-        environmentProbeInterval_.SetVisible(hasEnvironmentProbe);
-        environmentProbeMsaa_.SetVisible(hasEnvironmentProbe);
-        environmentProbeViewDistance_.SetVisible(hasEnvironmentProbe);
-        environmentProbeRefresh_.SetVisible(hasEnvironmentProbe);
+        environmentProbeLabel_.SetVisible(componentExpanded_ && hasEnvironmentProbe);
+        environmentProbeResolution_.SetVisible(componentExpanded_ && hasEnvironmentProbe);
+        environmentProbeRealtime_.SetVisible(componentExpanded_ && hasEnvironmentProbe);
+        environmentProbeInterval_.SetVisible(componentExpanded_ && hasEnvironmentProbe);
+        environmentProbeMsaa_.SetVisible(componentExpanded_ && hasEnvironmentProbe);
+        environmentProbeViewDistance_.SetVisible(componentExpanded_ && hasEnvironmentProbe);
+        environmentProbeRefresh_.SetVisible(componentExpanded_ && hasEnvironmentProbe);
         if (hasEnvironmentProbe)
         {
             const auto state = bridge::CaptureEnvironmentProbe(*environmentProbe);
@@ -6549,13 +6564,13 @@ namespace renegade::studio
             rotationLabel_.SetText("ROTATION // DEGREES");
         }
 
-        const auto setLightVisible = [hasLight](wi::gui::Widget& widget)
+        const auto setLightVisible = [this, hasLight](wi::gui::Widget& widget)
         {
-            widget.SetVisible(hasLight);
+            widget.SetVisible(hasLight && componentExpanded_);
         };
         setLightVisible(lightLabel_);
         const bool particleEffectSelected=hasSession&&!environmentWorkspaceActive_&&!terrainWorkspaceActive_&&(bridge::ParticleEffectRoot(session_->Scenes().GetScene(),selectedEntity)!=wi::ecs::INVALID_ENTITY||session_->Scenes().GetScene().emitters.Contains(selectedEntity));
-        lightPickerButton_.SetVisible(hasLight||particleEffectSelected);lightPickerButton_.SetText(particleEffectSelected?"EDIT EFFECT...":"COLOUR / LIGHT PICKER...");
+        lightPickerButton_.SetVisible((hasLight && componentExpanded_) || particleEffectSelected);lightPickerButton_.SetText(particleEffectSelected?"EDIT EFFECT...":"COLOUR / LIGHT PICKER...");
         setLightVisible(lightType_);
         setLightVisible(lightColorRed_);
         setLightVisible(lightColorGreen_);
@@ -6957,11 +6972,11 @@ namespace renegade::studio
             const bool rectangle = state.type ==
                 wi::scene::LightComponent::RECTANGLE;
             lightRange_.SetEnabled(!directional);
-            lightOuterCone_.SetVisible(spot);
-            lightInnerCone_.SetVisible(spot);
-            lightRadius_.SetVisible(directional || point || spot);
-            lightLength_.SetVisible(point || rectangle);
-            lightHeight_.SetVisible(rectangle);
+            lightOuterCone_.SetVisible(componentExpanded_ && (spot));
+            lightInnerCone_.SetVisible(componentExpanded_ && (spot));
+            lightRadius_.SetVisible(componentExpanded_ && (directional || point || spot));
+            lightLength_.SetVisible(componentExpanded_ && (point || rectangle));
+            lightHeight_.SetVisible(componentExpanded_ && (rectangle));
             lightVolumetricBoost_.SetEnabled(state.volumetrics);
         }
 

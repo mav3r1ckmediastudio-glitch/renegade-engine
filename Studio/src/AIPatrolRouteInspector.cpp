@@ -31,7 +31,7 @@ namespace renegade::studio
                 descriptor_.id = AIPatrolRouteSectionId;
                 descriptor_.title = "PATROL";
                 descriptor_.order = 20;
-                descriptor_.defaultExpanded = true;
+                descriptor_.defaultExpanded = false;
                 descriptor_.headerHeight = 28.0f;
                 descriptor_.spacingAfter = 6.0f;
             }
