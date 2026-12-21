@@ -1284,6 +1284,7 @@ namespace renegade::studio
         toolbarInteraction_.CancelPointer();
         pointerConsumed_ = false;
         hierarchyScrollbarDragging_ = false;
+        materialPress_ = wi::ecs::INVALID_ENTITY;
         assetBrowserDragCandidate_ = false;
         assetBrowserDragging_ = false;
         assetBrowserDragPath_.clear();
@@ -1552,6 +1553,15 @@ namespace renegade::studio
         return drawerHeight_;
     }
 
+    void RenegadeStudioChrome::DrawMaterialGhost(wi::ecs::Entity id, float x, float y,
+        wi::graphics::CommandList cmd) const
+    {
+        auto* session = bridge::StudioSession::Current();
+        if (!session || !materialGallery_ || !materialGallery_->pipeline.IsValid()) return;
+        const auto* m = session->Scenes().GetScene().materials.GetComponent(id);
+        if (m) materialGallery_->Sphere(*m,x,y,46.f,width_,height_,cmd);
+    }
+
     bool RenegadeStudioChrome::ConsumedPointerThisFrame() const noexcept
     {
         return pointerConsumed_;
@@ -1598,6 +1608,7 @@ namespace renegade::studio
                 fpsSampleFrames_ = 0;
             }
         }
+        materialPress_ = wi::ecs::INVALID_ENTITY;
         pointerConsumed_ = false;
         const int toolbarCommand=toolbarInteraction_.Update(ToolbarControls(),dt,IsEnabled()&&IsVisible()&&!HasOpenMenuPopup());
         if(toolbarInteraction_.Consumed()) {
@@ -1856,7 +1867,7 @@ namespace renegade::studio
 
         if (activeBottomTab_ == 4 && materialGallery_ && !resizingPanel_ && !HasOpenMenuPopup())
         {
-            materialGallery_->Update(hierarchyWidth_, drawerEdge, inspectorEdge-hierarchyWidth_,
+            materialPress_ = materialGallery_->Update(hierarchyWidth_, drawerEdge, inspectorEdge-hierarchyWidth_,
                 drawerHeight_, layoutPointer, wi::input::Press(wi::input::MOUSE_BUTTON_LEFT));
             if (layoutPointer.y >= drawerEdge && layoutPointer.y < bottomTabsEdge &&
                 layoutPointer.x >= hierarchyWidth_ && layoutPointer.x < inspectorEdge)

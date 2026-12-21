@@ -1,5 +1,23 @@
 # Architecture
 
+## Scene material drops and precision mapping (20 December 2026)
+
+Click a gallery sphere to pin it. Drag a tile or the large preview into
+the viewport to assign that complete scene material to a static object.
+Hover uses a transient orange overlay. For slots above 20,000 triangles
+the feedback uses the hit triangle and object bounds to cap debug drawing.
+Only release on a valid surface commits. Assignment preserves the existing
+UVs and binds the slot across LODs. If objects share a mesh, only the target
+gets a private mesh. Undo restores the original binding and sharing. A drop
+of the existing material selects the target without recording a command.
+
+Edit Mapping starts a separate command. Keyboard steps use the drop point,
+the latest grab or the centre of an unambiguous slot. W nudges by one UV0
+texel using the albedo resolution or first available UV0 map. E turns by
+22.5 degrees. R changes size by one percentage point from the start of the
+step sequence. Shift-drag snaps to pixels, 15 degrees or whole percentages.
+The tool keeps its edits local. The material definition itself remains shared.
+
 ## Object-local texture mapping (20 December 2026)
 
 The Studio mapping tool edits a static object's first UV set for one picked

@@ -1,5 +1,5 @@
 #pragma once
-#include "renegade/bridge/SurfaceMapping.h"
+#include "renegade/bridge/SurfaceMaterialCommand.h"
 
 namespace renegade::tests
 {
@@ -44,6 +44,23 @@ namespace renegade::tests
                 m.vertex_uvset_0[1].x==1 && m.vertex_uvset_0[1].y==0;
         };
         if (SurfaceMapping::Begin(scene,a,0,trim)) return false;
+        const auto brick=scene.Entity_CreateMaterial("Brick");
+        if (SurfaceMaterialCommand(scene,a,0,stone).Execute() ||
+            SurfaceMaterialCommand(scene,a,-1,brick).Execute() ||
+            SurfaceMaterialCommand(scene,a,4,brick).Execute() ||
+            SurfaceMaterialCommand(scene,a,0,wi::ecs::INVALID_ENTITY).Execute() ||
+            scene.meshes.GetCount()!=1) return false;
+        SurfaceMaterialCommand drop(scene,a,0,brick);
+        if (!drop.Execute()) return false;
+        const auto changed=scene.objects.GetComponent(a)->meshID;
+        const auto* assigned=scene.meshes.GetComponent(changed);
+        if (!assigned || changed==id || assigned->subsets[0].materialID!=brick ||
+            assigned->subsets[2].materialID!=brick || assigned->subsets[1].materialID!=trim ||
+            assigned->subsets[3].materialID!=trim || scene.objects.GetComponent(b)->meshID!=id ||
+            scene.meshes.GetComponent(id)->subsets[0].materialID!=stone ||
+            scene.materials.GetCount()!=3 || !drop.TryUndo() || scene.meshes.GetCount()!=1 ||
+            !drop.Execute() || scene.objects.GetComponent(a)->meshID!=changed ||
+            !drop.TryUndo() || scene.objects.GetComponent(a)->meshID!=id) return false;
         auto edit=SurfaceMapping::Begin(scene,a,0,stone);
         const XMFLOAT4 base(1,1,0,0), turn(1,1,.25f,.5f);
         if (!edit || !edit->Preview(scene,base,base,0) || scene.meshes.GetCount()!=1 ||
@@ -62,6 +79,11 @@ namespace renegade::tests
         if (!next || !next->Preview(scene,base,{2,2,0,0},0) || scene.meshes.GetCount()!=2 ||
             !next->Restore(scene) || !check(*scene.meshes.GetComponent(local))) return false;
 
+        SurfaceMaterialCommand rebind(scene,a,0,brick);
+        if (!rebind.Execute() || scene.objects.GetComponent(a)->meshID!=local ||
+            !check(*scene.meshes.GetComponent(local)) || !rebind.TryUndo() ||
+            scene.meshes.GetComponent(local)->subsets[0].materialID!=stone ||
+            !rebind.Execute() || scene.meshes.GetCount()!=2) return false;
         wi::Archive archive;
         scene.Serialize(archive);
         archive.SetReadModeAndResetPos(true);
@@ -74,6 +96,9 @@ namespace renegade::tests
         if (first->vertex_positions.size()==4) std::swap(first,second);
         return check(*first) && second->vertex_positions.size()==4 &&
             second->vertex_uvset_0[1].x==1 &&
-            first->subsets[0].materialID==second->subsets[0].materialID;
+            first->subsets[0].materialID!=second->subsets[0].materialID &&
+            first->subsets[2].materialID==first->subsets[0].materialID &&
+            first->subsets[1].materialID==second->subsets[1].materialID &&
+            reopened->materials.Contains(first->subsets[0].materialID);
     }
 }

@@ -139,16 +139,18 @@ namespace renegade::studio
             }
         };
 
-        void Update(float left, float top, float w, float h, XMFLOAT4 pointer, bool press)
+        wi::ecs::Entity largePreview = wi::ecs::INVALID_ENTITY;
+
+        wi::ecs::Entity Update(float left, float top, float w, float h, XMFLOAT4 pointer, bool press)
         {
             auto* session = bridge::StudioSession::Current();
-            if (!session) return;
+            if (!session || w < 128 || h < 120) return wi::ecs::INVALID_ENTITY;
             const auto& scenes = session->Scenes();
             const auto& list = scenes.GetScene().materials;
             if (revision != scenes.Revision())
             {
                 revision = scenes.Revision();
-                pinned = wi::ecs::INVALID_ENTITY;
+                pinned = largePreview = wi::ecs::INVALID_ENTITY;
                 topRow = 0;
             }
             const int count = int(list.GetCount());
@@ -157,7 +159,13 @@ namespace renegade::studio
                 topRow += pointer.z < -.1f ? 1 : pointer.z > .1f ? -1 : 0;
             topRow = std::clamp(topRow, 0, grid.maxRow);
             hover = grid.Hit(pointer.x, pointer.y, topRow, count);
-            if (press && hover >= 0) pinned = list.GetEntity(hover);
+            if (!press || !pipeline.IsValid()) return wi::ecs::INVALID_ENTITY;
+            if (hover >= 0) return pinned = list.GetEntity(hover);
+            const float y = grid.top+(grid.rows*grid.line-grid.large)*.5f;
+            if (grid.large > 0 && pointer.x >= left+10 && pointer.x < left+10+grid.large &&
+                pointer.y >= y && pointer.y < y+grid.large && list.Contains(largePreview))
+                return pinned = largePreview;
+            return wi::ecs::INVALID_ENTITY;
         }
 
         void Draw(float left, float top, float w, float h, float width, float height, CommandList cmd)
@@ -218,6 +226,7 @@ namespace renegade::studio
             }
             if (grid.large > 0)
             {
+                largePreview = list.GetEntity(focus);
                 const float x = left+10, y = grid.top+(grid.rows*grid.line-grid.large)*.5f;
                 theme::ButtonRect(x,y,grid.large,grid.large,wi::Color(37,37,43,255),cmd,9);
                 Sphere(list[focus],x,y,grid.large,width,height,cmd);

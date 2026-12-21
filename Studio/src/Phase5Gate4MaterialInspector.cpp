@@ -1,5 +1,5 @@
 #include "StudioApplication.h"
-#include "renegade/bridge/SurfaceMapping.h"
+#include "renegade/bridge/SurfaceMaterialCommand.h"
 
 #include "renegade/bridge/AssetRegistryService.h"
 #include "renegade/bridge/CreatorTextureWorkflowService.h"
@@ -786,7 +786,10 @@ namespace renegade::studio
         }
 
         auto& scene = session_->Scenes().GetScene();
-        const auto materials = bridge::CollectEditableMaterialEntities(scene, selectedEntity);
+        const auto materials = scene.objects.Contains(selectedEntity) &&
+            (scene.materials.Contains(selectedEntity) || scene.meshes.Contains(selectedEntity))
+            ? bridge::CollectSurfaceMaterials(scene,selectedEntity)
+            : bridge::CollectEditableMaterialEntities(scene, selectedEntity);
         if (materials.empty())
         {
             materialInspectorVisible_ = false;
@@ -1228,6 +1231,212 @@ namespace renegade::studio
             session_->Scenes().GetScene().materials.Contains(mapping_.material);
     }
 
+    bool StudioRenderPath::UpdateMaterialDrop(const XMFLOAT4& pointer,
+        wi::ecs::Entity pressedMaterial, bool held, bool released, bool cancel)
+    {
+        auto& d=materialDrop_;
+        const bool wasActive=d.source!=0;
+        if (cancel || !session_ || !camera || !SceneOverlaysVisible() || !GetGUI().IsVisible() ||
+            studioChrome_.ActiveBottomTab()!=4 || studioChrome_.HasOpenMenuPopup() ||
+            scenePopupInputCaptured_ || pendingAction_!=EditorAction::None || mapping_.active ||
+            gizmoDragActive_ || flyCameraActive_ || pathTracePreviewActive_ || IsTerrainPropBrushActive() ||
+            materialSliderActive_ || projectHubVisible_ || (!held && !released))
+        {
+            d={};
+            return wasActive;
+        }
+        auto& scenes=session_->Scenes();
+        auto& scene=scenes.GetScene();
+        if (pressedMaterial)
+        {
+            d={};
+            if (!scene.materials.Contains(pressedMaterial) ||
+                bridge::IsTerrainOwnedMaterial(scene,pressedMaterial)) return true;
+            d.source=pressedMaterial;
+            d.revision=scenes.Revision();
+            d.origin={pointer.x,pointer.y};
+            selectionGesture_=selectionBox_=false;
+        }
+        if (!d.source || d.revision!=scenes.Revision() || !scene.materials.Contains(d.source))
+        {
+            d={};
+            return wasActive;
+        }
+        d.cursor={pointer.x,pointer.y};
+        const float dx=pointer.x-d.origin.x, dy=pointer.y-d.origin.y;
+        // Preserve click-to-pin. Also handle a fast flick ending between frames.
+        d.dragging=d.dragging || dx*dx+dy*dy>=36.f;
+        if (!d.dragging)
+        {
+            if (released) d={};
+            return true;
+        }
+        wi::input::SetCursor(wi::input::CURSOR_HAND);
+        d.target=0;
+        d.slot=-1;
+        d.unchanged=false;
+        XMFLOAT2 pivot{};
+        if (IsPointerOverViewport(pointer) && !GetGUI().HasFocus() &&
+            !studioChrome_.ConsumedPointerThisFrame())
+        {
+            auto stable=*camera;
+            if (!stable.IsCustomProjectionEnabled())
+            {
+                stable.jitter={};
+                stable.UpdateCamera();
+            }
+            const auto ray=wi::renderer::GetPickRay(long(pointer.x),long(pointer.y),*this,stable);
+            const auto hit=scene.Intersects(ray,wi::enums::FILTER_OBJECT_ALL | wi::enums::FILTER_TERRAIN);
+            if (hit.entity && scenes.IsHierarchyVisible(hit.entity) &&
+                bridge::SurfaceMaterialCommand::CanAssign(scene,hit.entity,hit.subsetIndex,d.source))
+            {
+                d.target=hit.entity;
+                d.slot=hit.subsetIndex;
+                pivot={hit.uv.x,hit.uv.y};
+                const auto* object=scene.objects.GetComponent(d.target);
+                const auto* mesh=scene.meshes.GetComponent(object->meshID);
+                d.unchanged=mesh->subsets[d.slot].materialID==d.source;
+                if (!released)
+                {
+                    // Transient depth-tested colour only. Do not tint the shared
+                    // material or change selection while passing over a wall.
+                    const auto* transform=scene.transforms.GetComponent(d.target);
+                    const auto world=transform ? XMLoadFloat4x4(&transform->world) : XMMatrixIdentity();
+                    const auto& slot=mesh->subsets[d.slot];
+                    wi::renderer::RenderableTriangle tri;
+                    tri.colorA=tri.colorB=tri.colorC=XMFLOAT4(1.f,.245f,.025f,.38f);
+                    const auto pos=[&](uint32_t i,XMFLOAT3& dst)
+                    {
+                        if (i>=mesh->vertex_positions.size()) return false;
+                        const auto p=XMVector3TransformCoord(XMLoadFloat3(&mesh->vertex_positions[i]),world);
+                        XMStoreFloat3(&dst,p+(stable.GetEye()-p)*.00065f);
+                        return true;
+                    };
+                    if (slot.indexCount<=60000)
+                    {
+                        for (size_t i=slot.indexOffset;i<size_t(slot.indexOffset)+slot.indexCount;i+=3)
+                            if (pos(mesh->indices[i],tri.positionA) && pos(mesh->indices[i+1],tri.positionB) &&
+                                pos(mesh->indices[i+2],tri.positionC)) wi::renderer::DrawTriangle(tri);
+                    }
+                    else
+                    {
+                        // Bound debug geometry on very dense assets.
+                        if (pos(hit.vertexID0,tri.positionA) && pos(hit.vertexID1,tri.positionB) &&
+                            pos(hit.vertexID2,tri.positionC)) wi::renderer::DrawTriangle(tri);
+                        wi::renderer::DrawBox(mesh->aabb.transform(world),XMFLOAT4(1,.35f,.04f,1));
+                    }
+                }
+            }
+        }
+        if (!released) return true;
+        const auto result=d;
+        d={};
+        if (!result.target) return true;
+        if (!result.unchanged && !session_->Commands().Execute(
+            std::make_unique<bridge::SurfaceMaterialCommand>(scene,result.target,result.slot,result.source)))
+            return true;
+
+        // Select even on a same-material drop so the user can adjust its
+        // mapping. Keep the release UV for keyboard steps before any grab.
+        dropPivot_={result.target,result.source,scenes.Revision(),
+            session_->Commands().Revision(),result.slot,pivot};
+        studioChrome_.SetActiveBottomTab(-1,true);
+        if (environmentWorkspaceActive_) SetEnvironmentWorkspaceActive(false);
+        if (terrainWorkspaceActive_) SetTerrainWorkspaceActive(false);
+        if (renderWorkspaceActive_) SetRenderWorkspaceActive(false);
+        session_->Selection().Select(result.target);
+        materialInspectorEntity_=result.source;
+        RefreshHierarchy();
+        RefreshInspector();
+        (void)inspectorSectionRegistry_.SetExpanded("materials",true);
+        RefreshInspector();
+        SyncGizmoSelection();
+        SyncSelectionOutline();
+        RefreshStatus();
+        return true;
+    }
+
+    void StudioRenderPath::DrawMaterialDrop(wi::graphics::CommandList cmd) const
+    {
+        const auto& d=materialDrop_;
+        const float x=std::clamp(d.cursor.x+16.f,0.f,std::max(0.f,GetLogicalWidth()-223.f));
+        const float y=std::clamp(d.cursor.y+15.f,0.f,std::max(0.f,GetLogicalHeight()-60.f));
+        theme::ButtonRect(x,y,218,54,d.target ? theme::Accent : theme::Border,cmd,8);
+        theme::ButtonRect(x+1,y+1,216,52,wi::Color(24,24,29,250),cmd,7);
+        studioChrome_.DrawMaterialGhost(d.source,x+4,y+4,cmd);
+        const auto text=[&](const char* s,float offset,int sz,wi::Color colour)
+        {
+            wi::font::Params f(x+58,y+offset,sz,wi::font::WIFALIGN_LEFT,wi::font::WIFALIGN_CENTER,colour);
+            wi::font::Draw(s,f,cmd);
+        };
+        text(!d.target ? "Drag onto a surface" :
+            d.unchanged ? "Already applied" : "Release to apply",18,13,d.target ? theme::AccentHover : theme::Text);
+        char details[64];
+        if (d.target) std::snprintf(details,sizeof(details),"Slot %d    /    Esc cancels",d.slot+1);
+        text(d.target ? details : "Esc cancels",36,12,theme::Muted);
+    }
+
+    bool StudioRenderPath::ApplyMappingPreview(const ui::TextureDrag::Mapping& result)
+    {
+        const auto& original=mapping_.original;
+        if (!mapping_.surface || !mapping_.surface->Preview(session_->Scenes().GetScene(),
+            {original.u,original.v,original.x,original.y},
+            {result.u,result.v,result.x,result.y},result.degrees))
+        {
+            FinishTextureMapping(false);
+            return false;
+        }
+        mapping_.preview=result;
+        materialOffsetU_.SetValue(result.x-original.x);
+        materialOffsetV_.SetValue(result.y-original.y);
+        materialTilingU_.SetValue(result.u/original.u);
+        materialTilingV_.SetValue(result.v/original.v);
+        return true;
+    }
+
+    void StudioRenderPath::StepTextureMapping(
+        const XMFLOAT4& pointer, int horizontal, int vertical, bool over)
+    {
+        auto& m=mapping_;
+        if (!m.active || m.drag.held || (!horizontal && !vertical)) return;
+        if (!m.surface)
+        {
+            auto& scene=session_->Scenes().GetScene();
+            const auto& p=dropPivot_;
+            const bool dropped=p.object==m.owner && p.material==m.material &&
+                p.revision==m.revision && p.command==session_->Commands().Revision();
+            if (over && !dropped) DragTextureMapping(pointer,true,false,true,true);
+            if (!m.surface)
+            {
+                const int slot=dropped ? p.slot : MappingSlot(scene,m.owner,m.material);
+                if (slot<0) { m.offSurface=true; return; }
+                m.surface=bridge::SurfaceMapping::Begin(scene,m.owner,slot,m.material);
+                if (!m.surface) { m.unsupported=true; return; }
+                m.object=m.owner;
+                m.subset=slot;
+                const auto uv=dropped ? p.uv : m.surface->Centre();
+                m.drag.u0=uv.x;
+                m.drag.v0=uv.y;
+            }
+        }
+        m.offSurface=m.unsupported=false;
+        if (!m.stepping || m.stepTool!=m.tool)
+        {
+            m.keyStart=m.preview;
+            m.stepsX=m.stepsY=0;
+            m.stepTool=m.tool;
+            m.stepping=true;
+        }
+        const int nextX=m.stepsX+horizontal, nextY=m.stepsY+vertical;
+        const auto result=ui::TextureDrag::Step(m.keyStart,m.tool,
+            {m.drag.u0,m.drag.v0},m.pixel,nextX,nextY);
+        if (m.tool==ui::TextureDrag::Tool::Scale &&
+            m.preview.u==result.u && m.preview.v==result.v) return;
+        if (!ApplyMappingPreview(result)) return;
+        m.stepsX=nextX;
+        m.stepsY=nextY;
+    }
+
     void StudioRenderPath::BeginTextureMapping()
     {
         if (!session_ || !SceneOverlaysVisible() || !camera || gizmoDragActive_ ||
@@ -1249,6 +1458,17 @@ namespace renegade::studio
         mapping_.revision = session_->Scenes().Revision();
         const auto& t=mat->texMulAdd;
         mapping_.original = mapping_.preview = {t.x,t.y,t.z,t.w};
+        // Prefer albedo dimensions. If absent use the first bound UV0 map.
+        const auto pixelSize=[&](const auto& texture)
+        {
+            if (texture.uvset!=0 || !texture.GetGPUResource()) return false;
+            const auto& desc=texture.resource.GetTexture().GetDesc();
+            if (!desc.width || !desc.height) return false;
+            mapping_.pixel={1.f/desc.width,1.f/desc.height};
+            return true;
+        };
+        if (!pixelSize(mat->textures[wi::scene::MaterialComponent::BASECOLORMAP]))
+            for (const auto& texture : mat->textures) if (pixelSize(texture)) break;
         mapping_.active = true;
         QueueInspectorRefresh();
     }
@@ -1301,16 +1521,23 @@ namespace renegade::studio
             FinishTextureMapping(true);
             return true;
         }
-        if (!mapping_.drag.held && !GetGUI().IsTyping() &&
+        const bool over = IsPointerOverViewport(pointer) && !GetGUI().HasFocus() &&
+            !studioChrome_.ConsumedPointerThisFrame();
+        if (!mapping_.drag.held && !GetGUI().IsTyping() && !Press(MOUSE_BUTTON_LEFT) &&
             !Down(KEYBOARD_BUTTON_LCONTROL) && !Down(KEYBOARD_BUTTON_RCONTROL))
         {
             using Tool = ui::TextureDrag::Tool;
             if (Press(static_cast<BUTTON>('W'))) mapping_.tool = Tool::Move;
             if (Press(static_cast<BUTTON>('E'))) mapping_.tool = Tool::Rotate;
             if (Press(static_cast<BUTTON>('R'))) mapping_.tool = Tool::Scale;
+            const int dx=int(Press(KEYBOARD_BUTTON_RIGHT))-int(Press(KEYBOARD_BUTTON_LEFT));
+            const int dy=int(Press(KEYBOARD_BUTTON_DOWN))-int(Press(KEYBOARD_BUTTON_UP));
+            if (dx || dy)
+            {
+                StepTextureMapping(pointer,dx,dy,over);
+                return true;
+            }
         }
-        const bool over = IsPointerOverViewport(pointer) && !GetGUI().HasFocus() &&
-            !studioChrome_.ConsumedPointerThisFrame();
         if (over) SetCursor(CURSOR_HAND);
         DragTextureMapping(pointer, Press(MOUSE_BUTTON_LEFT), Down(MOUSE_BUTTON_LEFT),
             Release(MOUSE_BUTTON_LEFT), over);
@@ -1380,6 +1607,7 @@ namespace renegade::studio
             if (pressed)
             {
                 mapping_.offSurface = false;
+                mapping_.stepping=false;
                 drag.Grab(mapping_.preview,uv.x,uv.y,pointer.x,pointer.y,mapping_.tool);
                 if (released || !held) drag.held=false;
                 return;
@@ -1388,20 +1616,8 @@ namespace renegade::studio
         if (!drag.held || !mapping_.surface) return;
         const bool snap = wi::input::Down(wi::input::KEYBOARD_BUTTON_LSHIFT) ||
             wi::input::Down(wi::input::KEYBOARD_BUTTON_RSHIFT);
-        const auto result = drag.At(uv.x,uv.y,pointer.x,pointer.y,snap);
-        const auto& original=mapping_.original;
-        if (!mapping_.surface->Preview(scene,
-            {original.u,original.v,original.x,original.y},
-            {result.u,result.v,result.x,result.y},result.degrees))
-        {
-            FinishTextureMapping(false);
-            return;
-        }
-        mapping_.preview = result;
-        materialOffsetU_.SetValue(result.x - original.x);
-        materialOffsetV_.SetValue(result.y - original.y);
-        materialTilingU_.SetValue(result.u / original.u);
-        materialTilingV_.SetValue(result.v / original.v);
+        const auto result = drag.At(uv.x,uv.y,pointer.x,pointer.y,snap,mapping_.pixel);
+        if (!ApplyMappingPreview(result)) return;
         if (released || !held) drag.held = false;
     }
 
@@ -1434,13 +1650,16 @@ namespace renegade::studio
             else if (mapping_.tool == Tool::Scale)
                 std::snprintf(status,sizeof(status),"Scale   /   Drag up or down     %.2fx",mapping_.original.u/m.u);
             else
-                std::snprintf(status,sizeof(status),"Move   /   Hold LMB and drag");
+                std::snprintf(status,sizeof(status),"Move   /   U %+.1f    V %+.1f px",
+                    (mapping_.original.x-m.x)/mapping_.pixel.x,(mapping_.original.y-m.y)/mapping_.pixel.y);
             line(status,14,theme::AccentHover);
         }
         line(narrow ? "W Move   E Rotate   R Scale" :
             "W Move     E Rotate     R Scale     Enter Apply     Esc Cancel",33,theme::Text);
-        line(narrow ? "Enter Apply    Esc Cancel" : mapping_.tool == Tool::Rotate ?
-            "This surface only     /     Shift snaps to 15 degrees" : "This surface only",50,theme::Muted);
+        const char* hint=mapping_.tool==Tool::Rotate ? "Arrows 22.5 deg    /    Shift-drag 15 deg" :
+            mapping_.tool==Tool::Scale ? "Arrows 1%    /    Shift-drag snaps to 1%" :
+            "Arrows 1 px    /    Shift-drag snaps to pixels";
+        line(narrow ? "Enter Apply    Esc Cancel" : hint,50,theme::Muted);
     }
 
     void StudioRenderPath::ResetMaterialDrafts()

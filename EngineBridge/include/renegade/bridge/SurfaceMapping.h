@@ -14,6 +14,7 @@ namespace renegade::bridge
     // are native scene data, so Runtime needs no shader or sidecar changes.
     class SurfaceMapping
     {
+        friend class SurfaceMaterialCommand;
         using Entity = wi::ecs::Entity;
         using Mesh = wi::scene::MeshComponent;
         using Scene = wi::scene::Scene;
@@ -252,6 +253,19 @@ namespace renegade::bridge
             axes_=axes;
             offset_=offset;
             return Apply(scene);
+        }
+
+        XMFLOAT2 Centre() const
+        {
+            XMFLOAT2 lo=vertices_.front().uv, hi=lo;
+            for (const auto& v : vertices_)
+            {
+                lo.x=std::min(lo.x,v.uv.x);
+                lo.y=std::min(lo.y,v.uv.y);
+                hi.x=std::max(hi.x,v.uv.x);
+                hi.y=std::max(hi.y,v.uv.y);
+            }
+            return {(lo.x+hi.x)*.5f,(lo.y+hi.y)*.5f};
         }
 
         bool Live() const { return live_; }

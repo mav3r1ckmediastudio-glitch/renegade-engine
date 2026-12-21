@@ -56,6 +56,30 @@ int main()
         const auto zoom = drag.At(0,0,20,50);
         Check(near(zoom.Sample(.4f,.5f).x,pivot.x) && near(zoom.Sample(.4f,.5f).y,pivot.y) &&
             near(zoom.degrees,90) && near(zoom.v,1.5f), "Scale after move and rotation");
+        using Tool = TextureDrag::Tool;
+        const TextureDrag::Point centre{.2f,.8f}, px{1.f/2048,1.f/512};
+        auto step=[&](Tool mode,int x,int y)
+        {
+            return TextureDrag::Step(start,mode,centre,px,x,y);
+        };
+        const auto one=step(Tool::Move,1,-1);
+        Check(near(one.x,start.x-px.x) && near(one.y,start.y+px.y),
+            "An arrow moves by a single texel on each axis of a rectangular texture");
+        const auto quarter=step(Tool::Rotate,4,0);
+        const auto full=step(Tool::Rotate,16,0);
+        Check(step(Tool::Rotate,-1,0).degrees==-22.5f && quarter.degrees==90 &&
+            near(quarter.Sample(.2f,.8f).x,sample.x) && near(quarter.Sample(.2f,.8f).y,sample.y) &&
+            full.x==start.x && full.y==start.y && full.degrees==start.degrees,
+            "Keyboard turns must preserve the anchor and close exactly after sixteen taps");
+        const auto scale=step(Tool::Scale,0,-1);
+        Check(near(start.u/scale.u,1.01f) && near(start.v/scale.v,1.01f) &&
+            near(scale.Sample(.2f,.8f).x,sample.x) && near(scale.Sample(.2f,.8f).y,sample.y) &&
+            near(start.u/step(Tool::Scale,0,1).u,.99f),"Size changes one percent around the pivot");
+        drag.Grab({},0,0,0,0,Tool::Move);
+        const auto snapped=drag.At(.65f*px.x,1.4f*px.y,0,0,true,px);
+        Check(snapped.x==-px.x && snapped.y==-px.y,"Snapped drag uses the map resolution");
+        drag.Grab({},0,0,0,0,Tool::Scale);
+        Check(near(1.f/drag.At(0,0,0,-15,true).v,1.07f),"Snapped zoom uses whole percentages");
     }
     for (int panel = 280; panel <= 520; ++panel)
     {

@@ -4580,6 +4580,10 @@ namespace renegade::studio
     {
         scenePopupInputCaptured_ = studioChrome_.HasOpenMenuPopup();
         if (mapping_.active) GuardTextureMapping();
+        if (materialDrop_.source && (!session_ || !SceneOverlaysVisible() ||
+            scenePopupInputCaptured_ || !GetGUI().IsVisible() || projectHubVisible_ ||
+            session_->Scenes().Revision()!=materialDrop_.revision))
+            materialDrop_ = {};
         UpdateVehicleCockpitPreview();
         CaptureCloudBodyReplay();
         DiagnosticInputFrame diagnosticInput(diagnosticService_,
@@ -4950,6 +4954,14 @@ namespace renegade::studio
         }
         // Material gestures own the viewport before the selection box, marker
         // icons, transform gizmo, navigation or editor shortcuts can react.
+        if (materialDrop_.source || (studioChrome_.MaterialPress() &&
+            wi::input::Press(wi::input::MOUSE_BUTTON_LEFT)))
+        {
+            using namespace wi::input;
+            if (UpdateMaterialDrop(pointer,Press(MOUSE_BUTTON_LEFT) ? studioChrome_.MaterialPress() : 0,
+                Down(MOUSE_BUTTON_LEFT),Release(MOUSE_BUTTON_LEFT),
+                Press(KEYBOARD_BUTTON_ESCAPE) || Press(MOUSE_BUTTON_RIGHT))) return;
+        }
         if (mapping_.active && UpdateTextureMapping(pointer)) return;
         const bool sceneOverlayAvailable = SceneOverlaysVisible() && !IsTerrainPropBrushActive();
         if (selectionGesture_)
@@ -5316,7 +5328,7 @@ namespace renegade::studio
         device->BindScissorRects(1, &viewportScissor, cmd);
 
         const bool showSceneTools = overlays.Visible() && !cockpitPreviewCamera_;
-        if (showSceneTools && !mapping_.active)
+        if (showSceneTools && !mapping_.active && !materialDrop_.dragging)
             DrawMarkerIconOverlay(*this,*this,cmd);
 
         // Draw the capsule after temporal postprocessing, before GUI, alongside the gizmo.
@@ -5445,7 +5457,7 @@ namespace renegade::studio
             physicsAuthoringGizmo = scene.constraints.Contains(gizmoEntity_) ||
                 bridge::GetCompoundPartParent(scene, gizmoEntity_) != wi::ecs::INVALID_ENTITY;
         }
-        if (!mapping_.active && (showSceneTools || physicsAuthoringGizmo) && !projectHubVisible_ && !handGripPanel_.IsVisible() &&
+        if (!mapping_.active && !materialDrop_.dragging && (showSceneTools || physicsAuthoringGizmo) && !projectHubVisible_ && !handGripPanel_.IsVisible() &&
             !assemblyPanel_.IsVisible() && !projectileCreatePanel_.IsVisible() && !launchSocketPanel_.IsVisible() &&
             !scenePrefabSavePanel_.IsVisible() &&
             !gizmoSuppressedForCameraView_ && !cockpitPreviewCamera_ &&
@@ -5484,6 +5496,8 @@ namespace renegade::studio
             projectLoadingOverlay_.Render(*this,cmd);
             return;
         }
+        if (materialDrop_.dragging && SceneOverlaysVisible() && GetGUI().IsVisible())
+            DrawMaterialDrop(cmd);
         if (mapping_.active && SceneOverlaysVisible() && GetGUI().IsVisible())
             DrawTextureMapping(cmd);
         if (!dialogueFrameSuspended_ && !lightPickerFrameSuspended_ &&

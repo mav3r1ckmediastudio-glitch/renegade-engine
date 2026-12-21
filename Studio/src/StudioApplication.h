@@ -110,7 +110,7 @@ namespace renegade::studio
         }
         [[nodiscard]] bool SceneOverlayInputAllowed(const XMFLOAT4& pointer) const noexcept
         {
-            return !mapping_.active && SceneOverlaysVisible() && !scenePopupInputCaptured_ &&
+            return !mapping_.active && !materialDrop_.source && SceneOverlaysVisible() && !scenePopupInputCaptured_ &&
                 !studioChrome_.HasOpenMenuPopup() && !GetGUI().IsTyping() &&
                 IsPointerOverViewport(pointer);
         }
@@ -770,6 +770,11 @@ namespace renegade::studio
         void OpenMaterialMap(std::size_t index);
         void FinishMaterialColour(bool apply);
         void ResetMaterialDrafts();
+        bool UpdateMaterialDrop(const XMFLOAT4& pointer, wi::ecs::Entity pressedMaterial,
+            bool held, bool released, bool cancel);
+        void DrawMaterialDrop(wi::graphics::CommandList cmd) const;
+        bool ApplyMappingPreview(const ui::TextureDrag::Mapping& result);
+        void StepTextureMapping(const XMFLOAT4& pointer, int horizontal, int vertical, bool over);
         void BeginTextureMapping();
         void FinishTextureMapping(bool apply);
         bool TextureMappingValid() const;
@@ -1118,6 +1123,23 @@ namespace renegade::studio
         MaterialSampleButton materialColour_;
         SceneInspectorCheckBox materialAdvanced_;
         SceneInspectorButton mappingEdit_, mappingCancel_;
+        struct MaterialDrop
+        {
+            wi::ecs::Entity source = 0;
+            wi::ecs::Entity target = 0;
+            std::uint64_t revision = 0;
+            int slot = -1;
+            XMFLOAT2 origin{}, cursor{};
+            bool dragging = false;
+            bool unchanged = false;
+        } materialDrop_;
+        struct MappingPivot
+        {
+            wi::ecs::Entity object = 0, material = 0;
+            std::uint64_t revision = 0, command = 0;
+            int slot = -1;
+            XMFLOAT2 uv{};
+        } dropPivot_;
         struct MappingSession
         {
             bool active = false, offSurface = false, unsupported = false;
@@ -1130,6 +1152,11 @@ namespace renegade::studio
             ui::TextureDrag::Mapping original{}, preview{};
             std::shared_ptr<bridge::SurfaceMapping> surface;
             ui::TextureDrag drag;
+            ui::TextureDrag::Point pixel{1.f/1024.f,1.f/1024.f};
+            ui::TextureDrag::Mapping keyStart{};
+            int stepsX = 0, stepsY = 0;
+            bool stepping = false;
+            ui::TextureDrag::Tool stepTool = ui::TextureDrag::Tool::Move;
         } mapping_;
         std::shared_ptr<bridge::SurfaceMapping> sliderMapping_;
         bool localMappingSlider_ = false;

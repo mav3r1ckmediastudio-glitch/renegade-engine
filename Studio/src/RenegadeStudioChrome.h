@@ -470,6 +470,9 @@ namespace renegade::studio
         [[nodiscard]] float InspectorWidth() const noexcept;
         [[nodiscard]] float DrawerHeight() const noexcept;
         [[nodiscard]] int ActiveBottomTab() const noexcept { return activeBottomTab_; }
+        [[nodiscard]] wi::ecs::Entity MaterialPress() const noexcept { return materialPress_; }
+        void DrawMaterialGhost(wi::ecs::Entity material, float x, float y,
+            wi::graphics::CommandList cmd) const;
         [[nodiscard]] bool ConsumedPointerThisFrame() const noexcept;
         [[nodiscard]] bool AssetBrowserDragCandidate() const noexcept
         {
@@ -562,6 +565,7 @@ namespace renegade::studio
         int activeTool_ = 1;
         int activeBottomTab_ = -1;
         std::shared_ptr<struct StudioMaterialGallery> materialGallery_;
+        wi::ecs::Entity materialPress_ = wi::ecs::INVALID_ENTITY;
         int HitMenuItem(const XMFLOAT4& pointer) const noexcept;
         void InvokeMenuItem(int menu,int item);
         ui::ReleaseAction menuGesture_;

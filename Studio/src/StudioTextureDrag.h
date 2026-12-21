@@ -37,7 +37,8 @@ namespace renegade::studio::ui
             held = true;
         }
 
-        Mapping At(float u, float v, float x, float y, bool snap = false) const noexcept
+        Mapping At(float u, float v, float x, float y, bool snap = false,
+            Point pixel = {1.f/1024.f,1.f/1024.f}) const noexcept
         {
             Mapping m = start;
             if (tool == Tool::Scale)
@@ -46,7 +47,9 @@ namespace renegade::studio::ui
                 const float high = 10.f / std::max(start.u, start.v);
                 if (low > high || low <= 0 || !std::isfinite(low) || !std::isfinite(high))
                     return start;
-                const float factor = std::clamp(std::exp2((y - screenY) / 150.f), low, high);
+                float size = std::exp2((screenY-y)/150.f);
+                if (snap) size = std::max(.01f,std::round(size*100.f)*.01f);
+                const float factor = std::clamp(1.f/size,low,high);
                 m.u *= factor;
                 m.v *= factor;
             }
@@ -58,8 +61,48 @@ namespace renegade::studio::ui
             }
             const auto anchor = start.Sample(u0,v0);
             const auto next = tool == Tool::Move ? m.Sample(u,v) : m.Sample(u0,v0);
-            m.x += anchor.x - next.x;
-            m.y += anchor.y - next.y;
+            float dx = anchor.x-next.x, dy = anchor.y-next.y;
+            if (snap && tool == Tool::Move)
+            {
+                dx = std::round(dx/pixel.x)*pixel.x;
+                dy = std::round(dy/pixel.y)*pixel.y;
+            }
+            m.x += dx;
+            m.y += dy;
+            return m;
+        }
+        // Recompute a sequence from its initial value. Opposite taps and
+        // sixteen turns must land exactly on the original, without drift.
+        static Mapping Step(Mapping start, Tool tool, Point pivot, Point pixel,
+            int horizontal, int vertical) noexcept
+        {
+            Mapping m=start;
+            if (tool==Tool::Move)
+            {
+                m.x -= horizontal*pixel.x;
+                m.y -= vertical*pixel.y;
+                return m;
+            }
+            const int steps = horizontal-vertical;
+            if (tool==Tool::Rotate)
+            {
+                if (steps%16==0) return start;
+                m.degrees = std::remainder(start.degrees + (steps%16)*22.5f,360.f);
+            }
+            else
+            {
+                if (!steps || start.u<=0 || start.v<=0) return start;
+                const float low=.01f/std::min(start.u,start.v);
+                const float high=10.f/std::max(start.u,start.v);
+                if (low>high) return start;
+                const float factor=std::clamp(1.f/std::max(.01f,1.f+.01f*steps),low,high);
+                m.u*=factor;
+                m.v*=factor;
+            }
+            const auto a=start.Sample(pivot.x,pivot.y);
+            const auto b=m.Sample(pivot.x,pivot.y);
+            m.x+=a.x-b.x;
+            m.y+=a.y-b.y;
             return m;
         }
     };
