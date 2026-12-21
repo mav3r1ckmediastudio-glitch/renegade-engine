@@ -15,6 +15,7 @@ add_library(RenegadeEngineBridge STATIC
     src/ParticleEffectRuntimeDependencies.cpp
     src/ParticleEffectMarkerService.cpp
     src/ParticleTextureLibraryService.cpp
+    src/ParticleStarterEffects.cpp
     src/ParticleMovementFieldService.cpp
     src/ParticleLifetimeService.cpp
     src/ParticleShapeService.cpp

@@ -2138,6 +2138,15 @@ add_test(NAME RenegadeLightPickerTests COMMAND RenegadeLightPickerTests)
 add_executable(RenegadeParticleEffectTests ParticleEffectTests.cpp)
 target_link_libraries(RenegadeParticleEffectTests PRIVATE Renegade::EngineBridge)
 add_test(NAME RenegadeParticleEffectTests COMMAND RenegadeParticleEffectTests)
+add_executable(RenegadeParticleStarterTests ParticleStarterTests.cpp)
+target_link_libraries(RenegadeParticleStarterTests PRIVATE Renegade::EngineBridge)
+add_test(NAME RenegadeParticleStarterTests COMMAND RenegadeParticleStarterTests
+    "${CMAKE_SOURCE_DIR}/assets/particles/TextureLibrary")
+add_dependencies(RenegadeBridgeTests RenegadeParticleStarterTests)
+if(TARGET RenegadeStudio)
+    add_test(NAME RenegadeInstalledParticleStarterTests COMMAND RenegadeParticleStarterTests
+        "$<TARGET_FILE_DIR:RenegadeStudio>/Content/Particles/TextureLibrary")
+endif()
 add_executable(RenegadeParticleEffectSeed ParticleEffectSeed.cpp)
 target_link_libraries(RenegadeParticleEffectSeed PRIVATE Renegade::EngineBridge)
 

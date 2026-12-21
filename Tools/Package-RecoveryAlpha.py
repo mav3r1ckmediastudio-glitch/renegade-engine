@@ -124,6 +124,8 @@ def stage(args):
     tracked_tree(checkout, "Tools/Read-RenegadeDiagnostics.py", root)
     for folder in ("Content", "BuildInputs", "shaders"):
         copy_tree(studio / folder, root / folder)
+    subprocess.run(["cmake", f"-DRENEGADE_PARTICLE_ROOT={root / 'Content/Particles'}",
+                    "-P", str(checkout / "cmake/VerifyParticleStarters.cmake")], check=True)
     if args.alpha_canopy_archive:
         subprocess.run([sys.executable, str(checkout / "Tools/Stage-AlphaCanopy.py"), "--package", str(root),
                         "--archive", str(args.alpha_canopy_archive)], check=True)

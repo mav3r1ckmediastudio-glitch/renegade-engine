@@ -1,4 +1,6 @@
 #include "ParticlePickerWindow.h"
+#include "renegade/bridge/ParticleStarterEffects.h"
+#include <cctype>
 #include "ParticleTextureBrowser.h"
 #include <unordered_map>
 #include "RenegadeStudioChrome.h"
@@ -123,8 +125,8 @@ public:
    float shapeExtent=int(l.shape.type)>1?2*(l.shape.radius+l.shape.thickness*.5f)+l.shape.height:0;float h=std::max({.06f,2*maxSize+travel,shapeExtent});
    extent=std::max(extent,h);top=std::max(top,l.transform.translation.y+h*.5f);
   }
-  for(const auto& f:effect.fields)if(f.enabled){extent=std::max(extent,2*std::max({f.transform.scale.x,f.transform.scale.y,f.transform.scale.z}));top=std::max(top,f.transform.translation.y+f.transform.scale.y);}
-  extent=std::clamp(extent,.12f,20.0f);centre={0,top*.5f,0};distance=extent*2.1f;
+  if(showFields)for(const auto& f:effect.fields)if(f.enabled){extent=std::max(extent,2*std::max({f.transform.scale.x,f.transform.scale.y,f.transform.scale.z}));top=std::max(top,f.transform.translation.y+f.transform.scale.y);}
+  extent=std::clamp(extent,.12f,20.0f);centre={0,top*.5f,0};distance=extent*(effect.fields.empty()?1.55f:1.18f);
   XMStoreFloat4(&orientation,XMQuaternionRotationRollPitchYaw(.18f,-.35f,0));Camera();
  }
  void Navigate(const XMFLOAT4& pointer,XMFLOAT2 pos,XMFLOAT2 size){
@@ -151,10 +153,18 @@ public:
   }
   Camera();
  }
- bool Setup(const bridge::ParticleEffect& draft,std::string& error){
+ bool Setup(const bridge::ParticleEffect& draft,const bridge::ParticleStarterEffects* stock,std::string& error){
   fields=draft.fields;layerEntities.clear();
   if(effect!=wi::ecs::INVALID_ENTITY)scene->Entity_Remove(effect);
-  bridge::ParticleEffectCommand command(*scene,root,project,draft);if(!command.Execute()){error=command.Error();effect=wi::ecs::INVALID_ENTITY;return false;}effect=command.Entity();for(size_t n=0;n<scene->emitters.GetCount();++n)layerEntities.push_back(scene->emitters.GetEntity(n));if(!fitted){Fit(draft);fitted=true;}refresh=true;return true;
+  effect=wi::ecs::INVALID_ENTITY;
+  if(stock){
+   if(!stock->Preview(*scene,root,project,draft,effect,error))return false;
+  }else{
+   bridge::ParticleEffectCommand command(*scene,root,project,draft);
+   if(!command.Execute()){error=command.Error();return false;}
+   effect=command.Entity();
+  }
+  for(size_t n=0;n<scene->emitters.GetCount();++n)layerEntities.push_back(scene->emitters.GetEntity(n));if(!fitted){Fit(draft);fitted=true;}refresh=true;return true;
  }
  bool ResizeLayer(size_t index,const bridge::ParticleEffectLayer& layer,const std::vector<bridge::ParticleMovementField>& movement){
   if(effect==wi::ecs::INVALID_ENTITY||index>=layerEntities.size())return false;
@@ -183,7 +193,12 @@ public:
 struct ParticlePickerWindow::Impl {
  ParticlePickerWindow& window;bridge::StudioSession* session=nullptr;bridge::StableId project;uint64_t revision=0;
  wi::ecs::Entity target=wi::ecs::INVALID_ENTITY;
- bridge::ParticleEffect draft,baseline;std::vector<bridge::ParticleEffect> presets;size_t selected=0;
+ bridge::ParticleStarterEffects starters;
+ bridge::StableId stockId;
+ bool showingStock=true;
+ std::string stockWarning,projectWarning;
+ PickerButton stockTab,projectTab;
+ bridge::ParticleEffect draft,prepared;std::vector<bridge::ParticleEffect> presets;size_t selected=0;
  bool dirty=true,request=false,setting=false,advanced=false;
  std::vector<size_t> pendingLayerResizes;
  std::unordered_map<bridge::StableId,float> layerSizeReferences;
@@ -191,7 +206,7 @@ struct ParticlePickerWindow::Impl {
  wi::gui::TreeList list,layers;
  std::vector<wi::gui::Label*> captions;
  RenegadeTextInputField search,name,layerName;
- wi::gui::Label image,status,title,textureTitle,settingsTitle,layerTitle,saveHint;
+ wi::gui::Label image,status,title,textureTitle,settingsTitle,layerTitle,emptyList;
  PickerButton add,copy,remove,saveNew,update,apply,cancel,choose,advancedButton,solo,allFrames;
  PickerCheckBox keep,animate,enabled,blendFrames;
  ParticleControl size,amount,height,spread,red,green,blue,opacity,brightness,particleSize,cols,rows,frames,fps;
@@ -271,15 +286,106 @@ struct ParticlePickerWindow::Impl {
   amount.SetEnabled(continuous);height.SetEnabled(continuous);spread.SetEnabled(continuous);
   layers.ClearItems();for(size_t i=0;i<draft.layers.size();++i){wi::gui::TreeList::Item row;row.name=(draft.layers[i].enabled?"":"[off] ")+draft.layers[i].name;row.userdata=i;row.selected=i==selected;layers.AddItem(row);}
  }
- void Rows(){
-  list.ClearItems();auto filter=search.GetText();std::transform(filter.begin(),filter.end(),filter.begin(),::tolower);
-  for(size_t i=0;i<presets.size();++i){auto n=presets[i].name;std::transform(n.begin(),n.end(),n.begin(),::tolower);if(n.find(filter)==std::string::npos)continue;
-   wi::gui::TreeList::Item row;row.name=presets[i].name;row.userdata=i;row.selected=!draft.id.empty()&&presets[i].id==draft.id;list.AddItem(row);}
+ const std::vector<bridge::ParticleEffect>& VisibleEffects() const {
+  return showingStock ? starters.effects : presets;
  }
- void Set(bridge::ParticleEffect p){
-  setting=true;if(preview)preview->fitted=false;draft=std::move(p);baseline=draft;layerSizeReferences.clear();for(const auto& layer:draft.layers)layerSizeReferences[layer.id]=std::max(.000001f,layer.emitter.size);selected=0;name.SetText(draft.name);
+ bool CanUpdate() const {
+  return !draft.id.empty() && stockId.empty() &&
+    std::any_of(presets.begin(),presets.end(),[&](const auto& p){return p.id==draft.id;});
+ }
+ void Rows(){
+  const bool old=setting;setting=true;
+  list.ClearItems();
+  stockTab.primary=showingStock;projectTab.primary=!showingStock;
+  stockTab.SetText("Stock ("+std::to_string(starters.effects.size())+")");
+  projectTab.SetText("Project ("+std::to_string(presets.size())+")");
+  const auto lower=[](std::string s){
+   for(auto& ch:s)ch=char(std::tolower(static_cast<unsigned char>(ch)));
+   return s;
+  };
+  const auto filter=lower(search.GetText());
+  const auto& items=VisibleEffects();
+  bool any=false;
+  for(size_t i=0;i<items.size();++i){
+   const auto& item=items[i];
+   if(lower(item.name).find(filter)==std::string::npos)continue;
+   wi::gui::TreeList::Item row;
+   row.name=item.name;row.userdata=i;
+   row.selected=showingStock?stockId==item.id:!draft.id.empty()&&draft.id==item.id;
+   list.AddItem(row);any=true;
+  }
+  setting=old;
+  if(!any)status.SetText(!filter.empty()?"No matching effects. Clear the search to see all.":
+    showingStock?"No stock effects installed. You can still create an effect.":"No saved effects yet. Choose New Effect, name it and save.");
+  emptyList.SetText(!filter.empty()?"No matching effects":showingStock?"Stock effects unavailable":"No project effects yet");
+  emptyList.SetVisible(!any);
+  const auto& warning=showingStock?stockWarning:projectWarning;
+  if(!warning.empty())status.SetText(warning);
+ }
+ void Browse(bool stock){
+  showingStock=stock;search.SetText("");
+  status.SetText(stock?"Select a stock effect to preview it. Save a copy to keep your changes.":"Choose a project preset or create a new effect.");
+  Rows();
+ }
+ void ResetModes(){
+  setting=true;
+  request=advanced=fieldsMode=lifetimeMode=timingMode=soloActive=false;
+  solo.SetText("Solo");animate.SetCheck(true);
+  selectedKey=selectedField=fieldPageIndex=0;
+  fieldPage.SetSelected(0);detailPage.SetSelected(0);textureSlot.SetSelected(0);
+  pendingLayerResizes.clear();setting=false;
+ }
+ void Set(bridge::ParticleEffect p,bridge::StableId stock={}){
+  ResetModes();
+  setting=true;
+  if(preview)preview->fitted=false;
+  stockId=std::move(stock);
+  if(!stockId.empty())p.id.clear();
+  draft=std::move(p);layerSizeReferences.clear();
+  for(const auto& layer:draft.layers)layerSizeReferences[layer.id]=std::max(.000001f,layer.emitter.size);
+  selected=0;name.SetText(draft.name);
   size.SetValue(100);amount.SetValue(100);height.SetValue(100);spread.SetValue(100);setting=false;
-  update.SetEnabled(!draft.id.empty());LayerRows();SelectLayer();Visibility();dirty=true;
+  update.SetEnabled(CanUpdate());
+  saveNew.SetText(stockId.empty()&&!CanUpdate()?"Save to Project":"Save as Copy");
+  const bool adding=target==wi::ecs::INVALID_ENTITY;
+  apply.SetText(adding?"Place Effect":"Apply to Effect");keep.SetEnabled(adding);
+  LayerRows();SelectLayer();Visibility();dirty=true;
+ }
+ void NewDraft(){
+  // New always starts a placement, even when entered via Edit on an instance.
+  target=wi::ecs::INVALID_ENTITY;
+  bridge::ParticleEffect effect;
+  unsigned next=2;
+  while(std::any_of(presets.begin(),presets.end(),[&](const auto& p){return p.name==effect.name;}))
+   effect.name="New Effect "+std::to_string(next++);
+  bridge::ParticleEffectLayer layer;
+  layer.id=bridge::GenerateStableId();layer.name="Emitter";
+  layer.emitter=bridge::MakeNewParticleEmitterState();
+  layer.material.blendMode=wi::enums::BLENDMODE_ALPHA;
+  effect.layers.push_back(std::move(layer));
+  search.SetText("");Set(std::move(effect));Rows();
+  status.SetText("New draft. Enter a name above the preview, then save to Project or place it directly.");
+ }
+ void SelectPreset(size_t index){
+  if(setting||index>=VisibleEffects().size())return;
+  const auto& item=VisibleEffects()[index];
+  Set(item,showingStock?item.id:bridge::StableId{});
+  status.SetText(showingStock?"Stock preview. Save a copy or apply the effect to import its textures into your project.":
+    "Project preset. Updating it will leave placed effects unchanged.");
+ }
+ bool Prepare(bridge::ParticleEffect& effect){
+  if(!session||!window.MatchesSession(*session)){status.SetText("The project or scene changed. Reopen the picker.");return false;}
+  Flush();effect=Read();
+  if(effect.name.find_first_not_of(" \t\r\n")==std::string::npos){
+   status.SetText("Enter an effect name above the preview.");return false;
+  }
+  std::string error;
+  const auto& pr=session->Projects().CurrentProject();
+  if(!bridge::ValidateParticleEffect(effect,error)||
+     (!stockId.empty()&&!starters.Adopt(pr.rootPath,pr.projectId,effect,error))){
+   status.SetText(error.empty()?"Could not prepare the effect.":error);return false;
+  }
+  return true;
  }
  void SelectLayer(){
   if(selected>=draft.layers.size())return;setting=true;auto& l=draft.layers[selected];
@@ -450,9 +556,16 @@ struct ParticlePickerWindow::Impl {
 
  }
  void Save(bool asNew){
-  Flush();auto p=Read();std::string error;const auto& pr=session->Projects().CurrentProject();
+  if(!asNew&&!CanUpdate()){status.SetText("Save a project copy first.");return;}
+  bridge::ParticleEffect p;
+  if(!Prepare(p))return;
+  std::string error;const auto& pr=session->Projects().CurrentProject();
   if(!bridge::SaveParticleEffect(pr.rootPath,pr.projectId,p,asNew,error)){status.SetText(error);return;}
-  Set(p);presets=bridge::ListParticleEffects(pr.rootPath,pr.projectId,error);Rows();status.SetText("Saved in Content/Particles. Other placed effects stay unchanged.");
+  projectWarning.clear();
+  presets=bridge::ListParticleEffects(pr.rootPath,pr.projectId,projectWarning);
+  showingStock=false;search.SetText("");Set(p);
+  status.SetText(asNew?"Saved to Project. Choose Place Effect to add it to the scene.":"Preset updated. Existing placed effects stay unchanged.");
+  Rows();
  }
  void Choose(){
   Flush();if(!session||selected>=draft.layers.size())return;
@@ -466,14 +579,22 @@ struct ParticlePickerWindow::Impl {
     bridge::ApplyParticleTextureToLayer(*it,entry,slot,recommended);textureProfiles[entry.assetId]=entry;
     if(entry.distortion)textureSlot.SetSelected(1);SelectLayer();dirty=true;status.SetText("Texture applied to "+it->name+". Movement settings kept.");
    },
-   [this]{window.SetEnabled(true);LayerRows();SelectLayer();Visibility();update.SetEnabled(!draft.id.empty());keep.SetEnabled(target==wi::ecs::INVALID_ENTITY);}
+   [this]{window.SetEnabled(true);LayerRows();SelectLayer();Visibility();update.SetEnabled(CanUpdate());keep.SetEnabled(target==wi::ecs::INVALID_ENTITY);}
   );
  }
  void Build(){
-  Label(title,"Effect Presets",18,14,240,17);search.Create("Search effects");search.SetText("");search.SetPlaceholder("Search effects...");Add(search,18,46,174,28);
-  Button(blank,"New",202,46,46);blank.SetTooltip("Start a blank effect.");
-  blank.OnClick([this](auto&){bridge::ParticleEffect p;bridge::ParticleEffectLayer l;l.id=bridge::GenerateStableId();l.name="Emitter";l.emitter=bridge::MakeNewParticleEmitterState();l.material.blendMode=wi::enums::BLENDMODE_ALPHA;p.layers.push_back(l);Set(p);});search.OnInputAccepted([this](auto&){Rows();});
-  list.Create("Particle presets");list.SetText("");Add(list,18,84,230,260);list.OnSelect([this](const wi::gui::EventArgs&a){if(a.userdata<presets.size())Set(presets[a.userdata]);});
+  Label(title,"Effects",18,14,96,17);
+  Button(blank,"+ New Effect",116,10,132);blank.primary=true;
+  blank.SetTooltip("Start a separate effect with one emitter. Your placed effect stays unchanged.");
+  blank.OnClick([this](auto&){NewDraft();});
+  Button(stockTab,"Stock",18,50,110);Button(projectTab,"Project",136,50,112);
+  stockTab.OnClick([this](auto&){Browse(true);});
+  projectTab.OnClick([this](auto&){Browse(false);});
+  search.Create("Search effects");search.SetText("");search.SetPlaceholder("Search effects...");
+  Add(search,18,90,230,28);search.OnInputAccepted([this](auto&){Rows();});
+  list.Create("Particle presets");list.SetText("");Add(list,18,126,230,226);
+  list.OnSelect([this](const wi::gui::EventArgs& a){if(a.iValue>=0)SelectPreset(size_t(a.userdata));});
+  Label(emptyList,"No project effects yet",30,163,206,13);
   Label(layerTitle,"Effect Layers",18,360,230,17);layers.Create("Effect layers");layers.SetText("");Add(layers,18,392,230,220);
   layers.OnSelect([this](const wi::gui::EventArgs&a){Flush();if(a.userdata<draft.layers.size()){selected=a.userdata;SelectLayer();}});
   Button(add,"Add Layer",18,624,108);Button(copy,"Duplicate",136,624,112);Button(remove,"Remove Layer",18,664,135);Button(solo,"Solo",164,664,84);
@@ -481,7 +602,7 @@ struct ParticlePickerWindow::Impl {
   copy.OnClick([this](auto&){Flush();if(selected>=draft.layers.size()||draft.layers.size()>=32)return;auto l=draft.layers[selected];l.id=bridge::GenerateStableId();l.name+=" 2";draft.layers.push_back(l);selected=draft.layers.size()-1;LayerRows();SelectLayer();dirty=true;});
   remove.OnClick([this](auto&){if(draft.layers.size()<2)return;draft.layers.erase(draft.layers.begin()+selected);selected=std::min(selected,draft.layers.size()-1);LayerRows();SelectLayer();dirty=true;});
   solo.OnClick([this](auto&){soloActive=!soloActive;solo.SetText(soloActive?"Show All":"Solo");dirty=true;});
-  Label(previewHeading,"Live Preview",274,14,480,17);image.Create("Effect preview");image.SetText("");image.SetColor(wi::Color::White());Add(image,274,46,480,350);
+  Label(previewHeading,"Effect name",274,14,118,16);image.Create("Effect preview");image.SetText("");image.SetColor(wi::Color::White());Add(image,274,46,480,350);
   Check(animate,"Animate preview",true,274,412);Button(restart,"Restart",620,407,134);restart.OnClick([this](auto&){dirty=true;});
   Button(fit,"Fit / Reset",474,407,132);fit.OnClick([this](auto&){if(preview)preview->Fit(Read());});
   Label(cameraHint,"Drag orbit | RMB pan | wheel zoom | Shift-drag roll",274,438,480,11);
@@ -510,7 +631,7 @@ struct ParticlePickerWindow::Impl {
   Slider(frames,"Frames",1,4096,1,866,508,190);Slider(fps,"FPS",0,120,24,866,541,190);Button(allFrames,"All",1074,505,48);allFrames.OnClick([this](auto&){frames.SetValue(cols.GetValue()*rows.GetValue());Flush();dirty=true;});
   Check(blendFrames,"Blend frames",true,782,571);
   blend.Create("Blend mode");blend.SetText("");for(auto name:{"Opaque","Alpha","Premultiplied","Additive","Multiply","Inverse"})blend.AddItem(name);Add(blend,782,609,340,28);blend.OnSelect([this](auto&){if(!setting){Flush();dirty=true;}});
-  Button(advancedButton,"Advanced",782,657,64);advancedButton.OnClick([this](auto&){Flush();if(timingMode){timingMode=false;advanced=false;}else if(fieldsMode||lifetimeMode){fieldsMode=false;lifetimeMode=false;advanced=false;}else advanced=!advanced;DetailSet();Visibility();});
+  Button(advancedButton,"Advanced",782,657,77);advancedButton.OnClick([this](auto&){Flush();if(timingMode){timingMode=false;advanced=false;}else if(fieldsMode||lifetimeMode){fieldsMode=false;lifetimeMode=false;advanced=false;}else advanced=!advanced;DetailSet();Visibility();});
   shader.Create("Particle shading");shader.SetText("");for(auto text:{"Soft","Heat distortion","Simple (debug)","Soft lit"})shader.AddItem(text);Add(shader,968,84,154,28);shader.OnSelect([this](auto&){if(!setting){Flush();dirty=true;}});
   detailPage.Create("Advanced section");detailPage.SetText("");for(auto n:{"Emission / appearance","Motion","Position / fading","Simulation / flags","Variation / spawn","Emission shape"})detailPage.AddItem(n);Add(detailPage,782,127,340,28);detailPage.OnSelect([this](auto&){DetailSet();Visibility();});
   for(int j=0;j<12;++j){
@@ -520,7 +641,7 @@ struct ParticlePickerWindow::Impl {
   }
   const char* flagNames[]={"Paused","Sorted","Depth collision","SPH","Volume","Ignore colliders","Mesh colour","Blend frames"};
   for(int n=0;n<8;++n)Check(flags[n],flagNames[n],false,782+(n%2)*175.0f,532+(n/2)*29.0f);
-  Button(fieldsButton,"Fields",920,657,64);fieldsButton.OnClick([this](auto&){Flush();timingMode=false;fieldsMode=true;lifetimeMode=false;advanced=false;FieldSet();Visibility();});
+  Button(fieldsButton,"Fields",931,657,53);fieldsButton.OnClick([this](auto&){Flush();timingMode=false;fieldsMode=true;lifetimeMode=false;advanced=false;FieldSet();Visibility();});
   fieldName.Create("Field name");Add(fieldName,782,46,340,28);fieldName.OnInputAccepted([this](auto&){FieldRead();bool old=setting;setting=true;FieldRows();setting=old;dirty=true;});
   Check(fieldEnabled,"Field enabled",true,782,86);fieldEnabled.OnClick([this](auto&){FieldRead();dirty=true;});
   fieldType.Create("Field type");fieldType.SetText("");for(auto n:{"Swirl","Turbulence","Updraft","Directional"})fieldType.AddItem(n);Add(fieldType,968,84,154,28);fieldType.OnSelect([this](auto&){if(!setting){FieldRead();FieldSet();dirty=true;}});
@@ -533,9 +654,9 @@ struct ParticlePickerWindow::Impl {
   Check(clockwise,"Clockwise",false,782,534);clockwise.OnClick([this](auto&){FieldRead();dirty=true;});
   Check(showField,"Show field",true,958,534);showField.OnClick([this](auto&){if(preview)preview->refresh=true;});
   Label(fieldHelp,"Shared field; influence applies to selected layer.",782,580,340,11);
-  Button(variationButton,"Variation",851,657,64);variationButton.OnClick([this](auto&){Flush();timingMode=false;fieldsMode=false;lifetimeMode=false;advanced=true;detailPage.SetSelected(4);DetailSet();Visibility();});
-  Button(lifetimeButton,"Lifetime",989,657,64);lifetimeButton.OnClick([this](auto&){Flush();timingMode=false;lifetimeMode=true;fieldsMode=false;advanced=false;CurveSet();Visibility();});
-  Button(shapeButton,"Shapes",1058,657,64);shapeButton.OnClick([this](auto&){Flush();timingMode=fieldsMode=lifetimeMode=false;advanced=true;detailPage.SetSelected(5);DetailSet();Visibility();});
+  Button(variationButton,"Variation",863,657,64);variationButton.OnClick([this](auto&){Flush();timingMode=false;fieldsMode=false;lifetimeMode=false;advanced=true;detailPage.SetSelected(4);DetailSet();Visibility();});
+  Button(lifetimeButton,"Lifetime",988,657,65);lifetimeButton.OnClick([this](auto&){Flush();timingMode=false;lifetimeMode=true;fieldsMode=false;advanced=false;CurveSet();Visibility();});
+  Button(shapeButton,"Shapes",1057,657,65);shapeButton.OnClick([this](auto&){Flush();timingMode=fieldsMode=lifetimeMode=false;advanced=true;detailPage.SetSelected(5);DetailSet();Visibility();});
   shapeType.Create("Emission shape");shapeType.SetText("");for(auto text:{"Point","Box","Sphere","Cone","Disc","Ring","Cylinder"})shapeType.AddItem(text);Add(shapeType,782,160,340,28);
   shapeType.OnSelect([this](auto&){if(setting||selected>=draft.layers.size())return;auto& l=draft.layers[selected];l.shape.type=bridge::ParticleShapeType(shapeType.GetSelected());l.emitter.volume=l.shape.type==bridge::ParticleShapeType::Box;DetailSet();Visibility();dirty=true;});
   Check(shapeSurface,"Sphere surface only",false,782,570);shapeSurface.SetTooltip("Shapes use local +Z as their forward axis. Pitch, yaw and roll aim the emission.");
@@ -554,16 +675,20 @@ struct ParticlePickerWindow::Impl {
   Label(curveHelp,"",782,560,340,11);curveHelp.SetSize({340,68});
   Button(resetCurve,"Reset curve",782,615,340);resetCurve.OnClick([this](auto&){Flush();auto& c=draft.layers[selected].lifetime;bool enabled=c.enabled;c={};c.enabled=enabled;selectedKey=0;CurveSet();dirty=true;});
   flags[4].SetName("Spawn box");flags[4].SetTooltip("Spawn throughout the layer box. Half width, height and depth are in Variation / spawn.");
-  name.Create("Effect preset name");Add(name,274,702,480,28);
-  Button(update,"Update Preset",782,702,160);Button(saveNew,"Save As New",956,702,166);update.OnClick([this](auto&){Save(false);});saveNew.OnClick([this](auto&){Save(true);});
-  Check(keep,"Keep placing",true,18,754);Label(finishHint,"RMB to finish",176,752,170,12);
+  name.Create("Effect preset name");name.SetPlaceholder("Name your effect");Add(name,392,10,362,30);
+
+  Button(update,"Update Preset",782,702,134);Button(saveNew,"Save to Project",956,702,146);
+  update.SetTooltip("Replace only the selected project preset. Existing scene instances keep their settings.");
+  saveNew.SetTooltip("Create a separate project preset with all layers, textures and settings.");
+  update.OnClick([this](auto&){Save(false);});saveNew.OnClick([this](auto&){Save(true);});
+  Check(keep,"Keep placing",true,18,754);Label(finishHint,"RMB to finish",162,752,106,12);
   Button(cancel,"Cancel",842,750,120);Button(apply,"Place Effect",976,750,146);apply.primary=true;apply.SetColor(Teal);
-  cancel.OnClick([this](auto&){window.SetVisible(false);});apply.OnClick([this](auto&){Flush();request=true;});
+  cancel.OnClick([this](auto&){window.SetVisible(false);});apply.OnClick([this](auto&){request=Prepare(prepared);});
   size.Configure(10,300,5,true);amount.Configure(0,200,5,true);height.Configure(25,200,5,true);spread.Configure(0,200,5,true);
   red.Configure(0,1,.01f);green.Configure(0,1,.01f);blue.Configure(0,1,.01f);opacity.Configure(0,1,.01f);brightness.Configure(0,5,.05f);
   cols.Configure(1,32,1,true);rows.Configure(1,32,1,true);frames.Configure(1,256,1,true);fps.Configure(0,60,1,true);fps.SetTooltip("Continuous emitters: 0 advances from Frame start over the particle lifetime. Stationary sprites: 0 pauses animation.");
   Label(status,"Choose a saved effect or configure emitter layers.",18,798,1104,12);
-  window.PinFooter(keep,18,12);window.PinFooter(finishHint,176,12);window.PinFooter(cancel,308,8,true);window.PinFooter(apply,174,8,true);window.PinFooter(status,18,44,false,true);Visibility();
+  window.PinFooter(keep,18,12);window.PinFooter(finishHint,162,12);window.PinFooter(update,622,8,true);window.PinFooter(saveNew,476,8,true);window.PinFooter(cancel,308,8,true);window.PinFooter(apply,174,8,true);window.PinFooter(status,18,44,false,true);Visibility();
  }
  wi::gui::Label previewHeading,globalHeading,help,finishHint,cameraHint;PickerButton restart,fit,blank;
 };
@@ -584,32 +709,51 @@ void ParticlePickerWindow::Open(bridge::StudioSession&s,wi::ecs::Entity target){
  SetColor(theme::Panel,wi::gui::WIDGET_ID_COMBO_DROPDOWN);
  auto&i=*impl_;i.apply.SetColor(Teal);i.apply.SetEnabled(true);i.image.SetColor(wi::Color::White());for(auto& sp:i.image.sprites)sp.params.disableBackground();
  for(auto* label:i.captions)for(auto& sp:label->sprites)sp.params.color=wi::Color::Transparent();
+ for(auto* input:{&i.name,&i.layerName,&i.search})input->SetRenderTextSize(14);
  for(auto* heading:{&i.title,&i.previewHeading,&i.layerTitle,&i.globalHeading,&i.settingsTitle}){heading->font.params.size=16;heading->font.params.bolden=.2f;}
-i.session=&s;i.project=s.Projects().CurrentProject().projectId;i.revision=s.Scenes().Revision();i.target=target;i.request=false;i.advanced=false;i.fieldsMode=false;i.lifetimeMode=false;i.timingMode=false;i.selectedKey=0;i.selectedField=0;i.fieldPageIndex=0;i.fieldPage.SetSelected(0);i.soloActive=false;
- auto p=bridge::CaptureParticleEffect(s.Scenes().GetScene(),target);
- if(p.layers.empty()){bridge::ParticleEffectLayer l;l.id=bridge::GenerateStableId();l.name="Emitter";l.emitter=bridge::MakeNewParticleEmitterState();l.material.blendMode=wi::enums::BLENDMODE_ALPHA;p.layers.push_back(l);}
+i.session=&s;i.project=s.Projects().CurrentProject().projectId;i.revision=s.Scenes().Revision();i.target=target;
+ i.stockWarning.clear();i.projectWarning.clear();
+ i.starters.Load(bridge::InstalledParticleTextureDirectory(),i.stockWarning);
+ i.presets=bridge::ListParticleEffects(s.Projects().CurrentProject().rootPath,i.project,i.projectWarning);
  i.textureProfiles.clear();std::vector<bridge::ParticleTextureEntry> profiles;std::string profileError;
  if(bridge::ReadProjectParticleTextures(s.Projects().CurrentProject().rootPath,i.project,profiles,profileError))for(auto& e:profiles)i.textureProfiles.emplace(e.assetId,e);
- i.search.SetText("");i.Set(p);std::string error;i.presets=bridge::ListParticleEffects(s.Projects().CurrentProject().rootPath,i.project,error);if(target==wi::ecs::INVALID_ENTITY&&!i.presets.empty())i.Set(i.presets.front());i.Rows();i.Visibility();
- i.apply.SetText(target==wi::ecs::INVALID_ENTITY?"Place Effect":"Apply to Effect");i.keep.SetEnabled(target==wi::ecs::INVALID_ENTITY);
- i.status.SetText("Saved setups include every layer, texture and spritesheet setting.");
+ i.search.SetText("");i.showingStock=true;
+ for(const auto& pair:i.starters.textures)i.textureProfiles.emplace(pair.first,pair.second);
+ if(target==wi::ecs::INVALID_ENTITY){
+  i.NewDraft();
+  i.status.SetText("Choose a stock effect, open Project or start with the blank emitter.");
+ }else{
+  auto p=bridge::CaptureParticleEffect(s.Scenes().GetScene(),target);
+  if(p.layers.empty()){SetVisible(false);return;}
+  i.showingStock=false;i.Set(std::move(p));
+  i.status.SetText("Editing this instance. Choose New Effect to start a separate placement.");
+ }
+ i.Rows();
+ if(!profileError.empty())i.status.SetText(profileError);
 }
 bridge::ParticleEffect ParticlePickerWindow::Draft()const{return impl_->Read();}
 wi::ecs::Entity ParticlePickerWindow::Target()const{return impl_->target;}
 bool ParticlePickerWindow::KeepPlacing()const{return impl_->keep.GetCheck();}
-bool ParticlePickerWindow::TakeApplyRequest(){return std::exchange(impl_->request,false);}
+bool ParticlePickerWindow::TakeApplyRequest(){
+ if(!std::exchange(impl_->request,false))return false;
+ impl_->Set(std::move(impl_->prepared));
+ return true;
+}
 bool ParticlePickerWindow::MatchesSession(const bridge::StudioSession&s)const{return s.Projects().HasProject()&&s.Projects().CurrentProject().projectId==impl_->project&&s.Scenes().Revision()==impl_->revision;}
 void ParticlePickerWindow::ShowError(const std::string&e){impl_->status.SetText(e);}
 void ParticlePickerWindow::UpdatePreview(float dt){
  auto&i=*impl_;if(!IsVisible()||i.textureBrowser.IsVisible())return;
- if(!i.preview||i.preview->root!=i.session->Projects().CurrentProject().rootPath){i.preview=std::make_unique<ParticlePreview>(i.session->Projects().CurrentProject().rootPath,i.project);i.dirty=true;}
- if(i.dirty){auto p=i.Read();if(i.soloActive)for(size_t n=0;n<p.layers.size();++n)p.layers[n].enabled=n==i.selected;std::string error;if(!i.preview->Setup(p,error))i.status.SetText(error);i.dirty=false;i.pendingLayerResizes.clear();}
+ i.finishHint.SetVisible(GetSize().x>900);
+ i.keep.SetVisible(GetSize().x>780);
+ if(!i.preview||i.preview->root!=i.session->Projects().CurrentProject().rootPath||i.preview->project!=i.project){i.preview=std::make_unique<ParticlePreview>(i.session->Projects().CurrentProject().rootPath,i.project);i.dirty=true;}
+ i.preview->showFields=i.fieldsMode&&i.showField.GetCheck();
+ if(i.dirty){auto p=i.Read();if(i.soloActive)for(size_t n=0;n<p.layers.size();++n)p.layers[n].enabled=n==i.selected;std::string error;if(!i.preview->Setup(p,i.stockId.empty()?nullptr:&i.starters,error))i.status.SetText(error);i.dirty=false;i.pendingLayerResizes.clear();}
  else if(!i.pendingLayerResizes.empty()){
   auto p=i.Read();if(i.soloActive)for(size_t n=0;n<p.layers.size();++n)p.layers[n].enabled=n==i.selected;
   for(auto index:i.pendingLayerResizes)if(index>=p.layers.size()||!i.preview->ResizeLayer(index,p.layers[index],p.fields))i.dirty=true;
   i.pendingLayerResizes.clear();
  }
- i.preview->showFields=i.fieldsMode&&i.showField.GetCheck();i.preview->chosenField=i.selectedField;
+ i.preview->chosenField=i.selectedField;
  i.preview->Navigate(wi::input::GetPointer(),i.image.GetPos(),i.image.GetSize());i.preview->Tick(dt,i.animate.GetCheck());wi::Resource image;image.SetTexture(i.preview->GetRenderResult3D());i.image.SetImage(image);
 }
 void ParticlePickerWindow::PreRenderPreview(){if(IsVisible()&&impl_->preview&&impl_->preview->pending)impl_->preview->PreRender();}

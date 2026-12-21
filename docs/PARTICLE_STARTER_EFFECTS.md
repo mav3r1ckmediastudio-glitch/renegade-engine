@@ -1,5 +1,24 @@
 # Final particle starter collection
 
+## Studio candidate (21 December 2026)
+
+The local preview restores the eight curated presets from the 15 November
+PresetLibrary archive. All 58 files listed in its SHA256.json matched before
+extraction. The new source is `assets/particles/StarterEffects`. It retains
+the original schema 7 drafts with duplicate image aliases consolidated.
+Eight of the ten distinct images match included TextureLibrary files byte
+for byte. The original flame and mist sheets differ, so the starter folder
+contains those two images alongside the presets.
+
+Studio copies both directories into `Content/Particles`. To verify a staged
+copy, run `cmake -DRENEGADE_PARTICLE_ROOT=<stage>/Content/Particles -P cmake/VerifyParticleStarters.cmake`.
+Run `RenegadeParticleStarterTests <stage>/Content/Particles/TextureLibrary`
+to check names, layers, references, adoption and project reload. Both package
+scripts check copied content. A full extracted release and independent review
+are still required.
+
+## Historical curation receipt
+
 > **Current-main reconciliation — 10 November 2026:** This is a local QA-catalog curation receipt. The eight named QA records and local catalog changes are not proof that every fresh installation/project ships those eight presets. Use the actual installed/project catalogs; do not infer distribution of local QA files.
 
 The eight samples are Brazier Fire, Candle Flame, Embers, Swirling Leaves, Smoke, Steam, Ground Mist and Heat Shimmer.

@@ -1,5 +1,18 @@
 # Architecture
 
+## Particle starters (21 December 2026)
+
+Studio installs a read-only collection beside the included texture library.
+ParticleStarterEffects reads schema 7 with the collection's own owner ID.
+A starter selection is an editable draft with no project preset ID. Its image
+references belong to the collection until Save as Copy, Place Effect or Apply
+to Effect. The picker previews these references in its private scene only.
+At that boundary the bridge imports required images through AdoptParticleTexture,
+reuses project records, preserves user-assigned project images and passes normal
+project IDs to the existing save and placement commands. Existing project
+presets and normal player loads do not depend on an installed starter collection.
+No scene, runtime or file-format change is required.
+
 ## Inspector disclosure (21 December 2026)
 
 Start the shared inspector with its section headers closed. Keep identity

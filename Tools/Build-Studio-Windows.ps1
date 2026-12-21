@@ -193,6 +193,13 @@ try {
             -Destination $packageRoot `
             -Force
 
+        $particleRoot = Join-Path $packageRoot "Content\Particles"
+        $particleCheck = Join-Path $repositoryRoot "cmake\VerifyParticleStarters.cmake"
+        & $cmakeCommand.Source "-DRENEGADE_PARTICLE_ROOT=$particleRoot" -P $particleCheck
+        if ($LASTEXITCODE -ne 0) {
+            throw "Studio package failed the particle starter check."
+        }
+
         $expectedStartupMedia = @(
             "renegade_logo_reveal_v2.mp4",
             "renegade_identity_handshake_v1.mp4",

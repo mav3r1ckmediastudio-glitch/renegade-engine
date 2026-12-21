@@ -491,6 +491,9 @@ add_custom_target(RenegadeParticleTextureLibraryAssets
     COMMAND "${CMAKE_COMMAND}" -E copy_directory
         "${CMAKE_SOURCE_DIR}/assets/particles/TextureLibrary"
         "$<TARGET_FILE_DIR:RenegadeStudio>/Content/Particles/TextureLibrary"
+    COMMAND "${CMAKE_COMMAND}" -E copy_directory
+        "${CMAKE_SOURCE_DIR}/assets/particles/StarterEffects"
+        "$<TARGET_FILE_DIR:RenegadeStudio>/Content/Particles/StarterEffects"
 )
 add_dependencies(RenegadeStudio RenegadeParticleTextureLibraryAssets)
 
