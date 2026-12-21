@@ -1,3 +1,17 @@
+# Scene material drops and precision mapping (20 December 2026)
+
+Local preview branch `feature/studio-ui-refresh-20261220`, implementation `093a67fb6c7bb42083f6f4156cc90dd9c164bde5`, base `a636983`. This follow-up only records the handoff. No remote push or release.
+
+- `Studio/src/StudioMaterialGallery.h` and `Studio/src/RenegadeStudioChrome.h` and `.cpp` supply material IDs from the sphere grid and large sample. Click pins. Drag previews the sphere and highlights a valid static target orange. `Studio/src/StudioApplication.h` and `.cpp` route input and foreground rendering. `Studio/src/Phase5Gate4MaterialInspector.cpp` owns the gesture, release pick, selection, Inspector and precision input. `Studio/src/StudioTextureDrag.h` supplies the step maths. W nudges one texel, E turns 22.5 degrees and R changes size by one percentage point. Shift-drag snaps to pixels, 15 degrees or 1%.
+- `EngineBridge/include/renegade/bridge/SurfaceMaterialCommand.h` binds an existing scene material to the picked slot across LODs. A shared mesh gets a local copy on change. `EngineBridge/include/renegade/bridge/SurfaceMapping.h` provides the fallback pivot and shared mesh helpers. `Tests/StudioUiPolicyTests.cpp` and `Tests/SurfaceMappingGraphicsProof.h` extend coverage. See `docs/ARCHITECTURE.md` and `docs/FEATURE_MATRIX.csv` rows REN-MAT-UI-002 and REN-MAT-UI-003.
+
+Local Windows x64 DX12 evidence using an isolated Release build and cached engine libraries.
+
+- Ran `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe`. Ran `RenegadeStudio.exe dx12 character-texture-review` twice with temporary scripted gallery, gesture and keyboard-step calls in an exterior test scene copy. Visually inspected the orange target, weathered oak on test wall 02, adjoining stone and four right taps turning the oak grain 90 degrees. The second run started with no selection. Grid and large preview, click-to-pin, cancel, outside release, fast release, no-op, drawer close, Inspector selection, shared instance isolation, separate Undo/Redo, full 16-step return, one texel, 1% and left turn passed. The graphics fixture passed shared and unique meshes, slots, LODs and a synthetic native archive round trip. exterior test scene was never saved and its scene hash was unchanged.
+- Removed all temporary hooks and rebuilt the three affected translation units. Confirmed the final executable contains no probe strings. `RenegadeStudioUiPolicyTests.exe`, `RenegadeEditorPointLookupFocusedTests.exe` and `RenegadeStudio.exe dx12 startup-smoke` passed. Ran `cmake -DRENEGADE_SOURCE_DIR=<checkout> -P <contract>` for all ten Tests/*SourceContract.cmake matches of SceneUi, PointLookup, MarkerIcons, InspectorMigration, DisclosurePolicy or Phase5Gate4. All passed, as did `git diff --cached --check`.
+
+Next verify physical keyboard, mouse and DPI behaviour, dense slots (above 20,000 triangles the hover overlay draws the hit triangle and object bounds), the standalone graphics target and full CI. Slots can span multiple faces. Static UV0 mapping only. The [embedded texture save issue](docs/Renegade-Scene-Save-Issue.md) remains open. Use disposable copies. Automatic matching of neighbouring surfaces is deferred.
+
 # Studio per-object mapping and rotation (20 December 2026)
 
 Local preview branch `feature/studio-ui-refresh-20261220`, base `1ce1bfa`, implementation `f93df310c472107f59c53981c344c61ba4c40429`. This follow-up only updates HANDOFF.md. Supersedes the shared mapping behaviour below.
