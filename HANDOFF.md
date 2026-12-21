@@ -1,3 +1,53 @@
+# Story Flow overview and destination chooser (21 December 2026)
+
+Local Windows preview `feature/studio-ui-refresh-20261220`. Implementation `a90fd33b46649e38ba3c66951101f3d66738e1ba` on `bc83d369cfea2194bf4ccfdac7add5d31c7c0733`. No push, package, upstream edit, player change or format change.
+
+The supplied starter had 30 nodes and 51 routes. Fit let full-size text spill out of small cards, Graphics had the wrong branch role and the automatic Loading overlay showed a warning. Graph dropped a loose wire without an offer. Journey now uses compact labels, a separate colour key for roles and status, a selection outline, Inspector guidance and a replayable five-step tour. Graph offers existing destinations, linked screens, linked levels and endings. Existing link changes preserve identity. An ending and its route undo together. Creating a screen or level saves pending flow edits as well as the new file and link. The template and route order have not changed.
+
+## Local checks
+
+Windows x64 Release DX12, isolated cached Ninja build. The changed Studio and bridge files were compared with the staged source before committing. Three bridge translation units were rebuilt and linked ahead of the cached bridge library in that workspace. The production executable used the normal entry point and its SHA-256 is `8C0DCCA6B897CE552BC0874B7614B2BA0E8E5CB05FE9CD94A82276B04D819907`. The local QA driver and build files are outside the repository. These results are for the preview only.
+
+- From the configured build root, `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe`, `RenegadeStudioUiPolicyTests.exe`, `RenegadeEditorPointLookupFocusedTests.exe` and `RenegadeStudio.exe dx12 startup-smoke` passed. The lookup probe uses the existing focused test binary.
+- `ninja -f JourneyQA\check.ninja -j 12 JourneyTests` and `Get-ChildItem .\JourneyQA\StoryFlow*Tests.exe | ForEach-Object { & $_.FullName }` passed all eight executables. Covered authoring history, Gate 4 level and Gate 5 screen creation and rollback, Gate 8E outcome parity, Gate 9C visual routing, Gate 9E nonlinear authoring, Journey UI layout and presentation.
+- From the repo root, `cmake "-DRENEGADE_SOURCE_DIR=$PWD" -P "Tests/$test.cmake"` passed for EditorPointLookupSourceContract, MarkerIconsSourceContract, SceneUiGate2SourceContract, SceneUiGate6SourceContract, StoryFlowGate10ProjectHomeCommandContract, StoryFlowGate9DSourceContract, StoryFlowJourneyRecovery9ASourceContract and StudioDisclosurePolicySourceContract. The project-home check now covers the relocated document and Apply rows and validation below endings.
+- `ninja -f JourneyQA\qa.ninja -j 12 Studio\JourneyCheck.exe` built a separate offscreen Studio host. From JourneyQA, ran `.\run.ps1 wireproof 195 1640 966 wirefour`, `.\run.ps1 coldflow 42 1640 966 wirefour`, `.\run.ps1 smallflow 208 1296 759 finalsmall`, `.\run.ps1 overview 190 1936 1119 finallarge` and `.\run.ps1 choices 87 1640 966 finalchoice` via Windows PowerShell. Separate user profiles and disposable projects only. Simulated input at the graph and drag recovery boundaries, control callbacks and simulated tour navigation. 16 checks passed on a disposable starter, including an actual ImNodes output drop, cancellation, redirect, undo, blank input rejection, linked creation, validation, undo/redo and save. Four checks passed after a new process reopened 33 nodes and 53 routes. The two walkthroughs each passed nine checks. The extra chooser capture repeated the output drag check. Inspected native captures at 1280 by 720, 1624 by 927 and 1920 by 1061.
+- Existing standalone player, `RenegadeRuntime.exe dx12 --project "$descriptor" --flow-outcome continue --flow-outcome next --renegade-smoke-autoplay --renegade-smoke-exit`, exited 0. RuntimeBootstrap logged PASS for Game Start, Introduction, Cliffside (player_entry), Complete Game.
+- `git diff --cached --check` passed. The starter's main row still follows the first listed exit, which can lead to Credits. Role hints for custom routes are inferred from action text. Long names shorten at fit. Conditional branches require picking the specific route in Graph.
+
+## Follow-up
+
+An independent reviewer still needs to build from a clean checkout, test physical pointer and keyboard use, DPI changes, dropdown filtering, the guide and direct pin reconnection, and repeat save/reopen and player tests on the extracted alpha per `docs/VERIFICATION_CHECKLIST.md`. The disposable preview is not release approval. Next scoped outcome is the UI Designer audit, starting with the four original packs, their sounds and states and the current screen editing and scaling controls.
+
+## Implementation paths
+
+- `EngineBridge/include/renegade/bridge/StoryFlowAuthoringSession.h`
+- `EngineBridge/include/renegade/bridge/StoryFlowConnection.h`
+- `EngineBridge/include/renegade/bridge/StoryFlowLevelLifecycleService.h`
+- `EngineBridge/include/renegade/bridge/StoryFlowScreenLifecycleService.h`
+- `EngineBridge/src/StoryFlowAuthoringSession.cpp`
+- `EngineBridge/src/StoryFlowLevelLifecycleService.cpp`
+- `EngineBridge/src/StoryFlowScreenLifecycleService.cpp`
+- `Studio/src/RenegadeStoryFlowDestinationComposer.h`
+- `Studio/src/RenegadeStoryFlowGraphEditor.cpp`
+- `Studio/src/RenegadeStoryFlowGraphEditor.h`
+- `Studio/src/RenegadeStoryFlowJourneyCard.h`
+- `Studio/src/RenegadeStoryFlowJourneyChrome.h`
+- `Studio/src/RenegadeStoryFlowJourneyLane.h`
+- `Studio/src/RenegadeStoryFlowJourneyRole.h`
+- `Studio/src/RenegadeStoryFlowRenderPath.h`
+- `Studio/src/RenegadeStoryFlowWorkspace.cpp`
+- `Studio/src/RenegadeStoryFlowWorkspace.h`
+- `Studio/src/StoryFlowStudioIntegration.h`
+- `Tests/StoryFlowAuthoringSessionTests.cpp`
+- `Tests/StoryFlowGate10ProjectHomeCommandContract.cmake`
+- `Tests/StoryFlowGate4LevelLifecycleTests.cpp`
+- `Tests/StoryFlowGate5ScreenLifecycleTests.cpp`
+- `Tests/StoryFlowJourneyRecovery9ASourceContract.cmake`
+- `Tests/StoryFlowJourneyUiLayoutTests.cpp`
+- `docs/ARCHITECTURE.md`
+- `docs/FEATURE_MATRIX.csv`
+
 # Particle Picker and starter collection (21 December 2026)
 
 Local preview `feature/studio-ui-refresh-20261220`. Implementation `7df3c1aec8addcceed2c942cd93be9b515719f8c` on `abb18b338cfd2b53b78da4bba10966b1f2928bc1`. No Wicked, runtime or format change. No push or release sign-off.
