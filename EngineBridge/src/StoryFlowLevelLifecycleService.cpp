@@ -1,4 +1,5 @@
 #include "renegade/bridge/StoryFlowLevelLifecycleService.h"
+#include "renegade/bridge/StoryFlowConnection.h"
 
 #include "renegade/bridge/CommandService.h"
 #include "renegade/bridge/IdentityService.h"
@@ -414,6 +415,18 @@ namespace renegade::bridge
     StoryFlowNewLevelResult StoryFlowLevelLifecycleService::CreateNewLevel(
         const StoryFlowNewLevelRequest& request) const
     {
+        return Execute(request, nullptr);
+    }
+
+    StoryFlowNewLevelResult StoryFlowLevelLifecycleService::CreateConnectedLevel(
+        const StoryFlowNewLevelRequest& request, const FlowRoute& intent) const
+    {
+        return Execute(request, &intent);
+    }
+
+    StoryFlowNewLevelResult StoryFlowLevelLifecycleService::Execute(
+        const StoryFlowNewLevelRequest& request, const FlowRoute* connection) const
+    {
         try
         {
             if (!IsValidStableId(request.projectId))
@@ -553,7 +566,9 @@ namespace renegade::bridge
             level.sceneAssetId = result.sceneDocumentId;
             level.scenePathHint = sceneHint;
             candidate.nodes.push_back(std::move(level));
-            if (!ValidateFlowDocument(candidate, request.projectId, error))
+            if ((connection && !ConnectFlowDestination(candidate, *connection,
+                    result.levelNodeId, true, error)) ||
+                !ValidateFlowDocument(candidate, request.projectId, error))
             {
                 return Failure(
                     StoryFlowLevelCreateCode::InvalidRequest,

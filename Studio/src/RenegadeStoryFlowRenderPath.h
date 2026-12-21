@@ -12,6 +12,7 @@
 #include "RenegadeStoryFlowConditionEditor.h"
 #include "RenegadeStoryFlowDestinationComposer.h"
 #include "RenegadeStoryFlowGraphEditor.h"
+#include "ScreenControlTour.h"
 #include "RenegadeStoryFlowJourneyChrome.h"
 #include "RenegadeStoryFlowWorkspace.h"
 #include "StoryFlowGuiLayerPolicy.h"
@@ -86,7 +87,7 @@ namespace renegade::studio
                 translation.y,
                 scale.x,
                 scale.y,
-                wi::Color(8, 12, 16, 255));
+                wi::Color(18, 18, 21, 255));
             background.blendFlag = wi::enums::BLENDMODE_OPAQUE;
             wi::image::Draw(nullptr, background, cmd);
 
@@ -153,6 +154,7 @@ namespace renegade::studio
                 GetGUI().RemoveWidget(&findInput_);
                 GetGUI().RemoveWidget(&startButton_);
                 GetGUI().RemoveWidget(&fitButton_);
+                GetGUI().RemoveWidget(&guideButton_);
                 GetGUI().RemoveWidget(&graphViewButton_);
                 GetGUI().RemoveWidget(&journeyViewButton_);
                 GetGUI().RemoveWidget(&conditionEditor_);
@@ -261,6 +263,12 @@ namespace renegade::studio
                 workspace_.SetJourneyZoom(zoom);
             });
 
+            graphEditor_.onDropOutput = [this](const bridge::FlowRoute& intent)
+            {
+                if (!boundModel_ || workspace_.ActiveView() != bridge::StoryFlowViewMode::Graph) return;
+                destinationComposer_.SetWorkspaceActive(true);
+                destinationComposer_.Offer(intent, *boundModel_);
+            };
             destinationComposer_.Create();
             destinationComposer_.OnAdoptScreen([this]()
             {
@@ -377,6 +385,11 @@ namespace renegade::studio
             {
                 if (libraryRefreshRequested_) libraryRefreshRequested_();
             });
+            guideButton_.Create("Story Flow guide");
+            guideButton_.SetText("Guide");
+            guideButton_.SetRenderTextSize(13);
+            guideButton_.SetTooltip("Take a short tour of your project and its routes.");
+            guideButton_.OnClick([this](const wi::gui::EventArgs&) { StartGuide(); });
             fitButton_.Create("Story Flow Fit");
             fitButton_.SetIcon("fit");
             fitButton_.SetText("FIT / HOME");
@@ -449,6 +462,7 @@ namespace renegade::studio
             GetGUI().AddWidget(&findInput_);
             GetGUI().AddWidget(&startButton_);
             GetGUI().AddWidget(&fitButton_);
+            GetGUI().AddWidget(&guideButton_);
             GetGUI().AddWidget(&graphViewButton_);
             GetGUI().AddWidget(&journeyViewButton_);
             GetGUI().AddWidget(&journeyChrome_);
@@ -476,7 +490,7 @@ namespace renegade::studio
                 workspaceActive_ && !graphActive && !destinationComposer_.IsOpen());
             journeyChrome_.SetVisible(workspaceActive_);
             journeyChrome_.SetEnabled(workspaceActive_);
-            destinationComposer_.SetWorkspaceActive(workspaceActive_ && !graphActive);
+            destinationComposer_.SetWorkspaceActive(workspaceActive_ && (!graphActive || destinationComposer_.Connecting()));
             conditionEditor_.SetVisible(workspaceActive_);
             conditionEditor_.SetEnabled(workspaceActive_);
             graphLayer_.SetVisible(graphActive);
@@ -517,6 +531,12 @@ namespace renegade::studio
         {
             EnsureLoaded();
             LayoutWorkspace();
+            if (guide_.Active())
+            {
+                if (wi::input::Press(wi::input::KEYBOARD_BUTTON_ESCAPE)) { guide_.Stop(); return; }
+                if (guide_.Consume(*this, GuideSurface())) return;
+            }
+            journeyChrome_.SetSearchVisible(searchOpen_);
             journeyChrome_.SetProjectContext(
                 projectName_,
                 workspace_.IsDirty(),
@@ -576,18 +596,27 @@ namespace renegade::studio
 
             const bool graphActive = workspaceActive_ &&
                 workspace_.ActiveView() == bridge::StoryFlowViewMode::Graph;
+            if (destinationComposer_.Connecting())
+            {
+                if (!graphActive || wi::input::Press(wi::input::KEYBOARD_BUTTON_ESCAPE))
+                    destinationComposer_.SetMode(RenegadeStoryFlowDestinationComposer::Mode::Closed);
+                else
+                    ConfirmConnection();
+            }
             journeyChrome_.SetGraphViewActive(graphActive);
+            journeyViewButton_.SetIconSelected(!graphActive);
+            graphViewButton_.SetIconSelected(graphActive);
             graphLayer_.SetVisible(graphActive);
             graphLayer_.SetEnabled(graphActive);
-            destinationComposer_.SetWorkspaceActive(workspaceActive_ && !graphActive);
+            destinationComposer_.SetWorkspaceActive(workspaceActive_ && (!graphActive || destinationComposer_.Connecting()));
             workspace_.SetEnabled(
                 workspaceActive_ && !graphActive && !destinationComposer_.IsOpen());
 
             const XMFLOAT4 pointer = wi::input::GetPointer();
             const bool pointerInsideGraph = graphActive &&
                 graphEditor_.ContainsPointer(pointer);
-            const bool graphInputBlocked = pointerInsideGraph &&
-                !graphLayer_.OwnsPointer();
+            const bool graphInputBlocked = destinationComposer_.Connecting() ||
+                (pointerInsideGraph && !graphLayer_.OwnsPointer());
 
             if (graphActive)
             {
@@ -620,6 +649,7 @@ namespace renegade::studio
         void Compose(const wi::graphics::CommandList cmd) const override
         {
             wi::RenderPath2D::Compose(cmd);
+            if (workspaceActive_ && guide_.Active()) guide_.Render(*this, GuideSurface(), cmd);
             if(workspaceActive_&&!destinationComposer_.IsOpen())journeyChrome_.RenderIconTooltip(*this,cmd);
         }
 
@@ -637,6 +667,9 @@ namespace renegade::studio
         {
             EnsureLoaded();
             boundModel_ = model;
+            boundSession_ = session;
+            if (destinationComposer_.Connecting()) destinationComposer_.SetMode(
+                RenegadeStoryFlowDestinationComposer::Mode::Closed);
             workspace_.Bind(session, model, layout);
             UpdateDestinationSelection(workspace_.SelectedNodeId());
             graphEditor_.Bind(session, model, layout, &workspace_);
@@ -661,6 +694,7 @@ namespace renegade::studio
                 findInput_.SetValue("");
                 destinationComposer_.Clear();
                 boundModel_ = nullptr;
+                boundSession_ = nullptr;
             }
         }
 
@@ -693,6 +727,8 @@ namespace renegade::studio
         {
             const bool wasActive = workspaceActive_;
             workspaceActive_ = active;
+            if (!active) guide_.Stop();
+            if (!active && destinationComposer_.Connecting()) destinationComposer_.Clear();
             if (!loaded_)
                 return;
 
@@ -702,7 +738,7 @@ namespace renegade::studio
             const bool graphActive = active &&
                 workspace_.ActiveView() == bridge::StoryFlowViewMode::Graph;
             workspace_.SetVisible(active);
-            destinationComposer_.SetWorkspaceActive(active && !graphActive);
+            destinationComposer_.SetWorkspaceActive(active && (!graphActive || destinationComposer_.Connecting()));
             workspace_.SetEnabled(
                 active && !graphActive && !destinationComposer_.IsOpen());
             journeyChrome_.SetVisible(active);
@@ -788,7 +824,7 @@ namespace renegade::studio
             EnsureLoaded();
             libraryScreens_.clear();
             screenLibraryCombo_.ClearItems();
-            screenLibraryCombo_.AddItem("UI LIBRARY // FILTER / SCROLL", 0);
+            screenLibraryCombo_.AddItem("Screen library", 0);
             screenLibraryCombo_.AddItem("+ NEW HUD", 1);
             screenLibraryCombo_.AddItem("+ NEW MENU", 2);
             screenLibraryCombo_.AddItem("+ NEW OVERLAY", 3);
@@ -839,6 +875,10 @@ namespace renegade::studio
         {
             journeyShellAction_ = std::move(callback);
         }
+
+        using ConnectionCallback = std::function<void(const bridge::FlowRoute&,
+            bridge::FlowNodeKind, const std::string&)>;
+        void OnCreateConnected(ConnectionCallback fn) { connected_ = std::move(fn); }
 
         void OnCreateLevel(std::function<void(const std::string&)> callback)
         {
@@ -1027,6 +1067,8 @@ namespace renegade::studio
 
             fitButton_.SetVisible(active);
             fitButton_.SetEnabled(active);
+            guideButton_.SetVisible(active);
+            guideButton_.SetEnabled(active);
             startButton_.SetVisible(false);
             startButton_.SetEnabled(false);
             findInput_.SetVisible(active && searchOpen_);
@@ -1093,9 +1135,7 @@ namespace renegade::studio
             workspace_.SetPos(XMFLOAT2(workspaceLeft, 0.0f));
             workspace_.SetLayout(workspaceWidth, height);
 
-            const float inspectorWidth = std::min(
-                RenegadeStoryFlowJourneyChrome::PreferredInspectorWidth,
-                workspaceWidth * 0.42f);
+            const float inspectorWidth = journeyChrome_.ShellLayout().inspector.width;
             const float graphWidth = std::max(1.0f, workspaceWidth - inspectorWidth);
             destinationComposer_.SetLayout(
                 workspaceLeft,
@@ -1131,6 +1171,8 @@ namespace renegade::studio
             const float canvasNavY = std::max(
                 RenegadeStoryFlowJourneyChrome::WorkspaceHeaderHeight + 18.0f,
                 height - 52.0f);
+            guideButton_.SetPos({shell.workspaceTitle.x + 20, shell.workspaceTitle.y + 43});
+            guideButton_.SetSize({96, 32});
             fitButton_.SetPos(XMFLOAT2(shell.workspaceTitle.x + 140.0f, shell.workspaceTitle.y + 43.0f));
             fitButton_.SetSize(XMFLOAT2(32.0f, 32.0f));
             startButton_.SetPos(XMFLOAT2(workspaceLeft + 76.0f, canvasNavY));
@@ -1156,12 +1198,37 @@ namespace renegade::studio
 
             deleteSelectionButton_.SetPos(XMFLOAT2(
                 workspaceLeft + graphWidth + std::max(0.0f, inspectorWidth - 88.0f),
-                RenegadeStoryFlowJourneyChrome::WorkspaceHeaderHeight + 9.0f));
+                110.0f));
             deleteSelectionButton_.SetSize(XMFLOAT2(74.0f, 26.0f));
 
             conditionEditor_.SetLayout(width, height);
         }
 
+        void ConfirmConnection()
+        {
+            RenegadeStoryFlowDestinationComposer::Choice choice;
+            if (!boundSession_ || !destinationComposer_.TakeChoice(choice)) return;
+            const bool create = choice.destination.empty();
+            if (create && (choice.kind == bridge::FlowNodeKind::Level ||
+                           choice.kind == bridge::FlowNodeKind::Screen))
+            {
+                if (connected_) connected_(choice.route, choice.kind, choice.name);
+                return;
+            }
+            std::string error;
+            if (!boundSession_->ConnectDestination(choice.route, choice.destination, choice.kind, error))
+            {
+                workspace_.SetExternalStatus("Route rejected - " + error);
+                return;
+            }
+            if (!RefreshAfterExternalRouteMutation()) return;
+            if (create) graphEditor_.PlaceNewNodeAtViewportCentre(choice.destination);
+            else workspace_.SelectAndFocusNode(choice.destination);
+            workspace_.SetExternalStatus("Connected. Save the flow or undo to restore the previous route.");
+        }
+
+        ConnectionCallback connected_;
+        bridge::StoryFlowAuthoringSession* boundSession_ = nullptr;
         RenegadeStoryFlowWorkspace workspace_;
         RenegadeStoryFlowGraphEditor graphEditor_;
         RenegadeStoryFlowGraphLayer graphLayer_;
@@ -1182,6 +1249,51 @@ namespace renegade::studio
         RenegadeButton addCompleteTerminalButton_;
         RenegadeButton addReturnTerminalButton_;
         RenegadeButton addQuitTerminalButton_;
+        RenegadeButton guideButton_;
+        ScreenControlTour guide_;
+        ScreenControlTour::Surface GuideSurface() const
+        {
+            const auto bounds = journeyChrome_.ShellLayout().inspector;
+            ScreenControlTour::Surface surface(XMFLOAT4(bounds.x, bounds.y,
+                bounds.width, std::min(490.f, bounds.height)));
+            surface.cardBeside = true;
+            return surface;
+        }
+
+        void StartGuide()
+        {
+            searchOpen_ = false;
+            std::vector<ScreenControlTour::Step> steps = {
+                {&journeyViewButton_, &journeyViewButton_, "Your project at a glance",
+                    "Journey follows the first listed exit on each card.",
+                    "Branches show alternatives. All belong to one game."},
+                {&fitButton_, &fitButton_, "Find your starting point",
+                    "Fit shows the whole project. Start at Game Start.",
+                    "Choose New Game in Main Menu to reach your level."},
+                {nullptr, nullptr, "Edit the supplied screens",
+                    "The Inspector shows actions for the selected card.",
+                    "In Journey, double-click a screen to edit its buttons."},
+                {&graphViewButton_, &graphViewButton_, "Connect an action",
+                    "Open Graph to see every route, including loops.",
+                    "Drag an output to a destination or an empty spot."},
+                {&saveFlowButton_, &saveFlowButton_, "Keep your changes",
+                    "Save stores the routes used in both views.",
+                    "Test Game starts your project from Game Start."}
+            };
+            // Queue all steps together so Next does not briefly lose letters
+            // while the font atlas loads glyphs in the two tour sizes.
+            const wi::font::Params heading(0, 0, 18), body(0, 0, 15);
+            (void)wi::font::TextSize("12345 / ", heading);
+            (void)wi::font::TextSize("Exit guide Back Next", body);
+            for (const auto& step : steps)
+            {
+                (void)wi::font::TextSize(step.heading, heading);
+                (void)wi::font::TextSize(step.instruction, body);
+                (void)wi::font::TextSize(step.detail, body);
+            }
+            guide_.Start(std::move(steps));
+        }
+
         RenegadeButton fitButton_;
         RenegadeButton startButton_;
         RenegadeTextInputField findInput_;

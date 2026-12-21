@@ -72,6 +72,11 @@ namespace renegade::studio
         void ResetTransientInteractionState() noexcept;
         void RecoverTransientInteractionIfIdle();
 
+        // Native host owns the sheet. Copy stable identities out of ImNodes
+        // before any refresh can invalidate transient pins.
+        std::function<void(const bridge::FlowRoute&)> onDropOutput;
+
+        void DropOutput(int pin);
     private:
         struct OutputBinding
         {

@@ -91,14 +91,20 @@ namespace renegade::studio
             Rounded({bounds.x + 3.0f, bounds.y + 5.0f, bounds.z, bounds.w},
                 radius, wi::Color(0, 0, 0, 118), cmd);
 
-            // Neutral edge by default. Blue is selection only; validation uses
+            // Neutral edge by default. Orange is selection only; validation uses
             // a small state mark in the footer and never recolours the frame.
             Rounded(bounds, radius,
-                selected_ ? SelectionBlue : Border, cmd);
+                selected_ ? SelectionOrange : Border, cmd);
             Rounded({bounds.x + 1.0f, bounds.y + 1.0f,
                 std::max(1.0f, bounds.z - 2.0f),
                 std::max(1.0f, bounds.w - 2.0f)},
                 std::max(1.0f, radius - 1.0f), Surface, cmd);
+
+            if (!detailed_)
+            {
+                RenderCompact(bounds, cmd);
+                return;
+            }
 
             const XMFLOAT4 media(
                 bounds.x + 2.0f,
@@ -122,9 +128,9 @@ namespace renegade::studio
         }
 
     private:
-        static constexpr wi::Color Surface = wi::Color(12, 20, 26, 255);
-        static constexpr wi::Color Border = wi::Color(55, 69, 78, 255);
-        static constexpr wi::Color SelectionBlue = wi::Color(59, 164, 239, 255);
+        static constexpr wi::Color Surface = wi::Color(35, 36, 41, 255);
+        static constexpr wi::Color Border = wi::Color(71, 73, 82, 255);
+        static constexpr wi::Color SelectionOrange = wi::Color(255, 143, 62, 255);
         static constexpr wi::Color TextStrong = wi::Color(247, 248, 249, 255);
         static constexpr wi::Color Text = wi::Color(214, 222, 227, 255);
         static constexpr wi::Color Muted = wi::Color(167, 179, 187, 255);
@@ -223,13 +229,57 @@ namespace renegade::studio
             Rect(bounds.x + bounds.z * 0.48f, horizon - bounds.w * 0.23f,
                 bounds.z * 0.34f, bounds.w * 0.23f,
                 wi::Color(13, 27, 34, 225), cmd);
-            Rounded({bounds.x + bounds.z * 0.5f - 13.0f,
-                bounds.y + bounds.w * 0.46f - 13.0f, 26.0f, 26.0f},
-                13.0f, wi::Color(70, 150, 205, 96), cmd);
-            TextLabel(KindLabel(kind_), bounds.x + bounds.z * 0.5f,
-                bounds.y + bounds.w * 0.63f, 6,
-                wi::Color(194, 209, 219, 180), cmd,
-                wi::font::WIFALIGN_CENTER);
+        }
+
+        // Measure the actual glyphs using the drawing style. Truncate only at a
+        // character boundary, even for non-ASCII titles and renamed screens.
+        static std::string FitName(const std::string& value, float width, int size)
+        {
+            wi::font::Params params;
+            params.size = size;
+            params.spacingX = 0.12f;
+            params.bolden = 0.14f;
+            if (width <= 0) return {};
+            if (wi::font::TextSize(value, params).x <= width) return value;
+            const std::string dots = "...";
+            if (wi::font::TextSize(dots, params).x >= width) return {};
+            size_t lo = 0, hi = value.size();
+            while (lo < hi)
+            {
+                size_t mid = lo + (hi - lo + 1) / 2;
+                size_t end = mid;
+                while (end < value.size() && (value[end] & 0xc0) == 0x80) --end;
+                if (wi::font::TextSize(value.substr(0, end) + dots, params).x <= width)
+                    lo = mid;
+                else hi = mid - 1;
+            }
+            while (lo < value.size() && (value[lo] & 0xc0) == 0x80) --lo;
+            return value.substr(0, lo) + dots;
+        }
+
+        void RenderCompact(const XMFLOAT4& bounds, wi::graphics::CommandList cmd) const
+        {
+            const auto state = error_ ? Error : (warning_ ? Warning : Success);
+            if (bounds.w < 13.0f || bounds.z < 32.0f)
+            {
+                if (bounds.z >= 7 && bounds.w >= 4)
+                    Rect(bounds.x + 2, bounds.y + 2, bounds.z - 4,
+                        std::min(2.0f, bounds.w - 3), state, cmd);
+                return;
+            }
+            const bool showKind = mainCard_ && bounds.w >= 38 && bounds.z >= 65;
+            const float mid = bounds.y + bounds.w * 0.5f;
+            const int size = bounds.w < 18 ? 10 : (bounds.z < 82 ? 11 : (mainCard_ ? 13 : 12));
+            const float inset = bounds.z < 82 ? 4.f : 8.f;
+            if (showKind)
+            {
+                const std::string kind = TwoDigit(sequence_ + 1) + "  " + (kind_ == bridge::FlowNodeKind::GameStart ? "ENTRY" : KindLabel(kind_));
+                TextLabel(FitName(kind, bounds.z - 27, 9), bounds.x + inset, mid - 16, 9, Muted, cmd);
+            }
+            const float textWidth = bounds.z - inset - (showKind ? inset : 17.f);
+            TextLabel(FitName(name_, textWidth, size), bounds.x + inset,
+                showKind ? mid : mid - size * .55f, size, TextStrong, cmd);
+            Rounded({bounds.x + bounds.z - 12, showKind ? mid - 14 : mid - 3, 6, 6}, 3, state, cmd);
         }
 
         void RenderMainCard(const XMFLOAT4& bounds,
@@ -243,24 +293,24 @@ namespace renegade::studio
                 wi::Color(4, 9, 13, 218), cmd);
             TextLabel(TwoDigit(sequence_ + 1), bounds.x + 12.0f,
                 bounds.y + 11.0f, 8, Muted, cmd);
-            TextLabel(Shorten(name_, 22), bounds.x + 12.0f,
-                bounds.y + 34.0f, 11, TextStrong, cmd);
+            TextLabel(FitName(name_, bounds.z - 24, 14), bounds.x + 12.0f,
+                bounds.y + 28.0f, 14, TextStrong, cmd);
             if (!subtitle_.empty())
             {
-                TextLabel(Shorten(subtitle_, 27), bounds.x + 12.0f,
-                    bounds.y + 53.0f, 7, Text, cmd);
+                TextLabel(FitName(subtitle_, bounds.z - 24, 10), bounds.x + 12.0f,
+                    bounds.y + 48.0f, 10, Text, cmd);
             }
 
             TextLabel(KindLabel(kind_), bounds.x + 11.0f,
-                bounds.y + bounds.w - 26.0f, 7, Muted, cmd);
+                bounds.y + bounds.w - 26.0f, 10, Muted, cmd);
             const wi::Color state = error_ ? Error : (warning_ ? Warning : Success);
-            Rounded({bounds.x + bounds.z - 18.0f,
+            Rounded({bounds.x + bounds.z - 49.0f,
                 bounds.y + bounds.w - 20.0f,
                 7.0f, 7.0f}, 4.0f, state, cmd);
             if (exitCount_ > 0)
             {
-                TextLabel(std::to_string(exitCount_), bounds.x + bounds.z - 31.0f,
-                    bounds.y + bounds.w - 25.0f, 7, Muted, cmd,
+                TextLabel(std::to_string(exitCount_), bounds.x + bounds.z - 55.0f,
+                    bounds.y + bounds.w - 25.0f, 10, Muted, cmd,
                     wi::font::WIFALIGN_RIGHT);
             }
             RenderThumbnailButton(cmd);
@@ -270,18 +320,18 @@ namespace renegade::studio
             wi::graphics::CommandList cmd) const
         {
             Rect(bounds.x + 2.0f, bounds.y + 2.0f,
-                bounds.z * 0.68f, bounds.w - 4.0f,
+                bounds.z * 0.75f, bounds.w - 4.0f,
                 wi::Color(4, 9, 13, 198), cmd);
-            TextLabel(Shorten(name_, 25), bounds.x + 12.0f,
-                bounds.y + 13.0f, 9, TextStrong, cmd);
+            TextLabel(FitName(name_, bounds.z * .75f - 20, 13), bounds.x + 12.0f,
+                bounds.y + 8.0f, 13, TextStrong, cmd);
             if (!subtitle_.empty())
             {
-                TextLabel(Shorten(subtitle_, 31), bounds.x + 12.0f,
-                    bounds.y + 31.0f, 7, Text, cmd);
+                TextLabel(FitName(subtitle_, bounds.z * .75f - 20, 10), bounds.x + 12.0f,
+                    bounds.y + 27.0f, 10, Text, cmd);
             }
             const wi::Color state = error_ ? Error : (warning_ ? Warning : Success);
             Rounded({bounds.x + bounds.z - 16.0f,
-                bounds.y + bounds.w - 16.0f,
+                bounds.y + 8.0f,
                 6.0f, 6.0f}, 3.0f, state, cmd);
             RenderThumbnailButton(cmd);
         }
@@ -336,16 +386,6 @@ namespace renegade::studio
             std::ostringstream stream;
             stream << std::setw(2) << std::setfill('0') << value;
             return stream.str();
-        }
-
-        [[nodiscard]] static std::string Shorten(
-            std::string value, std::size_t maximum)
-        {
-            if (value.size() <= maximum) return value;
-            if (maximum <= 3) return value.substr(0, maximum);
-            value.resize(maximum - 3);
-            value += "...";
-            return value;
         }
 
         bridge::StableId nodeId_;

@@ -38,6 +38,10 @@ namespace renegade::bridge
             const StableId& nodeId,
             std::string& error);
 
+        // Connect to an existing destination or create a terminal and its
+        // incoming route in one undoable command.
+        [[nodiscard]] bool ConnectDestination(const FlowRoute& intent,
+            StableId& destination, FlowNodeKind newEnding, std::string& error);
         [[nodiscard]] bool AddRoute(
             FlowRoute route,
             StableId& createdRouteId,

@@ -10,6 +10,7 @@
 #include <WickedEngine.h>
 
 #include "RenegadeStoryFlowJourneyLayout.h"
+#include "RenegadeStoryFlowJourneyRole.h"
 #include "StudioIcons.h"
 
 namespace renegade::studio
@@ -68,6 +69,7 @@ namespace renegade::studio
             filterActive_ = filterActive;
         }
 
+        void SetSearchVisible(bool value) { searchVisible_ = value; }
         void SetGraphViewActive(const bool active) noexcept
         {
             graphViewActive_ = active;
@@ -191,11 +193,48 @@ namespace renegade::studio
             RenderTopUtilities(cmd);
             RenderNavigationRail(cmd);
 
-            Text(projectName_.empty() ? "UNTITLED PROJECT" : Upper(projectName_),
-                shell_.workspaceTitle.x + 20.0f,
-                shell_.workspaceTitle.y + 20.0f, 18, TextStrong, cmd);
-            Text("Story Flow", shell_.workspaceTitle.x + 20.0f,
-                shell_.workspaceTitle.y + 50.0f, 10, TextSecondary, cmd);
+            const auto area = shell_.workspaceTitle;
+            Text(graphViewActive_ ? "Graph" : "Journey",
+                area.x + 20, area.y + 12, 21, TextStrong, cmd);
+            if (!searchVisible_ && area.width > 640)
+            {
+                const float x = area.x + 210;
+                Text(graphViewActive_ ? "Connect screens, levels and endings"
+                    : "Follow a route from Game Start", x, area.y + 12, 14, TextStrong, cmd);
+                Text(graphViewActive_ ? "Drag an output to an input or drop it on empty space."
+                    : "Select a card for details. Double-click a screen or level to edit it.",
+                    x, area.y + 34, 12, TextSecondary, cmd);
+            }
+            if (!graphViewActive_ && area.width >= 814)
+            {
+                const float x = area.x + 210;
+                const JourneyBranchRole keys[] = {JourneyBranchRole::Main, JourneyBranchRole::Options,
+                    JourneyBranchRole::LoadSave, JourneyBranchRole::Failure, JourneyBranchRole::Custom,
+                    JourneyBranchRole::Overlay, JourneyBranchRole::Detached};
+                float offset = x;
+                for (const auto role : keys)
+                {
+                    const auto k = JourneyKeyFor(role);
+                    Rounded({offset, area.y + 62, 8, 8}, 2, wi::Color(k.red,k.green,k.blue,255), cmd);
+                    Text(k.label, offset + 13, area.y + 59, 11, TextStrong, cmd);
+                    offset += 27.f + float(std::string(k.label).size()) * 6.f;
+                }
+                if (area.width >= 850)
+                {
+                    const float left = area.x + 490;
+                    const float top = area.y + 92;
+                    Text("Selected",left+20,top,11,TextSecondary,cmd);
+                    Rect(left,top+1,12,10,Orange,cmd);
+                    Rect(left+1,top+2,10,8,Background,cmd);
+                    const char* labels[] = {"Ready", "Check", "Broken"};
+                    const wi::Color colors[] = {Green, wi::Color(232,174,77,255), wi::Color(226,83,76,255)};
+                    for(int i=0;i<3;++i)
+                    {
+                        Rounded({left+98+i*75.f, top+3, 7, 7}, 3.5f, colors[i], cmd);
+                        Text(labels[i], left+112+i*75.f, top, 11, TextSecondary, cmd);
+                    }
+                }
+            }
 
             Text("INSPECTOR", shell_.inspector.x + 16.0f,
                 shell_.inspector.y + 14.0f, 13, TextStrong, cmd);
@@ -427,6 +466,7 @@ namespace renegade::studio
         JourneyUiRect zoomInBounds_;
         JourneyUiRect fitBounds_;
         wi::Resource brandLockup_;
+        bool searchVisible_ = false;
         std::string projectName_ = "The Paganacht";
         bool dirty_ = false;
         bool canUndo_ = false;

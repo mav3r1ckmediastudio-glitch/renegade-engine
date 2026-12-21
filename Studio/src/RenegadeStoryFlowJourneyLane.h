@@ -64,7 +64,7 @@ namespace renegade::studio
                 scale.x,
                 scale.y,
                 mainTrack_
-                    ? wi::Color(12, 20, 27, 218)
+                    ? wi::Color(26, 27, 31, 240)
                     : RoleSurface(role_),
                 cmd);
             DrawRect(
@@ -82,27 +82,17 @@ namespace renegade::studio
                 mainTrack_ ? Border : roleColour,
                 cmd);
 
-            if (mainTrack_)
+            if (!mainTrack_ && scale.y >= 12.0f)
             {
-                DrawText(TwoDigit(visibleIndex_ + 1),
-                    translation.x + 12.0f, translation.y + 10.0f,
-                    7, Muted, cmd);
-                DrawText(title_.empty() ? "MAIN JOURNEY" : title_,
-                    translation.x + 38.0f, translation.y + 9.0f,
-                    8, TextStrong, cmd);
-            }
-            else
-            {
-                const char laneLetter = static_cast<char>(
-                    'A' + std::min<std::size_t>(25, visibleIndex_ - 1));
-                DrawText(std::string(1, laneLetter),
-                    translation.x + 9.0f,
-                    translation.y + scale.y * 0.5f - 4.0f,
-                    7, roleColour, cmd);
-                DrawText(collapsed_ ? ">" : "v",
-                    translation.x + scale.x - 17.0f,
-                    translation.y + scale.y * 0.5f - 5.0f,
-                    9, Muted, cmd);
+                const auto index = visibleIndex_ - 1;
+                const auto mark = index < 26 ? std::string(1, char('A' + index)) : std::to_string(index + 1);
+                const float y = translation.y + scale.y * 0.5f - 6.0f;
+                DrawText(mark, translation.x + 12.0f, y, 11, roleColour, cmd);
+                if (!title_.empty() && scale.x > 260)
+                    DrawText(title_, translation.x + 42.0f, y, 11, TextStrong, cmd);
+                if (scale.x > 55)
+                    DrawText(collapsed_ ? ">" : "v", translation.x + scale.x - 24.0f,
+                        y, 11, Muted, cmd);
             }
         }
 
@@ -116,25 +106,10 @@ namespace renegade::studio
         static constexpr wi::Color BorderSoft = wi::Color(25, 36, 43, 255);
         static constexpr wi::Color TextStrong = wi::Color(244, 244, 244, 255);
         static constexpr wi::Color Muted = wi::Color(142, 151, 156, 255);
-        static constexpr wi::Color Purple = wi::Color(143, 73, 205, 255);
-        static constexpr wi::Color Turquoise = wi::Color(53, 166, 174, 255);
-        static constexpr wi::Color Red = wi::Color(205, 67, 61, 255);
-        static constexpr wi::Color Amber = wi::Color(210, 157, 62, 255);
-        static constexpr wi::Color Blue = wi::Color(65, 158, 230, 255);
-
-        [[nodiscard]] static wi::Color RoleColor(
-            const JourneyBranchRole role) noexcept
+        static wi::Color RoleColor(JourneyBranchRole role) noexcept
         {
-            switch (role)
-            {
-            case JourneyBranchRole::Options: return Purple;
-            case JourneyBranchRole::LoadSave: return Turquoise;
-            case JourneyBranchRole::Failure: return Red;
-            case JourneyBranchRole::Detached: return Amber;
-            case JourneyBranchRole::Custom: return Blue;
-            case JourneyBranchRole::Main:
-            default: return Border;
-            }
+            const auto key = JourneyKeyFor(role);
+            return wi::Color(key.red, key.green, key.blue, 255);
         }
 
         [[nodiscard]] static wi::Color RoleSurface(
@@ -150,6 +125,8 @@ namespace renegade::studio
                 return wi::Color(30, 16, 19, 238);
             case JourneyBranchRole::Detached:
                 return wi::Color(29, 25, 14, 238);
+            case JourneyBranchRole::Overlay:
+                return wi::Color(34, 37, 44, 245);
             case JourneyBranchRole::Custom:
                 return wi::Color(13, 23, 31, 238);
             case JourneyBranchRole::Main:

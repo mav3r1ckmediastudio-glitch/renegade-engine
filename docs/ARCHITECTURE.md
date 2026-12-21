@@ -1,5 +1,33 @@
 # Architecture
 
+## Story Flow overview and Graph connections (21 December 2026)
+
+Journey and Graph project the same flow document. Journey follows the first
+ordered exit at each step. In the supplied project that can put Credits in
+the top row while New Game and the first playable level appear under Progress.
+The order is a way to draw a branching game. Only a player's chosen action
+and the existing flow rules determine where they go. The fixed key and branch
+names describe common action names and automatic overlays. An orange border
+marks selection. Status dots and Inspector checks are independent of the
+branch colour. Fit reserves space for navigation and the overview. At low
+zoom, cards shorten their labels to fit the measured space.
+
+Graph accepts a drag from an output to empty canvas. The Studio destination
+chooser holds the source, action and original route identity until confirmation.
+Releasing an existing wire while reconnecting still cancels the rewire. The
+bridge checks that a single unconditional route, if present, still has the
+same ID and destination. More complex routes require explicit selection.
+Changing an existing connection preserves its route ID. Connecting a new
+ending adds the ending and the route as one undoable edit. Creating a screen
+or level runs the existing multi-file creation transaction with the incoming
+connection and pending flow edits. This operation saves files immediately.
+There is no schema, runtime or upstream change.
+
+The Inspector checks the project's screen references and actions. It warns
+about unreachable destinations and reachable nodes without an exit, excluding
+automatic overlays and deliberate endings from the missing-exit check.
+A warning about an open-ended level does not block a sandbox game.
+
 ## Particle starters (21 December 2026)
 
 Studio installs a read-only collection beside the included texture library.

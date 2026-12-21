@@ -155,7 +155,6 @@ namespace renegade::studio
     private:
         friend class RenegadeStoryFlowGraphEditor;
 
-        static constexpr float InspectorWidth = 320.0f;
 
         [[nodiscard]] const bridge::StoryFlowNodeLayout* FindLayout(
             const bridge::StableId& nodeId) const noexcept;
@@ -268,6 +267,8 @@ namespace renegade::studio
         ScreenOutcomeQuery screenOutcomeQuery_;
         std::function<void()> semanticChanged_;
         std::string statusMessage_ = "READY";
+        std::unordered_map<bridge::StableId, std::string> brokenScreens_;
+        std::unordered_map<bridge::StableId, std::string> deadEnds_;
         bool runtimeValidationReady_ = true;
         std::string runtimeValidationMessage_ =
             "Runtime readiness checks passed.";

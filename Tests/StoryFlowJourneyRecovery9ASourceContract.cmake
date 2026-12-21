@@ -119,9 +119,14 @@ forbid_text(project_hub_source "renegade-engine-wordmark.png" "superseded Projec
 forbid_text(studio_cmake_source "renegade-engine-wordmark.png" "superseded packaged wordmark")
 
 # Main cards are neutral rounded image surfaces with shadow. Validation is a
-# footer state mark; only selection may colour the frame blue.
+# footer state mark; only selection may colour the frame orange.
 require_text(card_source "image-led, rounded and shadowed" "approved card presentation")
-require_text(card_source "selected_ ? SelectionBlue : Border" "selection-only blue frame")
+require_text(card_source "selected_ ? SelectionOrange : Border" "selection-only orange frame")
+require_text(card_source "RenderCompact(bounds, cmd)" "compact cards at overview zoom")
+require_text(card_source "wi::font::TextSize" "pixel-measured title")
+require_text(chrome_source "JourneyKeyFor(role)" "visible branch colour key")
+require_text(render_path_source "guide_.Start(" "replayable Story Flow guide")
+require_text(render_path_source "destinationComposer_.Offer(" "drop-to-connect destination chooser")
 require_text(card_source "bounds.y + 5.0f" "card drop shadow")
 require_text(card_source "image.drawRect = sourceRect" "thumbnail cover crop inside rounded card")
 forbid_text(card_source "TypeColor" "type-coloured card frames")

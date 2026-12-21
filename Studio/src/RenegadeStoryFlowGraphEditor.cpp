@@ -15,9 +15,9 @@ namespace renegade::studio
 {
     namespace
     {
-        constexpr ImU32 Surface0 = IM_COL32(8, 12, 16, 255);
-        constexpr ImU32 Surface2 = IM_COL32(16, 23, 28, 255);
-        constexpr ImU32 SurfaceHover = IM_COL32(22, 31, 37, 255);
+        constexpr ImU32 Surface0 = IM_COL32(18, 18, 21, 255);
+        constexpr ImU32 Surface2 = IM_COL32(35, 36, 41, 255);
+        constexpr ImU32 SurfaceHover = IM_COL32(53, 54, 62, 255);
         constexpr ImU32 SurfaceSelected = IM_COL32(38, 27, 21, 255);
         constexpr ImU32 Border = IM_COL32(38, 52, 61, 255);
         constexpr ImU32 BorderSoft = IM_COL32(25, 36, 43, 255);
@@ -452,6 +452,21 @@ namespace renegade::studio
 
         ImNodes::BeginNode(binding.nodeId);
         ImNodes::BeginNodeTitleBar();
+        const bool compact = zoom < .68f;
+        if (compact)
+        {
+            const float available = std::max(1.f, 188.f * zoom);
+            const float size = std::min(13.f, std::max(9.f, zoom * 22.f));
+            const auto position = ImGui::GetCursorScreenPos();
+            auto* list = ImGui::GetWindowDrawList();
+            const auto limit = ImVec2(position.x + available, position.y + size + 2);
+            list->PushClipRect(position, limit, true);
+            list->AddText(ImGui::GetFont(), size, position, TextStrong, node.name.c_str());
+            list->PopClipRect();
+            ImGui::Dummy(ImVec2(available, size));
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", node.name.c_str());
+        }
+        else
         ImGui::TextColored(
             start ? ToVec4(Forge) : ToVec4(Muted),
             "%s",
@@ -465,7 +480,8 @@ namespace renegade::studio
             ImNodes::BeginInputAttribute(
                 binding.inputPinId,
                 ImNodesPinShape_CircleFilled);
-            ImGui::TextColored(ToVec4(Muted), "IN");
+            if (compact) ImGui::Dummy(ImVec2(4, 2));
+            else ImGui::TextColored(ToVec4(Muted), "IN");
             ImNodes::EndInputAttribute();
             ImNodes::PopAttributeFlag();
         }
@@ -473,14 +489,14 @@ namespace renegade::studio
         const float contentWidth = 188.0f * zoom;
         ImNodes::BeginStaticAttribute(binding.staticAttributeId);
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + contentWidth);
-        ImGui::TextColored(ToVec4(TextStrong), "%s", node.name.c_str());
-        if (playerHud)
+        if (!compact) ImGui::TextColored(ToVec4(TextStrong), "%s", node.name.c_str());
+        if (playerHud && !compact)
         {
             ImGui::TextColored(ToVec4(LinkHover), "GAMEPLAY OVERLAY");
             ImGui::TextColored(ToVec4(Muted), "Auto-shown over the Level");
             ImGui::TextColored(ToVec4(Muted), "Double-click to edit HUD");
         }
-        else if (node.kind==bridge::FlowNodeKind::Level &&
+        else if (!compact && node.kind==bridge::FlowNodeKind::Level &&
             std::any_of(model_->Nodes().begin(),model_->Nodes().end(),
                 [](const auto& other){return bridge::IsStarterPlayerHud(other);}))
         {
@@ -503,7 +519,12 @@ namespace renegade::studio
                 : "STALE // " + output.label;
             const float textWidth = ImGui::CalcTextSize(label.c_str()).x;
             ImGui::Indent(std::max(0.0f, contentWidth - textWidth));
-            ImGui::TextColored(color, "%s", label.c_str());
+            if (compact)
+            {
+                ImGui::Dummy(ImVec2(std::max(4.f, textWidth), std::max(3.f, zoom * 10.f)));
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", label.c_str());
+            }
+            else ImGui::TextColored(color, "%s", label.c_str());
             ImNodes::EndOutputAttribute();
         }
 
@@ -776,6 +797,31 @@ namespace renegade::studio
         return true;
     }
 
+    void RenegadeStoryFlowGraphEditor::DropOutput(int pin)
+    {
+        const auto* output = FindOutput(pin);
+        if (!output || !session_ || !onDropOutput) return;
+        if (!output->authorable)
+        {
+            SetStatus("This action is no longer on the screen. Edit the button first.");
+            return;
+        }
+        bridge::FlowRoute intent;
+        intent.sourceNodeId = output->sourceNodeId;
+        intent.outcome = output->outcome;
+        for (const auto& route : session_->Document().routes)
+        {
+            if (route.sourceNodeId != intent.sourceNodeId || route.outcome != intent.outcome) continue;
+            if (!intent.id.empty() || !route.conditions.empty())
+            {
+                SetStatus("This output has conditional routes. Select the specific wire to edit.");
+                return;
+            }
+            intent = route;
+        }
+        onDropOutput(intent);
+    }
+
     void RenegadeStoryFlowGraphEditor::ProcessInteractionEvents()
     {
         int startedPin = 0;
@@ -837,6 +883,14 @@ namespace renegade::studio
             {
                 pendingReconnectRouteId_.clear();
                 SetStatus("REWIRE CANCELLED // ORIGINAL ROUTE RESTORED");
+            }
+            else if (!created && !rejectNewLinkFromInput_ &&
+                ContainsPointer(wi::input::GetPointer()))
+            {
+                int hovered = 0;
+                if (!ImNodes::IsNodeHovered(&hovered) && !ImNodes::IsPinHovered(&hovered) &&
+                    !ImNodes::IsLinkHovered(&hovered))
+                    DropOutput(droppedFromPin);
             }
             linkStartedAtPin_ = 0;
             rejectNewLinkFromInput_ = false;

@@ -1,4 +1,5 @@
 #include "renegade/bridge/StoryFlowScreenLifecycleService.h"
+#include "renegade/bridge/StoryFlowConnection.h"
 
 #include "renegade/bridge/IdentityService.h"
 #include "renegade/bridge/ScreenService.h"
@@ -394,8 +395,15 @@ namespace renegade::bridge
     StoryFlowNewScreenResult StoryFlowScreenLifecycleService::AdoptExistingScreen(
         const StoryFlowNewScreenRequest& request) const { return Execute(request, true); }
 
+    StoryFlowNewScreenResult StoryFlowScreenLifecycleService::CreateConnectedScreen(
+        const StoryFlowNewScreenRequest& request, const FlowRoute& intent) const
+    {
+        return Execute(request, false, false, &intent);
+    }
+
     StoryFlowNewScreenResult StoryFlowScreenLifecycleService::Execute(
-        const StoryFlowNewScreenRequest& request, const bool adoptExisting, const bool inheritTemplateRoutes) const
+        const StoryFlowNewScreenRequest& request, const bool adoptExisting, const bool inheritTemplateRoutes,
+        const FlowRoute* connection) const
     {
         try
         {
@@ -574,7 +582,9 @@ namespace renegade::bridge
                     }
                 }
             }
-            if (!ValidateFlowDocument(candidate, request.projectId, error))
+            if ((connection && !ConnectFlowDestination(candidate, *connection,
+                    result.screenNodeId, false, error)) ||
+                !ValidateFlowDocument(candidate, request.projectId, error))
             {
                 return Failure(StoryFlowScreenCreateCode::InvalidRequest,
                     "The new Screen would make Story Flow invalid: " + error);

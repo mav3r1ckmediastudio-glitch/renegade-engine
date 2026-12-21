@@ -68,7 +68,12 @@ namespace renegade::bridge
     class StoryFlowLevelLifecycleService final
     {
     public:
+        [[nodiscard]] StoryFlowNewLevelResult CreateConnectedLevel(
+            const StoryFlowNewLevelRequest& request, const FlowRoute& intent) const;
         [[nodiscard]] StoryFlowNewLevelResult CreateNewLevel(
             const StoryFlowNewLevelRequest& request) const;
+    private:
+        [[nodiscard]] StoryFlowNewLevelResult Execute(
+            const StoryFlowNewLevelRequest& request, const FlowRoute* connection) const;
     };
 }

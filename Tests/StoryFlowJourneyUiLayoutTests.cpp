@@ -69,6 +69,12 @@ int main()
     }
 
     if (JourneyRoleForOutcome("options") != JourneyBranchRole::Options ||
+        JourneyRoleForOutcome("graphics") != JourneyBranchRole::Options ||
+        JourneyRoleForOutcome("AccessibilityMore") != JourneyBranchRole::Options ||
+        JourneyRoleForOutcome("exit") != JourneyBranchRole::Failure ||
+        JourneyRoleForOutcome("continue") != JourneyBranchRole::Main ||
+        JourneyRoleForOutcome("graphics", true) != JourneyBranchRole::Detached ||
+        JourneyRoleForOutcome("unspecified") != JourneyBranchRole::Custom ||
         JourneyRoleForOutcome("load_game") != JourneyBranchRole::LoadSave ||
         JourneyRoleForOutcome("respawn_checkpoint") != JourneyBranchRole::Failure ||
         JourneyRoleForOutcome("next") != JourneyBranchRole::Main ||
