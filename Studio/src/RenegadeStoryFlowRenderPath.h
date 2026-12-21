@@ -347,13 +347,18 @@ namespace renegade::studio
 
             screenLibraryCombo_.Create("Story Flow Project UI Library");
             screenLibraryCombo_.SetRenderTextSize(11);
-            screenLibraryCombo_.SetTooltip("Whole-project Screen catalogue: type a name in Filter or scroll to find any Screen. OPEN edits it; ADD TO JOURNEY reuses its identity without creating routes. Passive HUDs use HUD assignment.");
+            screenLibraryCombo_.SetTooltip("Open a screen in UI Designer or add it to Main Journey. Ordering does not change game routes.");
             screenLibraryCombo_.SetMaxVisibleItemCount(16);
             screenLibraryCombo_.SetFixedDropWidth(460.0f);
             screenLibraryCombo_.OnSelect([this](const wi::gui::EventArgs& args)
             {
                 const auto index = static_cast<std::size_t>(args.userdata);
-                if (index >= 100000 && index - 100000 < libraryScreens_.size())
+                if (index >= 200000 && index - 200000 < libraryScreens_.size())
+                {
+                    if (!workspace_.PinJourneyScreen(libraryScreens_[index - 200000]))
+                        workspace_.SetExternalStatus("Refresh the screen library and try again.");
+                }
+                else if (index >= 100000 && index - 100000 < libraryScreens_.size())
                 {
                     const auto& item = libraryScreens_[index - 100000];
                     if (libraryAdoptRequested_) libraryAdoptRequested_(item.documentId);
@@ -646,6 +651,15 @@ namespace renegade::studio
             UpdateDeleteControl(graphActive);
         }
 
+        void Render() const override
+        {
+            if (workspaceActive_ && workspace_.ActiveView() == bridge::StoryFlowViewMode::Journey)
+                workspace_.RenderScreenPreviews();
+            wi::RenderPath2D::Render();
+        }
+
+        void RefreshScreenPreviews() { workspace_.RefreshScreenPreviews(); }
+
         void Compose(const wi::graphics::CommandList cmd) const override
         {
             wi::RenderPath2D::Compose(cmd);
@@ -727,6 +741,7 @@ namespace renegade::studio
         {
             const bool wasActive = workspaceActive_;
             workspaceActive_ = active;
+            if (active && !wasActive) workspace_.RefreshScreenPreviews();
             if (!active) guide_.Stop();
             if (!active && destinationComposer_.Connecting()) destinationComposer_.Clear();
             if (!loaded_)
@@ -822,6 +837,7 @@ namespace renegade::studio
         void SetScreenLibrary(std::vector<bridge::ScreenLibraryEntry> screens)
         {
             EnsureLoaded();
+            workspace_.SetJourneyLibrary(screens);
             libraryScreens_.clear();
             screenLibraryCombo_.ClearItems();
             screenLibraryCombo_.AddItem("Screen library", 0);
@@ -840,8 +856,13 @@ namespace renegade::studio
                 const std::string label = std::string(entry.available ? "" : "MISSING ") +
                     category + " // " + entry.name + (entry.enabledInGame ? "" : " [OFF]");
                 screenLibraryCombo_.AddItem("OPEN // " + label, static_cast<std::uint64_t>(libraryScreens_.size() + 4));
-                if (entry.available && entry.usage != bridge::ScreenUsage::Hud)
-                    screenLibraryCombo_.AddItem("ADD TO JOURNEY // " + label,
+                if (!entry.available) continue;
+                screenLibraryCombo_.AddItem("ADD TO MAIN JOURNEY // " + label,
+                    static_cast<std::uint64_t>(200000 + libraryScreens_.size() - 1));
+                if (entry.usage != bridge::ScreenUsage::Hud && boundModel_ &&
+                    std::none_of(boundModel_->Nodes().begin(), boundModel_->Nodes().end(),
+                        [&](const auto& node) { return node.screenDocumentId == entry.documentId; }))
+                    screenLibraryCombo_.AddItem("ADD TO GRAPH // " + label,
                         static_cast<std::uint64_t>(100000 + libraryScreens_.size() - 1));
             }
             if (libraryScreens_.empty()) screenLibraryCombo_.AddItem("NO PROJECT SCREENS", 0);
@@ -867,7 +888,14 @@ namespace renegade::studio
             std::function<void(const bridge::StableId&)> callback)
         {
             EnsureLoaded();
-            workspace_.OnNodeActivated(std::move(callback));
+            workspace_.OnNodeActivated([this, activate = std::move(callback)](const auto& id)
+            {
+                if (StoryFlowJourneyTimeline::IsLibraryKey(id))
+                {
+                    if (libraryDocumentRequested_) libraryDocumentRequested_(id.substr(7));
+                }
+                else if (activate) activate(id);
+            });
         }
 
         void OnJourneyShellAction(std::function<void(
@@ -1265,11 +1293,11 @@ namespace renegade::studio
             searchOpen_ = false;
             std::vector<ScreenControlTour::Step> steps = {
                 {&journeyViewButton_, &journeyViewButton_, "Your project at a glance",
-                    "Reachable levels start on Main Journey. Select a",
-                    "screen to add it. Order here never changes play."},
+                    "Select a screen in Branches, then choose",
+                    "Add to Main Journey in the Inspector."},
                 {&journeyViewButton_, &journeyViewButton_, "Tell your story",
-                    "Click the plus on a card to add artwork.",
-                    "Use the Inspector to change the image or order."},
+                    "Screens show your saved UI. Levels have artwork.",
+                    "Earlier, Later and To branches leave routes intact."},
                 {&fitButton_, &fitButton_, "Find your starting point",
                     "Fit shows the whole project. Start at Game Start.",
                     "Choose New Game in Main Menu to reach your level."},

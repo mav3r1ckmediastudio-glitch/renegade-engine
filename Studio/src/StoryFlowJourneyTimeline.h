@@ -67,11 +67,16 @@ namespace renegade::studio
         }
 
     public:
+        // A library card is a visual reference only. The prefix cannot
+        // collide with a governed node ID. Only the document ID is saved.
+        static Id LibraryKey(const Id& id) { return "screen/" + id; }
+        static bool IsLibraryKey(const Id& key) { return key.rfind("screen/", 0) == 0; }
+
         enum class Change { Include, Exclude, Earlier, Later };
         static bool Eligible(const bridge::StoryFlowNodeView& node)
         {
             return node.kind == bridge::FlowNodeKind::Level ||
-                (node.kind == bridge::FlowNodeKind::Screen && !AutomaticOverlay(node));
+                node.kind == bridge::FlowNodeKind::Screen;
         }
         void Clear()
         {
@@ -98,21 +103,32 @@ namespace renegade::studio
             std::unordered_map<Id, std::int32_t> ranks;
             for (const auto& item : layout.journeyCards)
                 if (item.storyOrder != 0) ranks.emplace(item.nodeId, item.storyOrder);
+            // The supplied title is a starting suggestion only. Never insert
+            // a new default into a timeline somebody has already arranged.
+            const bool useStarterTitle = ranks.empty();
             std::vector<Card> main;
             std::map<Role, std::vector<Card>> branches;
             for (const auto& card : canonical.Cards())
             {
                 const auto& node = *model.FindNode(card.nodeId);
                 const auto it = ranks.find(card.nodeId);
+                const bool title = useStarterTitle && node.kind == bridge::FlowNodeKind::Screen &&
+                    node.screenPathHint == "Content/Screens/Title.renegade-screen";
                 const bool include = it == ranks.end()
-                    ? node.kind == bridge::FlowNodeKind::Level && node.reachableFromStart
+                    ? (node.kind == bridge::FlowNodeKind::Level || title) && node.reachableFromStart
                     : it->second > 0;
                 if (include && Eligible(node))
                 {
                     main.push_back(card);
-                    if (it == ranks.end()) ranks.emplace(card.nodeId, INT32_MAX);
+                    if (it == ranks.end()) ranks.emplace(card.nodeId, title ? 0 : INT32_MAX);
                 }
                 else branches[BranchRole(node, model)].push_back(card);
+            }
+            for (const auto& [document, rank] : layout.journeyLibraryOrder)
+            {
+                const auto id = LibraryKey(document);
+                ranks.emplace(id, rank);
+                main.push_back({id, 0, 0, 0, true});
             }
             std::stable_sort(main.begin(), main.end(), [&](const Card& a, const Card& b)
             {
@@ -146,7 +162,10 @@ namespace renegade::studio
         bool Arrange(const bridge::StoryFlowNodeView& node, Change change,
             bridge::StoryFlowLayoutDocument& layout) const
         {
-            if (!Eligible(node) || !FindCard(node.id)) return false;
+            if (!Eligible(node)) return false;
+            const bool pin = IsLibraryKey(node.id);
+            if (tracks_.empty() || (!FindCard(node.id) && !(pin && change == Change::Include)))
+                return false;
             auto ids = tracks_.front().cardNodeIds;
             auto it = std::find(ids.begin(), ids.end(), node.id);
             if (change == Change::Include)
@@ -168,6 +187,13 @@ namespace renegade::studio
             for (std::size_t i = 0; i < ids.size(); ++i)
                 order.emplace(ids[i], static_cast<std::int32_t>(i + 1));
             if (change == Change::Exclude) order.emplace(node.id, -1);
+            if (pin)
+            {
+                if (change == Change::Exclude) layout.journeyLibraryOrder.erase(node.screenDocumentId);
+                else layout.journeyLibraryOrder.emplace(node.screenDocumentId, 1);
+            }
+            for (auto& [document, rank] : layout.journeyLibraryOrder)
+                rank = order.at(LibraryKey(document));
             for (auto& card : layout.journeyCards)
             {
                 const auto found = order.find(card.nodeId);

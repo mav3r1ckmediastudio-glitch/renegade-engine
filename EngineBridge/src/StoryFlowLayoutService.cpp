@@ -195,6 +195,7 @@ namespace renegade::bridge
         reconciled.canvas = layout.canvas;
         reconciled.journeyCanvas = layout.journeyCanvas;
         reconciled.activeView = layout.activeView;
+        reconciled.journeyLibraryOrder = layout.journeyLibraryOrder;
         for (auto& item : reconciled.nodes)
         {
             const auto found = saved.find(item.nodeId);
@@ -210,6 +211,17 @@ namespace renegade::bridge
             if (found != savedJourney.end())
             {
                 item = found->second;
+            }
+            // Carry a library card's position across explicit adoption into Graph.
+            const auto* node = model.FindNode(item.nodeId);
+            if (node && node->kind == FlowNodeKind::Screen)
+            {
+                auto pinned = reconciled.journeyLibraryOrder.find(node->screenDocumentId);
+                if (pinned != reconciled.journeyLibraryOrder.end())
+                {
+                    if (item.storyOrder == 0) item.storyOrder = pinned->second;
+                    reconciled.journeyLibraryOrder.erase(pinned);
+                }
             }
         }
 
@@ -305,6 +317,14 @@ namespace renegade::bridge
             return false;
         }
 
+        for (const auto& [documentId, position] : layout.journeyLibraryOrder)
+        {
+            if (!IsValidStableId(documentId) || position <= 0)
+            {
+                error = "Invalid library screen in the Main Journey layout.";
+                return false;
+            }
+        }
         error.clear();
         return true;
     }
@@ -362,6 +382,8 @@ namespace renegade::bridge
             if (card.storyOrder != 0) record["story_order"] = card.storyOrder;
             if (card.artworkHidden) record["artwork_hidden"] = true;
         }
+        if (!layout.journeyLibraryOrder.empty())
+            root["journey_library_order"] = layout.journeyLibraryOrder;
         const std::string content = root.dump();
 
         try
@@ -513,7 +535,7 @@ namespace renegade::bridge
                 : std::set<std::string>{
                     "format", "schema_version", "project_id",
                     "flow_document_id", "active_view", "canvas", "nodes",
-                    "journey_canvas", "journey_cards"};
+                "journey_canvas", "journey_cards", "journey_library_order"};
             if (!HasOnlyKeys(root, allowedRootKeys))
             {
                 error = "The Story Flow layout has an invalid root structure.";
@@ -579,6 +601,24 @@ namespace renegade::bridge
                     return false;
                 }
 
+            if (root.contains("journey_library_order"))
+            {
+                const auto& entries = root.at("journey_library_order");
+                if (!entries.is_object())
+                {
+                    error = "Invalid Main Journey library records.";
+                    return false;
+                }
+                for (auto it = entries.begin(); it != entries.end(); ++it)
+                {
+                    if (!it->is_number_integer() || *it < 1 || *it > INT32_MAX)
+                    {
+                        error = "Invalid Main Journey library card order.";
+                        return false;
+                    }
+                    parsed.journeyLibraryOrder.emplace(it.key(), it->get<std::int32_t>());
+                }
+            }
                 parsed.journeyCards.reserve(root.at("journey_cards").size());
                 for (const auto& item : root.at("journey_cards"))
                 {

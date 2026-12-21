@@ -287,7 +287,9 @@ namespace renegade::studio
                         if(screenEditorHandoff_.screenNodeId.empty())
                         {
                             if(!screen.Save(error))return false;
-                            storyFlow.SetExternalStatus("LIBRARY SCREEN SAVED");return true;
+                            storyFlow.RefreshScreenPreviews();
+                            storyFlow.SetExternalStatus("LIBRARY SCREEN SAVED");
+                            return true;
                         }
                         const auto saved = bridge::ScreenFlowAtomicSaveService::Save(
                             screen, authoringSession_, activeProjectRoot_);
@@ -296,6 +298,7 @@ namespace renegade::studio
                             error = saved.message;
                             return false;
                         }
+                        storyFlow.RefreshScreenPreviews();
                         storyFlow.SetExternalStatus(
                             "SCREEN + STORYFLOW SAVED // COORDINATED TRANSACTION");
                         error.clear();
@@ -681,9 +684,10 @@ namespace renegade::studio
                 pendingLibraryDocumentId_ = documentId;
                 pendingScreenAction_ = PendingScreenAction::AdoptExisting;
             });
-            storyFlow.OnLibraryRefreshRequested([this]()
+            storyFlow.OnLibraryRefreshRequested([this, &storyFlow]()
             {
                 screenLibraryDirty_ = true;
+                storyFlow.RefreshScreenPreviews();
             });
             storyFlow.OnLibraryCreateRequested([this](const bridge::ScreenUsage usage)
             {
@@ -1170,8 +1174,8 @@ namespace renegade::studio
                 const auto result = bridge::StoryFlowScreenLifecycleService{}.AdoptExistingScreen(request);
                 if (!result.succeeded)
                 { storyFlow.SetExternalStatus("ADD EXISTING FAILED // " + result.message); return; }
-                if (ReloadAfterContentMutation(project, storyFlow, result.screenNodeId, true))
-                    storyFlow.SetExternalStatus("SCREEN ADDED + REVEALED // " + entry->name + " // CONNECT ROUTES EXPLICITLY");
+                if (ReloadAfterContentMutation(project, storyFlow, result.screenNodeId, false))
+                    storyFlow.SetExternalStatus("Screen added to Graph. Connect its routes there.");
                 return;
             }
 

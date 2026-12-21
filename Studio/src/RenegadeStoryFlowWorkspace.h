@@ -18,6 +18,7 @@
 #include "renegade/bridge/StoryFlowJourneyThumbnailService.h"
 #include "renegade/bridge/StoryFlowLayoutService.h"
 #include "RenegadeStoryFlowJourneyCard.h"
+#include "StoryFlowScreenPreviews.h"
 #include "RenegadeStoryFlowJourneyLane.h"
 #include "RenegadeStudioChrome.h"
 
@@ -43,6 +44,11 @@ namespace renegade::studio
             bridge::StoryFlowAuthoringModel* model,
             bridge::StoryFlowLayoutDocument* layout);
         void Clear() noexcept;
+        void RefreshScreenPreviews() { screenPreviews_.Clear(); }
+        void RenderScreenPreviews() const { screenPreviews_.Render(); }
+        bool IncludeJourneyScreen(const bridge::StableId& nodeId);
+        void SetJourneyLibrary(const std::vector<bridge::ScreenLibraryEntry>& screens);
+        bool PinJourneyScreen(const bridge::ScreenLibraryEntry& entry);
 
         void FitToContent();
         void CenterOnGameStart();
@@ -248,7 +254,10 @@ namespace renegade::studio
 
         bridge::StoryFlowAuthoringSession* session_ = nullptr;
         bridge::StoryFlowAuthoringModel* model_ = nullptr;
+        const bridge::StoryFlowNodeView* JourneyNode(const bridge::StableId& id) const;
+        std::unordered_map<bridge::StableId, bridge::StoryFlowNodeView> libraryViews_;
         StoryFlowJourneyTimeline journeyModel_;
+        StoryFlowScreenPreviews screenPreviews_;
         bridge::StoryFlowLayoutDocument* layout_ = nullptr;
         bridge::StoryFlowJourneyThumbnailService journeyThumbnailService_;
         std::unordered_map<bridge::StableId, wi::Resource>

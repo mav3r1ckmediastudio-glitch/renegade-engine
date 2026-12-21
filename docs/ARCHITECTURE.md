@@ -2,28 +2,43 @@
 
 ## Story Flow overview and Graph connections (21 December 2026)
 
-Journey and Graph share one flow document. The Journey timeline starts with
-reachable levels in deterministic traversal order. Authors can include a
-screen, send a destination to Branches or change the order with Earlier and
-Later. Game Start, endings and automatic overlays stay in Branches. The
-Inspector and Graph remain the authority for the actual exits. Reordering
-is a layout operation and does not add a command to the game edit history.
+The supplied title and reachable levels start on Main Journey. A saved
+choice of order or membership takes precedence. The title can move or
+leave. Game Start and terminal outcomes stay in Branches. Any screen,
+including a loading screen or HUD, can appear on the timeline. Earlier
+and Later arrange the story without changing the exits that control play.
 
-Each Main Journey card reserves its portrait frame before artwork exists.
-The centre prompt opens the image picker. The title remains a selection
-and double-click target. Studio crops the preview to cover the frame and
-keeps a project copy keyed by node ID. Remove hides the image. Restore
-reveals that copy until it is replaced. Moving to Branches retains the
-image and loads no preview for the branch. The original file, screen
-widgets and playable scene are untouched.
+Use Add to Main Journey on a branch or choose the screen in Screen library.
+A screen with no Flow node is represented by an editor-only reference to
+its document ID. Remove card drops that reference. To branches moves a
+Flow card off the timeline. Both keep the screen file. Add to Graph is
+a separate operation for eligible standalone screens. It saves pending
+flow edits, adopts the screen into Graph and transfers its position on
+the timeline. Passive HUDs keep their normal HUD assignment rules.
+
+The screen cards and Inspector share UI Designer's ScreenRenderer. Studio
+renders the saved design to a small offscreen texture at the authored
+aspect ratio. Hover over the Inspector preview for a larger view. Preparing
+at most one new visible document per update avoids loading the whole library
+at once. After the font atlas warms up, the preview retains just the texture.
+Saving a screen, returning to Story Flow, refreshing the library or changing
+projects invalidates the cache. Previews are non-interactive. They omit video
+playback, live level cameras and gameplay state. Existing screen artwork
+files remain on disk and never override the design.
+
+Level cards retain their portrait artwork picker. Studio crops the image
+to cover the frame and keeps a project copy keyed by node ID. Remove hides
+it and Restore brings it back until the image is replaced. Branches show
+compact labels only. Orange marks selection. Status dots show validation.
 
 The optional story_order and artwork_hidden fields live on journey_cards
-in the editor layout. Absent or zero order uses the default position, -1
-pins to Branches and a positive rank orders the story. Existing v1 and
-v2 layouts open with defaults. An earlier Studio build with strict keys
-can reset its editor layout when opening the new fields. Branches group
-by role with up to six text cards per row. The key describes the lanes.
-Orange marks selection. Status dots show validation independently of role.
+in the v2 editor layout. Zero or absent order uses the default, -1 keeps a
+destination in Branches and a positive rank orders the story. The optional
+journey_library_order map stores positive ranks for screen document IDs
+that have no Flow node. Selection keys for these references are local to
+Studio. The Graph node set and the Flow card set remain identical. Older
+Studio builds with strict key checking may reset the editor layout if
+they encounter unfamiliar fields. Game documents use the existing formats.
 
 Graph accepts a drag from an output to empty canvas. The Studio destination
 chooser holds the source, action and original route identity until confirmation.

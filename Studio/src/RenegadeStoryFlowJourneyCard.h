@@ -41,7 +41,8 @@ namespace renegade::studio
             const bool warning,
             const bool mainCard,
             const bool canChooseThumbnail,
-            wi::Resource thumbnail)
+            wi::Resource thumbnail,
+            const wi::graphics::Texture* screenPreview)
         {
             kind_ = kind;
             sequence_ = sequence;
@@ -52,6 +53,8 @@ namespace renegade::studio
             mainCard_ = mainCard;
             canChooseThumbnail_ = canChooseThumbnail;
             thumbnail_ = std::move(thumbnail);
+            screenPreview_ = screenPreview ? *screenPreview : wi::graphics::Texture{};
+            previewRequested_ = screenPreview != nullptr;
         }
 
         [[nodiscard]] const bridge::StableId& NodeId() const noexcept
@@ -61,7 +64,8 @@ namespace renegade::studio
 
         [[nodiscard]] XMFLOAT4 ThumbnailButtonBounds() const noexcept
         {
-            if (!mainCard_ || !canChooseThumbnail_ || thumbnail_.IsValid() || scale.x < 40)
+            if (!mainCard_ || kind_ != bridge::FlowNodeKind::Level ||
+                !canChooseThumbnail_ || thumbnail_.IsValid() || scale.x < 40)
                 return {};
             // The visible prompt is the target. Its margins and title still
             // support selection and double-clicking through to the editor.
@@ -103,7 +107,9 @@ namespace renegade::studio
                 bounds.y + 2.0f,
                 std::max(1.0f, bounds.z - 4.0f),
                 std::max(1.0f, bounds.w - 4.0f));
-            if (thumbnail_.IsValid())
+            if (kind_ == bridge::FlowNodeKind::Screen)
+                DrawScreenCard(media, cmd);
+            else if (thumbnail_.IsValid())
                 DrawResourceCover(thumbnail_, media, radius - 1.0f, cmd);
             else
                 DrawPlaceholder(media, radius - 1.0f, cmd);
@@ -116,7 +122,34 @@ namespace renegade::studio
             return "RenegadeStoryFlowJourneyCard";
         }
 
+        // Show the complete authored frame, including controls at the edges.
+        static void DrawScreenPreview(const wi::graphics::Texture& texture,
+            const XMFLOAT4& box, wi::graphics::CommandList cmd)
+        {
+            if (!texture.IsValid() || box.z <= 0 || box.w <= 0) return;
+            const auto& desc = texture.GetDesc();
+            const float scale = std::min(box.z / desc.width, box.w / desc.height);
+            const float width = desc.width * scale, height = desc.height * scale;
+            wi::image::Params image(box.x + (box.z - width) * .5f,
+                box.y + (box.w - height) * .5f, width, height);
+            image.blendFlag = wi::enums::BLENDMODE_PREMULTIPLIED;
+            image.sampleFlag = wi::image::SAMPLEMODE_CLAMP;
+            wi::image::Draw(&texture, image, cmd);
+        }
     private:
+        void DrawScreenCard(const XMFLOAT4& media, wi::graphics::CommandList cmd) const
+        {
+            Rounded(media, 5.f, wi::Color(24, 25, 30, 255), cmd);
+            const float header = std::min(media.w * .25f, media.z < 98 ? 24.f : 39.f);
+            const float footer = std::min(media.w * .3f, media.z < 94 ? 20.f : (media.z < 151 ? 43.f : 55.f));
+            const XMFLOAT4 box(media.x, media.y + header, media.z, media.w - header - footer);
+            if (screenPreview_.IsValid())
+                DrawScreenPreview(screenPreview_, box, cmd);
+            else if (media.z > 75)
+                TextLabel(FitName(previewRequested_ ? "Preview unavailable" : "Loading preview",
+                    media.z - 10, 11), media.x + media.z * .5f, box.y + box.w * .5f - 6,
+                    11, Muted, cmd, wi::font::WIFALIGN_CENTER);
+        }
         static constexpr wi::Color Surface = wi::Color(35, 36, 41, 255);
         static constexpr wi::Color Border = wi::Color(71, 73, 82, 255);
         static constexpr wi::Color SelectionOrange = wi::Color(255, 143, 62, 255);
@@ -336,6 +369,8 @@ namespace renegade::studio
         std::size_t sequence_ = 0;
         std::string name_;
         wi::Resource thumbnail_;
+        wi::graphics::Texture screenPreview_;
+        bool previewRequested_ = false;
         bool selected_ = false;
         bool error_ = false;
         bool warning_ = false;
