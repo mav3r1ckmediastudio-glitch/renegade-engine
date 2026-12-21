@@ -413,6 +413,13 @@ also maintain the newest ten WISCENE files under
 successful primary save, and a primary failure never changes the document path
 or clears dirty state.
 
+Native scene saves scope Wicked resource embedding to serialization. Character
+image remapping is optional and never decides whether the archive includes
+ordinary textures and audio. Project-managed slots keep their stable asset IDs.
+On open, Studio and Runtime retain resolved grass and terrain images. They
+relocate missing stock maps individually without resetting authored tint or
+UVs. See [the exterior test scene save regression](Renegade-Scene-Save-Issue.md).
+
 `CommandService` owns persistent Studio scene mutations. Full local transforms
 use a toolkit-independent `TransformState`; duplicate and delete commands use
 recursive in-memory Wicked entity archives so Undo/Redo can restore the same

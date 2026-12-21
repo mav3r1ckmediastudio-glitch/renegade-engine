@@ -5,6 +5,7 @@
 
 #include "renegade/bridge/CollisionService.h"
 #include "renegade/bridge/TerrainService.h"
+#include "renegade/bridge/VegetationService.h"
 
 namespace
 {
@@ -45,6 +46,43 @@ namespace
 
 int main()
 {
+    // An imported level can own a texture with the stock basename. Repair
+    // only the missing normal and leave the authored atlas and UVs intact.
+    {
+        using Material = wi::scene::MaterialComponent;
+        auto level = std::make_unique<wi::scene::Scene>();
+        const auto id = wi::ecs::CreateEntity();
+        auto& ground = level->terrains.Create(id);
+        ground.terrainEntity = id;
+        level->metadatas.Create(id).bool_values.set("renegade.wicked_vegetation.manual_terrain_v1", true);
+        const auto surface = wi::ecs::CreateEntity();
+        ground.materialEntities.push_back(surface);
+        auto& material = level->materials.Create(surface);
+        material.texMulAdd = XMFLOAT4(0.25f, 0.5f, 0.125f, 0.75f);
+        auto& base = material.textures[Material::BASECOLORMAP];
+        auto& normal = material.textures[Material::NORMALMAP];
+        auto& grass = ground.grass_material.textures[Material::BASECOLORMAP];
+        base.name = "level/default_grass_basecolor.tga";
+        normal.name = "moved/default_grass_normal.tga";
+        grass.name = "level/coverage.dds";
+        const auto load = [](Material::TextureMap& slot)
+        {
+            using namespace wi::resourcemanager;
+            const uint8_t bytes[] = { 1, 2, 3, 4 };
+            slot.resource = Load(slot.name, Flags::IMPORT_DELAY | Flags::IMPORT_RETAIN_FILEDATA,
+                bytes, sizeof(bytes));
+        };
+        load(base);
+        load(grass);
+        renegade::bridge::RebindDefaultTerrainMaterials(*level);
+        renegade::bridge::RebindWickedVegetationResources(*level);
+        if (base.name != "level/default_grass_basecolor.tga" || !base.resource.IsValid() ||
+            grass.name != "level/coverage.dds" || !grass.resource.IsValid() ||
+            normal.name != renegade::bridge::MakeDefaultGrassMaterial().slots[0].normalMap ||
+            !NearlyEqual(material.texMulAdd.y, 0.5f) || !NearlyEqual(material.texMulAdd.z, 0.125f))
+            return Fail("terrain fallback replaced an authored map or failed to relocate a missing default");
+    }
+
     wi::scene::Scene blankScene;
     if (renegade::bridge::CreateTerrain(
             blankScene,

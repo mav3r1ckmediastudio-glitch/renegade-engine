@@ -857,24 +857,21 @@ namespace renegade::bridge
                 {
                     continue;
                 }
-                const auto& baseColor = material->textures[
-                    wi::scene::MaterialComponent::BASECOLORMAP].name;
-                const std::string defaultName =
-                    wi::helper::GetFileNameFromPath(baseColor);
-                if (defaultName == "default_grass_basecolor.tga")
+                // Relocate missing stock maps individually. A scene can carry its
+                // own images with these filenames, tint and UV settings.
+                using Material = wi::scene::MaterialComponent;
+                const auto repair = [material](Material::TEXTURESLOT index, const char* filename)
                 {
-                    const float textureScale = std::clamp(
-                        material->texMulAdd.x *
-                        DefaultGrassPackedTileCount,
-                        1.0f,
-                        DefaultGrassPackedTileCount);
-                    const bool wasDirty = material->IsDirty();
-                    ConfigureDefaultGrassMaterial(*material, textureScale);
-                    if (!wasDirty)
-                    {
-                        material->SetDirty(false);
-                    }
-                }
+                    auto& slot = material->textures[index];
+                    if (slot.resource.IsValid() || wi::helper::GetFileNameFromPath(slot.name) != filename)
+                        return;
+                    slot.name = BundledDefaultGrassRoot() + filename;
+                    if (wi::graphics::GetDevice() != nullptr)
+                        slot.resource = wi::resourcemanager::Load(slot.name, material->GetTextureSlotResourceFlags(index));
+                };
+                repair(Material::BASECOLORMAP, "default_grass_basecolor.tga");
+                repair(Material::NORMALMAP, "default_grass_normal.tga");
+                repair(Material::SURFACEMAP, "default_grass_surface.tga");
             }
         }
     }

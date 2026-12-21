@@ -625,10 +625,16 @@ namespace renegade::bridge
         {
             auto& slot = material.textures[
                 wi::scene::MaterialComponent::BASECOLORMAP];
+            // The bundled image is a fallback. Replacing a resolved grass
+            // atlas here also removes its last reference on the next save.
+            if (slot.resource.IsValid() || (!slot.name.empty() &&
+                wi::helper::GetFileNameFromPath(slot.name) != "grassparticle.png"))
+                return;
             slot.name = texturePath;
-            slot.resource = wi::resourcemanager::Load(texturePath);
+            if (wi::graphics::GetDevice() != nullptr)
+                slot.resource = wi::resourcemanager::Load(texturePath,
+                    material.GetTextureSlotResourceFlags(wi::scene::MaterialComponent::BASECOLORMAP));
             material.SetDirty();
-            material.CreateRenderData();
         };
 
         for (std::size_t index = 0;

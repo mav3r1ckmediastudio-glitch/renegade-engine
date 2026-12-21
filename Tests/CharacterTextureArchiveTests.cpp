@@ -4,11 +4,15 @@
 #include "renegade/bridge/PayloadDigest.h"
 #include "renegade/bridge/StudioSession.h"
 
+#include "../EngineBridge/src/WisceneEmbeddedResources.h"
+
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
+#include <unordered_set>
 
 namespace b = renegade::bridge;
 namespace fs = std::filesystem;
@@ -54,12 +58,58 @@ namespace
         scene.materials.Create(material).textures[0].name = texture.generic_u8string();
         return material;
     }
+
+    void CheckEnvironmentArchive(const fs::path& root)
+    {
+        // No character metadata and no loose fallback files. Look inside
+        // each output archive so a resource cache hit cannot hide data loss.
+        using namespace wi::resourcemanager;
+        const auto prior = GetMode();
+        auto scene = std::make_unique<wi::scene::Scene>();
+        const auto wall = AddMesh(*scene, scene->Entity_CreateTransform("Building"), "wall.tga");
+        auto& albedo = scene->materials.GetComponent(wall)->textures[0];
+        const auto pixels = Image(97);
+        const std::vector<uint8_t> wav = {
+            'R','I','F','F', 40,0,0,0, 'W','A','V','E', 'f','m','t',' ',
+            16,0,0,0, 1,0, 1,0, 64,31,0,0, 64,31,0,0, 1,0, 8,0,
+            'd','a','t','a', 4,0,0,0, 124,128,132,128 };
+        const auto flags = Flags::IMPORT_DELAY | Flags::IMPORT_RETAIN_FILEDATA;
+        albedo.resource = Load(albedo.name, flags, pixels.data(), pixels.size());
+        auto& sound = scene->sounds.Create(wi::ecs::CreateEntity());
+        sound.filename = "bell.wav";
+        sound.soundResource = Load(sound.filename, flags, wav.data(), wav.size());
+        Check(albedo.resource.IsValid() && sound.soundResource.IsValid(), "Invalid environment fixture");
+        for (const auto initial : {Mode::NO_EMBEDDING, Mode::NO_EMBEDDING, Mode::EMBED_FILE_DATA})
+        {
+            SetMode(initial);
+            wi::Archive archive;
+            archive.SetCompressionEnabled(true);
+            std::string error;
+            Check(b::SerializeCharacterTextures(*scene, archive, false, error), error);
+            Check(GetMode() == initial, "Level save leaked its resource mode");
+            const auto file = (root / "Environment.wiscene").generic_u8string();
+            Check(archive.SaveFile(file), "Could not write environment archive");
+            wi::Archive reader(file, true, false);
+            std::unordered_set<std::string> names;
+            Check(reader.IsOpen() && b::ReadWisceneEmbeddedNames(reader.GetData(), reader.GetSize(),
+                reader.GetPos(), reader.GetVersion(), "", names), "Invalid environment resource table");
+            Check(names.size() == 2 && names.count("wall.tga") && names.count("bell.wav"),
+                "Level without characters lost embedded texture or audio");
+            const auto begin = reader.GetData(), end = begin + reader.GetSize();
+            for (const auto* payload : {&pixels, &wav})
+                Check(std::search(begin, end, payload->begin(), payload->end()) != end,
+                    "Embedded environment data changed");
+        }
+        SetMode(prior);
+    }
 }
 
 int main()
 {
     try {
         Scratch scratch;
+        fs::create_directories(scratch.path);
+        CheckEnvironmentArchive(scratch.path);
         b::StudioSession session;
         auto& scene = session.Scenes().GetScene();
         const auto actor = scene.Entity_CreateTransform("Test NPC");
@@ -131,7 +181,7 @@ int main()
         Check(session.Scenes().LastError().find("color.tga") != std::string::npos, "Missing source diagnostic");
         Check(saved == Bytes(level), "A failed save replaced the last good level");
         Check(wi::resourcemanager::GetMode() == mode, "Save leaked the embedding mode");
-        std::cout << "PASS generated NPC and weapon texture archive regression\n";
+        std::cout << "PASS environment texture, audio, NPC and weapon archive regressions\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
