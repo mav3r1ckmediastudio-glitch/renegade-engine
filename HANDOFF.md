@@ -1,3 +1,106 @@
+# Dialogue and landscape authoring (22 December 2026)
+
+Local candidate `9a206472e99f3bbcc3648b7eb54af49470139aff` on
+`feature/studio-ui-refresh-20261220` follows `8ac47a9681890690bc34105f0eaba45430027746`.
+No push, release, owner scene edits or Wicked pin changes. This separate
+handoff commit changes only HANDOFF.md.
+
+## Changes
+
+- Dialogue presents the conversation and line editor above an interactive
+  preview. The fixed footer contains save, attachment and test actions. New
+  replaces an unedited example. Search reveals folded matches. Advanced starts
+  closed on a new visit. The footer checks for edits on revision changes.
+- New Raise and Lower strokes ease the radial profile before the existing
+  falloff. Smooth and Flatten retain their weights. Terrain shows grid spacing.
+  Soften banks uses the existing linked river command and never runs on load.
+  Selection follows the parent chain. No new terrain samples or save schema.
+- Vegetation puts the brush next to the model picker and shows totals when
+  the prop document changes. The import grid, model settings, recipes and
+  advanced controls are folded. Empty model pickers give a next step.
+
+## Changed files
+
+- `EngineBridge/src/TerrainService.cpp`
+- `Studio/src/DialogueEditorWindow.cpp`
+- `Studio/src/StudioApplication.cpp`
+- `Studio/src/StudioApplication.h`
+- `Studio/src/TerrainBrushGuidance.h`
+- `Studio/src/TerrainInspectorEntity.h`
+- `Studio/src/TerrainInspectorSections.cpp`
+- `Studio/src/TerrainPropPalette.cpp`
+- `Studio/src/WD01Vegetation.cpp`
+- `Tests/TerrainTests.cpp`
+- `docs/ARCHITECTURE.md`
+- `docs/DIALOGUE_EDITOR.md`
+- `docs/FEATURE_MATRIX.csv`
+- `docs/PHASE3_TERRAIN_AUTHORING.md`
+- `docs/TERRAIN_PROPS_CREATOR_GUIDE.md`
+
+## Local evidence
+
+Windows x64 DX12 Release. Reused the existing shadow Ninja tree and pinned
+objects. The changed Studio and bridge files matched the worktree by content.
+Commands below use paths relative to the build, with $repo the checkout.
+The DuneQA scripts and instrumented main are local disposable review aids.
+They are outside production and are not part of the commit.
+
+- `build.cmd` ran `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe Runtime\RenegadeRuntime.exe`.
+  Studio SHA256 `D54010345C2A4727C3A4CEA791BF79A6FD49BC6997C64F02A3675321D5CC950E`.
+  In Studio, `.\RenegadeStudioUiPolicyTests.exe`, the existing
+  `RenegadeEditorPointLookupFocusedTests.exe` probe from the pinned test build
+  and `.\RenegadeStudio.exe dx12 startup-smoke` all exited zero.
+- In DuneQA, `python contracts.py` passed 60 direct checks and two shader
+  contracts in a temporary mirror with the pinned shader files.
+  `python tests.py sync` and `.\make.cmd check suite` built focused executables.
+  Running DialogueTests, DialogueAssetTests, DialogueDisplayTests,
+  DialogueSavePolicyTests, DialogueScriptingTests, TerrainTests,
+  RiverSplineTests, TerrainPropAuthoringTests and TerrainPropPageTests individually
+  returned zero. The scripting test required the RuntimeDialogue object in the
+  temporary link. From Studio, `..\DuneQA\TerrainPropEditTests.exe ..\DuneQA\proof "$repo\Tests\fixtures\terrain-props\Tree.glb"`
+  also passed with its required fixture. TerrainTests covers nominal, narrow,
+  capped and repeated bank requests and river point resolution.
+- From DuneQA, `python qa.py Pine Blank Fresh Stream Cliff` then
+  `.\make.cmd qa Studio\DuneCheck.exe`. For each case below,
+  `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\run.ps1 <label> <project> <frames> 1296 759 [save]`.
+  The native controller used isolated sample project copies, real scene commands,
+  scripted pointer input and PNG captures at 1280 by 720.
+
+  - `talkNew Blank 96`, `talkTestEnd Fresh 132`, `talkAdvEnd Fresh 78`.
+    Verified blank start, unsaved protection, preview choices, restart, search
+    for captain, add reply, Undo/Redo and saved four-line asset with the new
+    reply. Also inspected `talkWide Fresh 40 1936 1119` at the available desktop size.
+  - `groundEnd Town 78`, `bankEnd Stream 192 ... save`,
+    `bankBase Cliff 192 ... save`, `reBankEnd Stream 46`. A 3 by 3 chunk
+    terrain at 1 m spacing and 8 m river width kept 40,401 vertices and 358,506
+    indices. Bank width 2 to 3.65 m, Undo 2, Redo 3.65, reopen linked at 3.65.
+    RMS of axial second height differences across chunk interiors excluding
+    two boundary rings fell from 0.0623918 to 0.0338384 m. This measures
+    slope variation on the test grid, not all shoreline silhouettes.
+  - `woodTryPine Pine 191 ... save`, `reWoodEnd Pine 78`,
+    `reWoodCam Pine 187`, `woodGrassEnd Town 78`, `woodNone Town 78`.
+    Imported ScotsPine from the bundled woodland library. Add, Generate all,
+    paint, Undo/Redo and reopen showed 744 placements. Checked folded groups,
+    PNG grid access and empty-picker button states. Also exercised heather
+    with 772 placements on the preceding iteration.
+- `powershell -ExecutionPolicy RemoteSigned -NoProfile -File .\runtest.ps1 <level>`
+  for Cliff, Stream and Pine launched `RenegadeRuntime.exe dx12 --project <copy>`
+  with startup flow cleared on each copy, RENEGADE_G13E13_FRAMES=240 and
+  RENEGADE_G13E13_PERF_CSV set. All exited zero. Discarding 60 frames,
+  median host times were 13.3543, 13.3536 and 13.3361 ms respectively.
+  The display-paced smoke runs cannot measure uncapped GPU headroom.
+- `git diff --cached --check` passed. Native review images are in the chat.
+
+## Next verification
+
+Independent review of the implementation hash using docs/VERIFICATION_CHECKLIST.md
+is still required. Use a clean pinned build, an isolated populated owner level
+and matched camera, VSync and quality to review sculpt feel, tapered river points
+and performance. The slope suggestion is based on nominal width. Thin or steep
+sections can still show facets. Inspect custom dialogue displays, NPC attachment
+and actual voice playback in Test Game. These checks and packaged export remain
+open. The unrelated embedded texture save issue was outside this pass.
+
 # Physics Lab, navigation and Script Editor (22 December 2026)
 
 Local implementation `43609cee89831e0fbcb87e57c509985b0fba1397` on
