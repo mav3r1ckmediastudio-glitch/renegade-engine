@@ -1,3 +1,72 @@
+# Guided weapon import and player testing (22 December 2026)
+
+Implementation `2aafd7d2664a00c029b178b8ae7f2a78eea15f34` on `feature/studio-ui-refresh-20261220`
+follows `1d1a348fff1f0ce927875baaecdc42c11786578d`. This follow-up
+changes HANDOFF.md only. Local work only. No push, alpha replacement,
+owner project modification or Wicked change.
+
+## Creator workflow
+
+Use Weapon Editor > Import a weapon model and choose hands. The included
+sets fit a separate model using a starting pose and an estimate for
+obvious unit mismatches. The six-step pistol guide covers grip, optional
+support, optional muzzle, fit, firing and Equip & test. Save the level
+after testing to keep the loadout. Independent draft saves, named project
+reopen, portable copies, manual marker placement, animation mapping and
+fine controls remain accessible. Guide me replays the tour. See
+docs/NPC_WEAPON_LOOT_AND_GIBS.md.
+
+## Files changed by the implementation
+
+- `Studio/src/StudioApplication.cpp`
+- `Studio/src/StudioTestGame.cpp`
+- `Studio/src/WeaponEditor/CleanUI.h`
+- `Studio/src/WeaponEditor/EditorHelp.h`
+- `Studio/src/WeaponEditor/FiringPanel.h`
+- `Studio/src/WeaponEditor/MuzzleFlash.h`
+- `Studio/src/WeaponEditor/UpdateWeapon.inc`
+- `Studio/src/WeaponEditor/WeaponMarkers.h`
+- `Studio/src/WeaponEditor/WeaponPublish.inc`
+- `Studio/src/WeaponEditor/WeaponSetupGuide.h`
+- `Studio/src/WeaponEditor/WeaponWorkspace.cpp`
+- `Studio/src/WeaponEditor/WeaponWorkspace.h`
+- `Studio/src/WeaponEditor/WorkspaceSession.inc`
+- `docs/ARCHITECTURE.md`
+- `docs/FEATURE_MATRIX.csv`
+- `docs/NPC_WEAPON_LOOT_AND_GIBS.md`
+
+## Local Windows x64 DX12 verification
+
+Incremental Release build with the private stock content and the isolated
+Ninja build tree on DESIGN. Commands below are relative to the local
+QuillQA harness unless specified otherwise. QA instrumentation, fixtures
+and licensed assets are outside the repository.
+
+- `make.cmd stock Studio\\RenegadeStudio.exe Runtime\\RenegadeRuntime.exe suite Studio\\RenegadeStudioUiPolicyTests.exe` returned 0. Existing SupportGrip numeric conversion warnings remain.
+- `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\\check.ps1` passed input persistence, equipment, inventory UI, runtime projectile and assembly settings tests, Studio UI policy, EditorPointLookupWorkProbe and 62/62 contracts.
+- From the Studio output folder `RenegadeStudio.exe dx12 startup-smoke` exited 0.
+- `python qa.py EaseFinal`, `python easeqa.py`, `make.cmd qa Studio\\QuillCheck.exe`, then `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\\run.ps1 finalwalk EaseFinal 1150 1296 759 no` ran a private copy of a separate FBX through the editor. The harness supplies a filename and confirmation responses, drives native widgets with simulated pen input, and records the actual scene. The missed grip retry, marker, suggested scale, hand fit, forward muzzle and shot preview were exercised. The requested and equipped IDs matched. Undo cleared the assignment and Redo restored it. The real Test Game snapshot launched the normal Runtime for 180 measured frames. The Studio process exited 0. A trailing optional log read in the outer diagnostic wrapper returned 1 when the error file was absent.
+- `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\\easeplay.ps1 Ease03` loaded a serialized level with no equipment override. Runtime input traces showed two accepted hitscan requests at damage 10, ammo 15 to 14 to 13, then 15 after reload. `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\\prod.ps1 Ease03` ran the same equipped scene with the unmodified Runtime for 240 frames and exited 0.
+- The 1280 x 720 runs named01 and draft01 saved and reopened a named project weapon and separate draft with the same muzzle, magazine and firing values. cancel01 declined replacement of another primary. The assignment path did not run. The stock SG553 and knife opened. A mixed-unit standalone test GLB changed from 28.3 m to 0.283 m. An assembled test GLB initially faced away from the camera. The corrected assembly04 run framed it, detected the view direction and matched nine actions including Idle, Fire and Reload. The two mapping controls now render above the background. The last changes after finalwalk concern the assembled/custom camera, mapping widget order and its help.
+- `git diff --check` passed.
+
+## Limits and next verification
+
+File picker and modal responses were automated. No independent beginner
+test, clean build, full custom rig matrix, hosted CI or packaged game
+release verification is claimed. Initial publication of large animated
+weapons is synchronous and can take tens of seconds. Estimates assume
+upright models. The deliberately re-exported skinned GLB showed a
+displaced slide despite corrected overall scale. Its slide had a bind scale\nof 100 and an Idle scale of 1. Automatic scaling does not rewrite animation\ntracks. Check original multi-part
+imports, skinning and source clip transforms before approving those
+assets. The sample project test HUD also reports pre-existing missing
+bindings.
+
+Have a different reviewer use docs/VERIFICATION_CHECKLIST.md against the
+implementation commit. Check a cold packaged launch, physical input,
+custom wrists and multi-barrel rigs, NPC cues, save and reopen, existing
+off-hand conflicts and Build Game. Keep release verification open.
+
 # Weapon Editor firing controls (22 December 2026)
 
 Local implementation `f078786917b63d364caf69b4bc30bdb100d65218` on
