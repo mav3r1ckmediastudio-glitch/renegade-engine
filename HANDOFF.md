@@ -1,3 +1,45 @@
+# Studio workflow update for review (22 December 2026)
+
+Review candidate `8039633c51ea4a46320a058b3b2711c48da9b9f5` includes the complete
+Studio, editor systems and weapon work from 20 to 22 December. Its base is
+`bd25930e5f9888f342952a7166a7a637c8ccde14`. This follow-up changes only
+`HANDOFF.md`. The 43 review commits retain the original order. Private fixture
+names have been generalised and commit references in the notes point to
+their review counterparts. Historical local checks used the corresponding
+local sources. No project scenes, private assets or QA executables are included.
+
+## Scope and review checks
+
+- Run `git diff --name-status bd25930..8039633` for the complete list of 184
+  files across Studio, EngineBridge, Runtime, ScreenRenderer, tests, particle
+  assets, build and packaging tools, and documentation.
+- `git diff --check bd25930..8039633` passed. For all 43 pairs,
+  `git diff --name-only <local-revision> <review-revision>` showed differences
+  only within this handoff, `docs/ARCHITECTURE.md`, `docs/FEATURE_MATRIX.csv`
+  and `docs/Renegade-Scene-Save-Issue.md`. All other tracked files, including
+  the engine pins, matched. The CSV has 116 distinct feature IDs and 16
+  fields per row.
+- Exported `git archive --format=tar 8039633` and supplied the two shader
+  inputs for the sky checks from Wicked Engine at the pinned `82557d4`.
+  Ran `cmake -DRENEGADE_SOURCE_DIR=<export> -P <contract>` for every
+  `Tests/*SourceContract.cmake` in that export. All 62 passed.
+- `cmake -DRENEGADE_PARTICLE_ROOT=<studio>/Content/Particles -P cmake/VerifyParticleStarters.cmake`
+  verified eight starter effects and 62 files in the local Studio staging area.
+- Ran the existing Windows binaries `Phase6Gate2InputTests.exe`,
+  `EquipmentAssetTests.exe`, `InventoryUiInputPolicyTests.exe`,
+  `RuntimeProjectileSessionTests.exe`, `FirstPersonAssemblySettingsTests.exe`,
+  `RenegadeStudioUiPolicyTests.exe` and `RenegadeEditorPointLookupFocusedTests.exe`
+  with isolated application settings. All seven exited 0.
+
+## Outstanding review
+
+Check clean Windows x64 builds and independent verification on the PR head.
+Exercise scene save and reload on disposable copies, weapon import through
+live play with both triggers and a shared magazine, and the packaged starter
+libraries. Existing local evidence and limitations follow. Character scaling,
+retargeting and patrol behaviour remain separate issues. No character
+workflow fix or release sign-off is claimed here.
+
 # Weapon Editor shot setup (22 December 2026)
 
 Implementation `ab6f29b794e4f433b537416d15e85d84658ba684` on `feature/weapon-shot-setup` follows
