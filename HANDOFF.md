@@ -1,3 +1,114 @@
+# Weapon Editor firing controls (22 December 2026)
+
+Local implementation `f078786917b63d364caf69b4bc30bdb100d65218` on
+`feature/studio-ui-refresh-20261220` follows `f9c4b3420bd06f9322a712306bc1718a5013086b`.
+This follow-up changes HANDOFF.md only. No push, alpha replacement,
+owner project edit or Wicked change.
+
+## Scope
+
+- Open a player firearm and choose **Firing**. Primary supports single and
+  automatic fire. Alt fire defaults off and fires once per press with V
+  by default. Rebind through the project input map. Right mouse still aims
+  where the weapon has a sight track. Both triggers use the same magazine.
+- Configure hitscan damage and range or select a travelling projectile per
+  shot. Barrel choice and release markers follow the selected tab. Adjust
+  capacity, minimum interval and partial reloads on Magazine.
+- Saved setups keep pending edits. Save changes updates linked equipment.
+  Staged updates validate both old and new dependencies, including removal
+  of an alternate projectile. The preview frames the restored fit, leaves
+  recoil space and clears the shot path when changing tabs. See
+  docs/NPC_WEAPON_LOOT_AND_GIBS.md and docs/ARCHITECTURE.md.
+
+## Changed files
+
+- `EngineBridge/include/renegade/bridge/GameplayInputService.h`
+- `EngineBridge/include/renegade/bridge/PlayerViewAnimation.h`
+- `EngineBridge/src/GameplayInputService.cpp`
+- `Runtime/src/RuntimeApplication.cpp`
+- `Runtime/src/RuntimeEquipmentLoadout.h`
+- `Studio/src/WeaponEditor/CasingPreview.h`
+- `Studio/src/WeaponEditor/CleanUI.h`
+- `Studio/src/WeaponEditor/FiringPanel.h`
+- `Studio/src/WeaponEditor/UpdateWeapon.inc`
+- `Studio/src/WeaponEditor/WeaponMarkers.h`
+- `Studio/src/WeaponEditor/WeaponPublish.inc`
+- `Studio/src/WeaponEditor/WeaponSetupGuide.h`
+- `Studio/src/WeaponEditor/WeaponWorkspace.cpp`
+- `Tests/EquipmentAssetTests.cpp`
+- `Tests/Phase6Gate2InputTests.cpp`
+- `docs/ARCHITECTURE.md`
+- `docs/FEATURE_MATRIX.csv`
+- `docs/NPC_WEAPON_LOOT_AND_GIBS.md`
+
+## Verification on DESIGN
+
+Windows x64 DX12 Release in the existing incremental Ninja build. The local
+QuillQA working folder holds separate test drivers, logs and disposable
+projects. No private stock files or instrumented executables are in Git.
+All 15 changed source and test files matched the checkout at commit time.
+
+- In QuillQA, `python build.py` prepared the shadow build. The Studio
+  sources in the build tree and changed bridge headers matched the checkout.
+  `.\make.cmd stock Studio\RenegadeStudio.exe Runtime\RenegadeRuntime.exe suite Studio\RenegadeStudioUiPolicyTests.exe`
+  returned 0. Studio SHA256 `B8384ADC8C8226CD80E27127E34DC2F9ABD8A5E675D6E00D4720D34F08349616`.
+  Runtime SHA256 `0A473EC6E0B09E674D0F1586D5DB2FDE7329EB064A1D3562A68E3C38DBA0D2BF`.
+  From Studio, `.\RenegadeStudio.exe dx12 startup-smoke` exited 0.
+- `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\check.ps1`
+  passed Phase6Gate2InputTests, EquipmentAssetTests, InventoryUiInputPolicyTests,
+  RuntimeProjectileSessionTests, FirstPersonAssemblySettingsTests, Studio UI
+  policy, the existing EditorPointLookupWorkProbe executable and 62 of 62 source
+  contracts (60 direct, two with mirrored pinned shader inputs).
+- Editor test build used `python verify.py`, `.\make.cmd qa Studio\QuillCheck.exe`
+  and `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\finalcheck.ps1`.
+  The driver enters the native workspace via the preset choice, taps controls
+  with pen input and supplies numbers via the field callback. The linked
+  save test calls the same updater as Save changes. All five final sessions
+  exited 0. Inspected 1280 x 720 captures including pistolFix79, pistolFix102,
+  pistolFix130, rifleFix79 and offFix79. The M9 shot created a travelling
+  visual and the SG553 created a hitscan trail. Switching tabs cleared both.
+  The disabled M9 and stock SG553 reopened with no alternate projectile.
+  The earlier editOne and editTwo runs rejected negative and fractional
+  capacities, retained the equipment ID, saved 17 then 19 rounds and reused
+  the fitted model on the second save. The M9 project showed its Z override.
+- `python trace.py`, `python exercise.py` and `.\make.cmd rt Runtime\QuillPlayer.exe`
+  built the instrumented Runtime driver. QuillQA's `rt.ps1 Pistol` and
+  `rt.ps1 Gallery` drove primary, alternate and primary attacks for 650
+  frames. The M9 fired 12 damage at 80 m, launched its saved projectile and
+  returned to primary. SG553 fired 10/100 m, 42/35 m and 10/100 m. Both
+  counted down from 24 to 21. The exported and reinstalled M9 fired the
+  remapped projectile from the sight pose in `exercise.ps1 Pistol` with
+  USE_COPY set to its new equipment ID. Holding primary repeated and the
+  partial reload was suppressed when disabled.
+- `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\exercise.ps1 Barrel`
+  and `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\offplay.ps1`
+  checked the single-shot M9 with alternate fire on and off. At frames 444
+  and 446 the sight remained active. Enabled consumed 18 to 17 rounds,
+  disabled held at 18. A held primary shot consumed one round. Partial
+  reload restored 19. Production `prod.ps1` launched the ordinary
+  `RenegadeRuntime.exe dx12 --project $f` against the generated equipped
+  scenes with startup flow cleared. All four production launches exited 0
+  after 240 frames. The recorded shots use injected input in the separate
+  test executable. Duplicate run copies were pruned after byte comparison,
+  retaining the scene overrides and logs.
+- `git diff --cached --check` passed.
+
+## Remaining review
+
+An earlier fresh-project QuillCheck launch faulted with 0xc0000005 in
+nvwgf2umx.dll before the weapon probe started. A retry and a fresh SG553
+installation passed. No root cause established. The copied sample project
+test menu also reports an unrelated unconnected Story Flow button.
+The first disable test exposed the missing old projectile during staging.
+The fix passed disableFix and offFix, including Runtime input checks.
+The private SG553 has no AimIn pair. The M9 proved aimed fire.
+
+Have a different reviewer verify the implementation commit with
+docs/VERIFICATION_CHECKLIST.md. Repeat cold project opens, use physical
+mouse and keyboard through Test Game, verify the guided workflow including
+a custom multi-barrel setup and check a clean packaged Build Game.
+No clean build, hosted CI, distribution or release gate claim.
+
 # Stock vegetation thumbnail brush (22 December 2026)
 
 Local candidate `0255d2f041d9ca8e764f4cac6f09702617b4a2fe` on
