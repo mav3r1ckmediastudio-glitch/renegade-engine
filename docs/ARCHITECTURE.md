@@ -1,5 +1,17 @@
 # Architecture
 
+## Mixed stock vegetation (22 December 2026)
+
+- Studio has a stock brush selection and a separate edit target within it.
+  Only the active plant supplies or receives settings. Thumbnail previews
+  use bundled sheet crops. Selection prepares the corresponding project
+  atlas through the existing verified import path.
+- Studio holds the selected atlases fixed for a gesture. The bridge validates
+  the mix, interpolates the path once and shares each chunk footprint across
+  the selected layers. One history command covers all touched layers.
+  Existing per-plant profiles and masks persist without a format change.
+  Custom retains its single replacement atlas. Erase clears all species.
+
 ## Dialogue and landscape authoring (22 December 2026)
 
 - Dialogue keeps one conversation outline and the native embedded player

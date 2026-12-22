@@ -305,7 +305,16 @@ void StudioRenderPath::LayoutTerrainSections()
             }
             if (tile%4) y+=64;
             tile=0;
-            const float height=(widget==&riverFlowStatus_||widget==&terrainRiverStatus_||widget==&terrainStrokeDiagnostic_||i==11)?40.f:(i==15 && widget==rows[15].back()?54.f:28.f);
+            if (i==12 && row+1<rows[i].size() &&
+                std::string_view(widget->GetWidgetTypeName())=="GrassPairStart")
+            {
+                const float half=(width-30)/2;
+                Place(*widget,36,y,half);
+                Place(*rows[i][++row],42+half,y,half);
+                y+=34;
+                continue;
+            }
+            const float height=(widget==&riverFlowStatus_||widget==&terrainRiverStatus_||widget==&terrainStrokeDiagnostic_||(i==11 && row==0))?40.f:(i==15 && widget==rows[15].back()?54.f:28.f);
             Place(*widget,36,y,width-24,height);y+=height+6;
         }
         if(tile%4)y+=64;
