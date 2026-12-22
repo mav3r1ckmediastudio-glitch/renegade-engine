@@ -1,14 +1,17 @@
 #include "RenegadeAudioWorkspace.h"
 
 #include "RenegadeStudioChrome.h"
+#include "StudioTheme.h"
+#include "renegade/bridge/AudioClipOverview.h"
 #include "renegade/bridge/AudioService.h"
 #include "renegade/bridge/StudioSession.h"
 
 #include <algorithm>
-#include <array>
+#include <cstdio>
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -17,23 +20,14 @@
 namespace
 {
     namespace fs = std::filesystem;
-    using renegade::studio::RenegadeButton;
+    namespace palette = renegade::studio::theme;
+    using renegade::studio::SceneInspectorButton;
     using renegade::studio::SceneInspectorCheckBox;
     using renegade::studio::SceneInspectorComboBox;
     using renegade::studio::SceneInspectorSlider;
 
-    constexpr float HeaderHeight = 66.0f;
-    constexpr float RowHeight = 30.0f;
-    constexpr float RowGap = 6.0f;
-    constexpr float SectionGap = 12.0f;
-
-    constexpr wi::Color Surface0 = wi::Color(8, 12, 16, 255);
-    constexpr wi::Color Surface1 = wi::Color(12, 18, 22, 255);
-    constexpr wi::Color Border = wi::Color(38, 52, 61, 255);
-    constexpr wi::Color TextStrong = wi::Color(244, 244, 244, 255);
-    constexpr wi::Color TextSecondary = wi::Color(214, 222, 226, 255);
-    constexpr wi::Color Muted = wi::Color(139, 151, 158, 255);
-    constexpr wi::Color Forge = wi::Color(210, 91, 29, 255);
+    constexpr float RowGap = 6.f;
+    constexpr float Footer = 38.f;
     constexpr wi::Color Error = wi::Color(229, 92, 92, 255);
 
     void DrawRect(
@@ -70,6 +64,22 @@ namespace
             wi::Color::Transparent());
         params.bolden = bolden;
         wi::font::Draw(value, params, cmd);
+    }
+
+    std::string FitText(const std::string& text, float width, int size)
+    {
+        wi::font::Params style;
+        style.size = size;
+        if (wi::font::TextWidth(text, style) <= width) return text;
+        auto end = std::min(text.size(), static_cast<std::size_t>(std::max(0.f, width / 3.f)));
+        while (end > 0)
+        {
+            --end;
+            if ((static_cast<unsigned char>(text[end]) & 0xc0) == 0x80) continue;
+            const auto value = text.substr(0, end) + "...";
+            if (wi::font::TextWidth(value, style) <= width) return value;
+        }
+        return {};
     }
 
     bool IsInsideProject(
@@ -156,16 +166,31 @@ namespace renegade::studio
         bridge::StudioSession* session = nullptr;
         wi::ecs::Entity selected = wi::ecs::INVALID_ENTITY;
         std::uint64_t sceneRevision = 0;
-        std::string status = "AUDIO // READY";
+        std::uint64_t commandRevision = 0;
+        std::size_t soundCount = 0, nativeSoundCount = 0;
+        std::string status;
         bool statusError = false;
-        std::string sourceFileDisplay = "NO SOUND SOURCE SELECTED";
         std::vector<wi::gui::Widget*> controls;
-
-        RenegadeButton addGlobal;
-        RenegadeButton addSource;
-        RenegadeButton chooseAudio;
-        RenegadeButton previewPlay;
-        RenegadeButton previewStop;
+        std::vector<wi::gui::Widget*> visible;
+        enum class Section { None, Advanced, Mixer };
+        Section section = Section::None;
+        SceneInspectorButton addGlobal, addSource, chooseAudio, previewPlay, previewStop;
+        SceneInspectorButton advanced, mixer;
+        SceneInspectorComboBox sources;
+        bool sourceSelected = false, global = false, ready = false;
+        bool rebuildList = true;
+        float scroll = 0, maxScroll = 0, cardY = 0, cardHeight = 0, mixY = 0;
+        std::string sourceFileDisplay, sourcePath, summary;
+        bridge::AudioClipOverview waveform;
+        // FileDialog completes on a worker. The dialog owns only the result,
+        // never a pointer to a workspace or an editable scene.
+        struct FileChoice
+        {
+            std::mutex mutex;
+            std::string path;
+            bool finished = false;
+        };
+        std::shared_ptr<FileChoice> dialog;
         SceneInspectorCheckBox playOnStart;
         SceneInspectorCheckBox looped;
         SceneInspectorCheckBox spatial;
@@ -173,7 +198,6 @@ namespace renegade::studio
         SceneInspectorSlider sourceVolume;
         SceneInspectorComboBox sourceBus;
 
-        float mixHeadingY = 0;
         SceneInspectorSlider masterVolume;
         SceneInspectorSlider sfxVolume;
         SceneInspectorSlider musicVolume;
@@ -214,13 +238,46 @@ namespace renegade::studio
             previewResource = {};
         }
 
+        void ResetSelection()
+        {
+            StopPreview();
+            dialog.reset();
+            section = Section::None;
+            scroll = 0;
+            ready = false;
+            sourcePath.clear();
+            sourceFileDisplay.clear();
+            waveform = {};
+            summary.clear();
+            refreshPending = true;
+            SetStatus({});
+        }
+
+        void SelectSource(wi::ecs::Entity entity)
+        {
+            if (!session || !bridge::IsRenegadeSoundSource(*Scene(), entity)) return;
+            ResetSelection();
+            selected = entity;
+            rebuildList = true;
+            session->Selection().Select(entity);
+        }
+
+        void Toggle(Section next)
+        {
+            section = section == next ? Section::None : next;
+            if (section == Section::Mixer) StopPreview();
+            scroll = 0;
+            refreshPending = true;
+            if (!previewInstance.IsValid()) SetStatus({});
+        }
+
         void CreateSpatialSound()
         {
             if (session == nullptr)
                 session = bridge::StudioSession::Current();
             if (session == nullptr || !session->Projects().HasProject())
             {
-                SetStatus("AUDIO // OPEN A PROJECT FIRST", true);
+                SetStatus("Open a project to add sounds.", true);
                 return;
             }
 
@@ -241,14 +298,12 @@ namespace renegade::studio
             auto* createdCommand = command.get();
             if (!session->Commands().Execute(std::move(command)))
             {
-                SetStatus("AUDIO // 3D SOUND CREATION FAILED", true);
+                SetStatus("Could not create a 3D sound.", true);
                 return;
             }
 
-            selected = createdCommand->CreatedEntity();
-            session->Selection().Select(selected);
-            refreshPending = true;
-            SetStatus("3D SOUND // CREATED // USE GIZMO TO MOVE // CHOOSE AUDIO ASSET");
+            SelectSource(createdCommand->CreatedEntity());
+            SetStatus("Move the sound with the gizmo. Choose a clip to play.");
         }
 
         void CreateGlobalSound()
@@ -257,7 +312,7 @@ namespace renegade::studio
                 session = bridge::StudioSession::Current();
             if (session == nullptr || !session->Projects().HasProject())
             {
-                SetStatus("AUDIO // OPEN A PROJECT FIRST", true);
+                SetStatus("Open a project to add sounds.", true);
                 return;
             }
 
@@ -276,14 +331,12 @@ namespace renegade::studio
             auto* createdCommand = command.get();
             if (!session->Commands().Execute(std::move(command)))
             {
-                SetStatus("AUDIO // GLOBAL SOUND CREATION FAILED", true);
+                SetStatus("Could not create a global sound.", true);
                 return;
             }
 
-            selected = createdCommand->CreatedEntity();
-            session->Selection().Select(selected);
-            refreshPending = true;
-            SetStatus("GLOBAL SOUND // CREATED // CHOOSE AUDIO ASSET");
+            SelectSource(createdCommand->CreatedEntity());
+            SetStatus("Choose a clip to play throughout the scene.");
         }
 
         void StartPreview()
@@ -295,7 +348,7 @@ namespace renegade::studio
             if (sound == nullptr || !sound->soundResource.IsValid() ||
                 !sound->soundinstance.IsValid())
             {
-                SetStatus("PREVIEW // AUDIO INSTANCE IS NOT READY", true);
+                SetStatus("Choose a playable clip first.", true);
                 return;
             }
 
@@ -307,7 +360,7 @@ namespace renegade::studio
             if (!wi::audio::CreateSoundInstance(
                     &sound->soundResource.GetSound(), &instance))
             {
-                SetStatus("PREVIEW // WICKED COULD NOT CREATE INSTANCE", true);
+                SetStatus("Cannot preview this clip. Check the audio output.", true);
                 return;
             }
 
@@ -315,7 +368,7 @@ namespace renegade::studio
             previewInstance = std::move(instance);
             wi::audio::SetVolume(sound->volume, &previewInstance);
             wi::audio::Play(&previewInstance);
-            SetStatus("PREVIEW // PLAYING // 2D AUDITION");
+            SetStatus("Playing once in 2D.");
         }
 
         template <typename Command, typename... Args>
@@ -336,7 +389,6 @@ namespace renegade::studio
             auto* scene = Scene();
             if (scene == nullptr || !SelectedIsSource())
                 return;
-            StopPreview();
             const auto before = bridge::CaptureSoundSource(*scene, selected);
             auto after = before;
             edit(after);
@@ -344,7 +396,10 @@ namespace renegade::studio
             if (ExecuteCommand<bridge::SetSoundSourceCommand>(
                     *scene, selected, before, after))
             {
-                SetStatus("SOUND SOURCE // APPLIED");
+                rebuildList |= before.spatial != after.spatial;
+                if (previewInstance.IsValid())
+                    wi::audio::SetVolume(after.volume, &previewInstance);
+                SetStatus("Sound settings updated.");
             }
         }
 
@@ -361,34 +416,46 @@ namespace renegade::studio
             if (ExecuteCommand<bridge::SetSceneAudioMixCommand>(
                     *scene, before, after))
             {
-                SetStatus("SCENE MIX // APPLIED");
+                SetStatus("Scene mix updated.");
             }
         }
 
         void CreateControls()
         {
+            sources.Create("Scene sounds");
+            sources.SetMaxVisibleItemCount(7);
+            sources.SetRenderTextSize(12);
+            sources.SetTooltip("Select a global or positional sound in this scene.");
+            sources.OnSelect([this](const wi::gui::EventArgs& args)
+            {
+                if (args.userdata != wi::ecs::INVALID_ENTITY) SelectSource(args.userdata);
+            });
+            advanced.Create("Advanced sound settings");
+            advanced.OnClick([this](const wi::gui::EventArgs&) { Toggle(Section::Advanced); });
+            mixer.Create("Scene mix");
+            mixer.OnClick([this](const wi::gui::EventArgs&) { Toggle(Section::Mixer); });
             addGlobal.Create("Gate 3 Add Global Sound");
-            addGlobal.SetText("ADD GLOBAL SOUND");
-            addGlobal.SetRenderTextSize(10);
+            addGlobal.SetText("Add global sound");
+            addGlobal.SetRenderTextSize(12);
             addGlobal.SetTooltip(
-                "Create a level-wide 2D sound immediately. It is not placed in the viewport; assign WAV/OGG audio in the Inspector and choose MUSIC or AMBIENCE as needed.");
+                "Add music or ambience heard throughout the scene.");
             addGlobal.OnClick([this](const wi::gui::EventArgs&)
             {
                 CreateGlobalSound();
             });
 
             addSource.Create("Gate 3 Add Sound Source");
-            addSource.SetText("ADD 3D SOUND");
-            addSource.SetRenderTextSize(10);
+            addSource.SetText("Add 3D sound");
+            addSource.SetRenderTextSize(12);
             addSource.SetTooltip(
-                "Create a spatial sound five metres in front of the editor camera, then move it with the gizmo and assign WAV/OGG audio in the Inspector.");
+                "Place a sound five metres ahead. Move it with the gizmo.");
             addSource.OnClick([this](const wi::gui::EventArgs&)
             {
                 CreateSpatialSound();
             });
 
             chooseAudio.Create("Gate 3 Choose Audio");
-            chooseAudio.SetText("AUDIO ASSET...");
+            chooseAudio.SetText("Choose clip");
             chooseAudio.SetRenderTextSize(11);
             chooseAudio.OnClick([this](const wi::gui::EventArgs&)
             {
@@ -396,41 +463,41 @@ namespace renegade::studio
             });
 
             previewPlay.Create("Gate 3 Audio Preview Play");
-            previewPlay.SetText("PREVIEW PLAY");
-            previewPlay.SetRenderTextSize(10);
+            previewPlay.SetText("Preview");
+            previewPlay.SetRenderTextSize(12);
             previewPlay.OnClick([this](const wi::gui::EventArgs&)
             {
                 StartPreview();
             });
 
             previewStop.Create("Gate 3 Audio Preview Stop");
-            previewStop.SetText("STOP");
-            previewStop.SetRenderTextSize(10);
+            previewStop.SetText("Stop");
+            previewStop.SetRenderTextSize(12);
             previewStop.OnClick([this](const wi::gui::EventArgs&)
             {
                 StopPreview();
-                SetStatus("PREVIEW // STOPPED");
+                SetStatus("Preview stopped.");
             });
 
-            playOnStart.Create("Play on start: ");
+            playOnStart.Create("Play on start");
             playOnStart.OnClick([this](const wi::gui::EventArgs& args)
             {
                 EditSource([&](bridge::SoundSourceState& state)
                 { state.playOnStart = args.bValue; });
             });
-            looped.Create("Loop: ");
+            looped.Create("Loop");
             looped.OnClick([this](const wi::gui::EventArgs& args)
             {
                 EditSource([&](bridge::SoundSourceState& state)
                 { state.looped = args.bValue; });
             });
-            spatial.Create("Spatial 3D: ");
+            spatial.Create("Spatial 3D");
             spatial.OnClick([this](const wi::gui::EventArgs& args)
             {
                 EditSource([&](bridge::SoundSourceState& state)
                 { state.spatial = args.bValue; });
             });
-            reverb.Create("Reverb send: ");
+            reverb.Create("Reverb");
             reverb.OnClick([this](const wi::gui::EventArgs& args)
             {
                 EditSource([&](bridge::SoundSourceState& state)
@@ -438,7 +505,11 @@ namespace renegade::studio
             });
 
             sourceVolume.Create(0.0f, 1.0f, 1.0f, 1000.0f,
-                "Gate 3 Source Volume", "SOURCE VOLUME");
+                "Gate 3 Source Volume", "Volume");
+            sourceVolume.OnValuePreview([this](float value)
+            {
+                if (previewInstance.IsValid()) wi::audio::SetVolume(value, &previewInstance);
+            });
             sourceVolume.OnValueCommitted([this](const float value)
             {
                 EditSource([&](bridge::SoundSourceState& state)
@@ -446,10 +517,10 @@ namespace renegade::studio
             });
 
             sourceBus.Create("Gate 3 Audio Bus");
-            sourceBus.AddItem("USE // SFX", static_cast<std::uint64_t>(bridge::AudioBus::SoundEffect));
-            sourceBus.AddItem("USE // MUSIC", static_cast<std::uint64_t>(bridge::AudioBus::Music));
-            sourceBus.AddItem("USE // AMBIENCE", static_cast<std::uint64_t>(bridge::AudioBus::Ambience));
-            sourceBus.AddItem("USE // VOICE", static_cast<std::uint64_t>(bridge::AudioBus::Voice));
+            sourceBus.AddItem("Output   /   Effects", static_cast<std::uint64_t>(bridge::AudioBus::SoundEffect));
+            sourceBus.AddItem("Output   /   Music", static_cast<std::uint64_t>(bridge::AudioBus::Music));
+            sourceBus.AddItem("Output   /   Ambience", static_cast<std::uint64_t>(bridge::AudioBus::Ambience));
+            sourceBus.AddItem("Output   /   Voice", static_cast<std::uint64_t>(bridge::AudioBus::Voice));
             sourceBus.OnSelect([this](const wi::gui::EventArgs& args)
             {
                 EditSource([&](bridge::SoundSourceState& state)
@@ -470,15 +541,15 @@ namespace renegade::studio
                         { edit(state, value); });
                     });
             };
-            makeMixSlider(masterVolume, "Gate 3 Master Volume", "MASTER",
+            makeMixSlider(masterVolume, "Gate 3 Master Volume", "Master",
                 [](bridge::SceneAudioMixState& s, float v) { s.masterVolume = v; });
-            makeMixSlider(sfxVolume, "Gate 3 SFX Volume", "SFX",
+            makeMixSlider(sfxVolume, "Gate 3 SFX Volume", "Effects",
                 [](bridge::SceneAudioMixState& s, float v) { s.soundEffectVolume = v; });
-            makeMixSlider(musicVolume, "Gate 3 Music Volume", "MUSIC",
+            makeMixSlider(musicVolume, "Gate 3 Music Volume", "Music",
                 [](bridge::SceneAudioMixState& s, float v) { s.musicVolume = v; });
-            makeMixSlider(ambienceVolume, "Gate 3 Ambience Volume", "AMBIENCE",
+            makeMixSlider(ambienceVolume, "Gate 3 Ambience Volume", "Ambience",
                 [](bridge::SceneAudioMixState& s, float v) { s.ambienceVolume = v; });
-            makeMixSlider(voiceVolume, "Gate 3 Voice Volume", "VOICE",
+            makeMixSlider(voiceVolume, "Gate 3 Voice Volume", "Voice",
                 [](bridge::SceneAudioMixState& s, float v) { s.voiceVolume = v; });
 
             reverbPreset.Create("Gate 3 Reverb Preset");
@@ -487,7 +558,7 @@ namespace renegade::studio
                 ++value)
             {
                 const auto preset = static_cast<wi::audio::REVERB_PRESET>(value);
-                reverbPreset.AddItem(ReverbName(preset), static_cast<std::uint64_t>(value));
+                reverbPreset.AddItem(std::string("Reverb  /  ") + ReverbName(preset), static_cast<std::uint64_t>(value));
             }
             reverbPreset.OnSelect([this](const wi::gui::EventArgs& args)
             {
@@ -498,8 +569,15 @@ namespace renegade::studio
                 });
             });
 
+            sourceBus.SetTooltip("Choose which slider in Scene mix controls this sound.");
+            reverb.SetTooltip("Send this sound to the room preset in Scene mix.");
+            reverbPreset.SetTooltip("Shared room preset for all sounds with Reverb enabled.");
+            reverbPreset.SetMaxVisibleItemCount(6);
+            previewPlay.SetTooltip("Listen once in 2D. Use Test Game to check the sound in the scene.");
+            chooseAudio.SetTooltip("Choose a WAV or OGG. External clips are copied into Content/Audio.");
             controls = {
-                &addGlobal, &addSource, &chooseAudio, &previewPlay, &previewStop,
+                &addGlobal, &addSource, &sources, &advanced, &mixer,
+                &chooseAudio, &previewPlay, &previewStop,
                 &playOnStart, &looped, &spatial, &reverb,
                 &sourceVolume, &sourceBus,
                 &masterVolume, &sfxVolume, &musicVolume,
@@ -514,19 +592,34 @@ namespace renegade::studio
         {
             if (session == nullptr || !session->Projects().HasProject())
             {
-                SetStatus("AUDIO // OPEN A PROJECT FIRST", true);
+                SetStatus("Open a project to add sounds.", true);
                 return;
             }
 
             wi::helper::FileDialogParams params;
             params.type = wi::helper::FileDialogParams::OPEN;
             params.extensions = {"wav", "ogg"};
-            wi::helper::FileDialog(
-                params,
-                [this](const std::string& selectedPath)
-                {
-                    ImportAudio(selectedPath);
-                });
+            dialog = std::make_shared<FileChoice>();
+            wi::helper::FileDialog(params, [choice = dialog](const std::string& path)
+            {
+                std::lock_guard<std::mutex> lock(choice->mutex);
+                choice->path = path;
+                choice->finished = true;
+            });
+        }
+
+        void FinishDialog()
+        {
+            auto choice = dialog;
+            if (!choice) return;
+            std::string path;
+            {
+                std::lock_guard<std::mutex> lock(choice->mutex);
+                if (!choice->finished) return;
+                path = std::move(choice->path);
+            }
+            dialog.reset();
+            if (!path.empty() && SelectedIsSource()) ImportAudio(path);
         }
 
         bool ResolveProjectAudioPath(
@@ -604,85 +697,97 @@ namespace renegade::studio
             if (session == nullptr)
                 return;
 
+            if (!SelectedIsSource()) return;
             StopPreview();
-
             std::string audioPath;
             std::string error;
             if (!ResolveProjectAudioPath(selectedPath, audioPath, error))
             {
-                SetStatus("AUDIO // " + error, true);
+                SetStatus(error, true);
                 return;
             }
 
             auto& scene = session->Scenes().GetScene();
-            if (!SelectedIsSource())
-            {
-                SetStatus("AUDIO // SELECT A SOUND SOURCE FIRST", true);
-                return;
-            }
             const auto before = bridge::CaptureSoundSource(scene, selected);
             auto after = before;
             after.filename = audioPath;
             if (ExecuteCommand<bridge::SetSoundSourceCommand>(
                     scene, selected, before, after))
             {
-                SetStatus("SOUND SOURCE // AUDIO ASSET ASSIGNED");
+                rebuildList = true;
+                SetStatus("Clip assigned. Preview plays once in 2D.");
             }
+            else if (audioPath != before.filename)
+                SetStatus("Could not assign the clip. The original is unchanged.", true);
+        }
+
+        void ListSources()
+        {
+            sources.ClearItems();
+            soundCount = 0;
+            auto* scene = Scene();
+            nativeSoundCount = scene ? scene->sounds.GetCount() : 0;
+            if (scene)
+            {
+                for (std::size_t i = 0; i < nativeSoundCount; ++i)
+                {
+                    const auto id = scene->sounds.GetEntity(i);
+                    if (!bridge::IsRenegadeSoundSource(*scene, id)) continue;
+                    const auto& sound = scene->sounds[i];
+                    const auto* name = scene->names.GetComponent(id);
+                    const auto title = sound.filename.empty()
+                        ? (name ? name->name : std::string("Unassigned"))
+                        : fs::u8path(sound.filename).stem().generic_u8string();
+                    const char* type = !scene->transforms.Contains(id) ? "Global" :
+                        sound.IsDisable3D() ? "2D" : "3D";
+                    sources.AddItem(std::to_string(++soundCount) + ". " + type + " / " + title, id);
+                }
+            }
+            rebuildList = false;
         }
 
         void Refresh()
         {
-            if (session == nullptr)
-                session = bridge::StudioSession::Current();
-
-            wi::ecs::Entity next = wi::ecs::INVALID_ENTITY;
-            if (session != nullptr && session->Selection().HasSelection())
-                next = session->Selection().SelectedEntity();
-            selected = next;
-
-            const bool sourceSelected = SelectedIsSource();
-            addGlobal.SetVisible(active);
-            addSource.SetVisible(active);
-            chooseAudio.SetVisible(active && sourceSelected);
-            previewPlay.SetVisible(active && sourceSelected);
-            previewStop.SetVisible(active && sourceSelected);
-            playOnStart.SetVisible(active && sourceSelected);
-            looped.SetVisible(active && sourceSelected);
-            spatial.SetVisible(active && sourceSelected);
-            reverb.SetVisible(active && sourceSelected);
-            sourceVolume.SetVisible(active && sourceSelected);
-            sourceBus.SetVisible(active && sourceSelected);
-
-            const bool mixVisible = active && session != nullptr;
-            masterVolume.SetVisible(mixVisible);
-            sfxVolume.SetVisible(mixVisible);
-            musicVolume.SetVisible(mixVisible);
-            ambienceVolume.SetVisible(mixVisible);
-            voiceVolume.SetVisible(mixVisible);
-            reverbPreset.SetVisible(mixVisible);
-
+            sourceSelected = SelectedIsSource();
+            if (rebuildList) ListSources();
+            sources.SetSelectedWithoutCallback(-1);
+            if (sourceSelected) sources.SetSelectedByUserdataWithoutCallback(selected);
             if (sourceSelected)
             {
                 const auto source = bridge::CaptureSoundSource(*Scene(), selected);
-                const bool global2D = !source.spatial &&
-                    !Scene()->transforms.Contains(selected);
-                spatial.SetVisible(active && !global2D);
-                sourceFileDisplay = fs::u8path(source.filename).filename().generic_u8string();
-                if (sourceFileDisplay.empty())
-                    sourceFileDisplay = global2D ? "GLOBAL SOUND // NO AUDIO ASSET" : "NO AUDIO ASSET";
+                global = !Scene()->transforms.Contains(selected);
+                const auto& sound = *Scene()->sounds.GetComponent(selected);
+                const bool playable = sound.soundResource.IsValid() &&
+                    sound.soundResource.GetSound().IsValid() && sound.soundinstance.IsValid();
+                if (sourcePath != source.filename || playable != ready)
+                {
+                    sourcePath = source.filename;
+                    ready = playable;
+                    sourceFileDisplay = fs::u8path(source.filename).filename().generic_u8string();
+                    waveform = ready ? bridge::DescribeAudioClip(sound.soundResource, source.filename) :
+                        bridge::AudioClipOverview{};
+                    summary.clear();
+                    if (waveform.frames)
+                    {
+                        char details[96];
+                        const auto channels = waveform.channels == 1 ? std::string("Mono") :
+                            waveform.channels == 2 ? std::string("Stereo") : std::to_string(waveform.channels) + " ch";
+                        std::snprintf(details, sizeof(details), "%.2f s    /    %s    /    %g kHz",
+                            waveform.Seconds(), channels.c_str(), waveform.sampleRate / 1000.);
+                        summary = details;
+                    }
+                }
+                chooseAudio.SetText(sourcePath.empty() ? "Choose clip" : "Replace clip");
+                chooseAudio.SetAccentOutlineStyle(!ready);
                 playOnStart.SetCheck(source.playOnStart);
                 looped.SetCheck(source.looped);
                 spatial.SetCheck(source.spatial);
                 reverb.SetCheck(source.reverb);
                 sourceVolume.SetValue(source.volume);
                 sourceBus.SetSelectedWithoutCallback(static_cast<int>(source.bus));
+                previewPlay.SetEnabled(ready);
             }
-            else
-            {
-                sourceFileDisplay = "NO SOUND SOURCE SELECTED";
-            }
-
-            if (mixVisible)
+            if (session && section == Section::Mixer)
             {
                 const auto mix = bridge::CaptureSceneAudioMix(*Scene());
                 masterVolume.SetValue(mix.masterVolume);
@@ -690,53 +795,141 @@ namespace renegade::studio
                 musicVolume.SetValue(mix.musicVolume);
                 ambienceVolume.SetValue(mix.ambienceVolume);
                 voiceVolume.SetValue(mix.voiceVolume);
-                reverbPreset.SetSelectedWithoutCallback(
-                    static_cast<int>(mix.reverbPreset));
+                reverbPreset.SetSelectedWithoutCallback(static_cast<int>(mix.reverbPreset));
             }
+            advanced.SetText(section == Section::Advanced ? "-  Advanced" : "+  Advanced");
+            mixer.SetText(section == Section::Mixer ? "-  Scene mix" : "+  Scene mix");
             refreshPending = false;
         }
 
         void Layout()
         {
-            const float x = bounds.x + 12.0f;
-            const float width = std::max(80.0f, bounds.z - 24.0f);
-            float y = bounds.y + HeaderHeight;
-            const auto full = [&](wi::gui::Widget& widget)
+            // Keep the title and message bar fixed. Only fully visible controls
+            // accept input when a short dock needs scrolling.
+            const float x = bounds.x + 12.f;
+            const float w = std::max(1.f, bounds.z - 24.f);
+            const float start = bounds.y + 40.f;
+            const float bottom = bounds.y + bounds.w - Footer;
+            const bool mix = section == Section::Mixer;
+            float y = start - scroll;
+            visible.clear();
+            const auto place = [&](wi::gui::Widget& control, float left, float width, float h)
             {
-                if (!widget.IsVisible()) return;
-                widget.SetPos(XMFLOAT2(x, y));
-                widget.SetSize(XMFLOAT2(width, RowHeight));
-                y += RowHeight + RowGap;
+                if (y < start - .1f || y + h > bottom + .1f) return;
+                visible.push_back(&control);
+                control.SetPos({left, y});
+                control.SetSize({width, h});
             };
-            const auto two = [&](wi::gui::Widget& left, wi::gui::Widget& right)
+            const auto row = [&](wi::gui::Widget& control, float h = 28.f)
             {
-                if (!left.IsVisible() && !right.IsVisible()) return;
-                const float half = (width - RowGap) * 0.5f;
-                left.SetPos(XMFLOAT2(x, y));
-                right.SetPos(XMFLOAT2(x + half + RowGap, y));
-                left.SetSize(XMFLOAT2(half, RowHeight));
-                right.SetSize(XMFLOAT2(half, RowHeight));
-                y += RowHeight + RowGap;
+                place(control, x, w, h);
+                y += h + RowGap;
             };
+            const auto pair = [&](wi::gui::Widget& left, wi::gui::Widget& right, float h = 28.f)
+            {
+                const float half = (w - RowGap) / 2;
+                place(left, x, half, h);
+                place(right, x + half + RowGap, half, h);
+                y += h + RowGap;
+            };
+            pair(addGlobal, addSource, 30);
+            if (soundCount) row(sources);
+            y += 4;
+            cardY = y;
+            cardHeight = 0;
+            if (!mix)
+            {
+                cardHeight = !sourceSelected ? 114.f : ready && waveform.frames ? 106.f : 75.f;
+                y += cardHeight + 8;
+                if (sourceSelected)
+                {
+                    const float choose = std::floor(w * .41f);
+                    const float play = std::floor(w * .31f);
+                    place(chooseAudio, x, choose, 29);
+                    place(previewPlay, x + choose + RowGap, play, 29);
+                    place(previewStop, x + choose + play + 2 * RowGap, w - choose - play - 2 * RowGap, 29);
+                    y += 41;
+                    row(sourceVolume, 32);
+                    pair(playOnStart, looped, 24);
+                    y += 3;
+                }
+            }
+            if (sourceSelected)
+            {
+                row(advanced);
+                if (section == Section::Advanced)
+                {
+                    if (global) row(reverb, 24);
+                    else pair(spatial, reverb, 24);
+                    row(sourceBus);
+                    y += 4;
+                }
+            }
+            row(mixer);
+            mixY = y;
+            if (mix)
+            {
+                y += 24;
+                for (auto* fader : {&masterVolume, &sfxVolume, &musicVolume, &ambienceVolume, &voiceVolume})
+                    row(*fader, 32);
+                y += 6;
+                row(reverbPreset);
+            }
+            maxScroll = std::max(0.f, y + scroll - bottom);
+            if (scroll > maxScroll)
+            {
+                scroll = maxScroll;
+                Layout();
+                return;
+            }
+            for (auto* control : controls)
+            {
+                const bool show = active && std::find(visible.begin(), visible.end(), control) != visible.end();
+                if (control->IsVisible() != show) control->SetVisible(show);
+            }
+        }
 
-            two(addGlobal, addSource);
-            y += SectionGap;
-            full(chooseAudio);
-            two(previewPlay, previewStop);
-            full(playOnStart);
-            two(looped, spatial);
-            full(reverb);
-            full(sourceVolume);
-            full(sourceBus);
-            y += SectionGap;
-            mixHeadingY = y;
-            y += 28.0f;
-            full(masterVolume);
-            full(sfxVolume);
-            full(musicVolume);
-            full(ambienceVolume);
-            full(voiceVolume);
-            full(reverbPreset);
+        void DrawCard(wi::graphics::CommandList cmd) const
+        {
+            if (!cardHeight) return;
+            const float x = bounds.x + 12, y = cardY, w = bounds.z - 24;
+            DrawRect(x, y, w, cardHeight, palette::Idle, cmd);
+            const float left = x + 10;
+            if (!sourceSelected)
+            {
+                DrawText("Global sound", left, y + 9, 13, palette::Text, cmd);
+                DrawText("Music or ambience heard everywhere.", left, y + 29, 12, palette::Muted, cmd);
+                DrawRect(left, y + 55, w - 20, 1, palette::Border, cmd);
+                DrawText("3D sound", left, y + 65, 13, palette::Text, cmd);
+                DrawText("Place a sound in the scene with the gizmo.", left, y + 85, 12, palette::Muted, cmd);
+                return;
+            }
+            DrawText(FitText(sourcePath.empty() ? "Choose a WAV or OGG file" : sourceFileDisplay, w - 20, 14),
+                left, y + 9, 14, palette::Text, cmd);
+            if (!waveform.frames)
+            {
+                const auto hint = ready ? "Ready to preview in 2D." :
+                    !sourcePath.empty() ? "Clip unavailable. Choose a replacement." :
+                    global ? "Heard throughout the scene." : "Move the sound with the gizmo.";
+                DrawText(FitText(hint, w - 20, 12), left, y + 38, 12, palette::Muted, cmd);
+                return;
+            }
+            const auto played = previewInstance.IsValid() ?
+                wi::audio::GetTotalSamplesPlayed(&previewInstance) : 0;
+            const float progress = std::min(1.f, float(played) / float(waveform.frames));
+            const float width = w - 20;
+            const float step = width / float(waveform.peaks.size());
+            const float centre = y + 54.f;
+            for (std::size_t i = 0; i < waveform.peaks.size(); ++i)
+            {
+                const float height = std::max(1.f, 42.f * std::sqrt(waveform.peaks[i]));
+                const float offset = i * step;
+                DrawRect(left + offset, centre - height * .5f, std::max(1.f, step - .7f), height,
+                    offset < progress * width ? palette::AccentHover : palette::Muted, cmd);
+            }
+            if (previewInstance.IsValid())
+                DrawRect(left + width * progress, centre - 22, 1.5f, 44, palette::Accent, cmd);
+            DrawText(summary, left, y + 81, 12, palette::Muted, cmd);
         }
     };
 
@@ -759,12 +952,15 @@ namespace renegade::studio
 
     void RenegadeAudioWorkspace::SetActive(const bool active)
     {
+        if (impl_->active == active) return;
+        impl_->ResetSelection();
+        impl_->rebuildList = true;
         impl_->active = active;
         impl_->refreshPending = true;
         wi::gui::Widget::SetVisible(active);
         if (!active)
         {
-            impl_->StopPreview();
+            impl_->pointerConsumed = false;
             for (auto* control : impl_->controls)
                 control->SetVisible(false);
         }
@@ -777,6 +973,8 @@ namespace renegade::studio
 
     void RenegadeAudioWorkspace::SetBounds(const XMFLOAT4& bounds)
     {
+        const auto& old = impl_->bounds;
+        if (old.x == bounds.x && old.y == bounds.y && old.z == bounds.z && old.w == bounds.w) return;
         impl_->bounds = bounds;
         SetPos(XMFLOAT2(bounds.x, bounds.y));
         SetSize(XMFLOAT2(bounds.z, bounds.w));
@@ -825,36 +1023,85 @@ namespace renegade::studio
         const std::uint64_t currentRevision = currentSession != nullptr
             ? currentSession->Scenes().Revision()
             : 0;
-        if (currentSession != impl_->session ||
-            currentSelection != impl_->selected ||
-            currentRevision != impl_->sceneRevision)
+        auto& m = *impl_;
+        const auto history = currentSession ? currentSession->Commands().Revision() : 0;
+        const bool changedScene = currentSession != m.session || currentRevision != m.sceneRevision;
+        const bool changedSource = currentSelection != m.selected;
+        if (changedScene || changedSource)
         {
-            impl_->StopPreview();
-            impl_->session = currentSession;
-            impl_->sceneRevision = currentRevision;
-            impl_->refreshPending = true;
+            m.ResetSelection();
+            m.session = currentSession;
+            m.selected = currentSelection;
+            m.sceneRevision = currentRevision;
         }
-        if (impl_->refreshPending)
+        const auto* scene = m.Scene();
+        const bool countChanged = scene && scene->sounds.GetCount() != m.nativeSoundCount;
+        const bool historyChanged = history != m.commandRevision;
+        if (changedScene || countChanged || historyChanged || changedSource)
         {
-            impl_->Refresh();
-            impl_->Layout();
+            if (!m.refreshPending) m.StopPreview();
+            m.commandRevision = history;
+            m.rebuildList |= changedScene || countChanged || changedSource;
+            m.refreshPending = true;
         }
+        // A file replacement or a switch to 2D changes the list entry.
+        // Volume, mix, gizmo and unrelated commands need no list rebuild.
+        const auto* sound = scene ? scene->sounds.GetComponent(m.selected) : nullptr;
+        if (m.sourceSelected != m.SelectedIsSource() ||
+            (m.sourceSelected && sound && (m.sourcePath != sound->filename ||
+                m.global != !scene->transforms.Contains(m.selected) ||
+                m.spatial.GetCheck() != !sound->IsDisable3D())))
+        {
+            m.rebuildList = true;
+            m.refreshPending = true;
+        }
+        m.FinishDialog();
+        if (m.refreshPending)
+        {
+            m.Refresh();
+            m.Layout();
+        }
+        if (m.previewInstance.IsValid() && wi::audio::IsEnded(&m.previewInstance))
+        {
+            m.StopPreview();
+            m.SetStatus("Preview finished.");
+        }
+        m.previewStop.SetEnabled(m.previewInstance.IsValid());
+        m.previewPlay.SetAccentOutlineStyle(m.ready);
 
         const XMFLOAT4 pointer = wi::input::GetPointer();
         const bool inspectorConsumed = ContainsPointer(pointer);
-        impl_->pointerConsumed = inspectorConsumed;
+        // Open dropdowns own the dismissal click, including outside the dock.
+        for (auto* popup : {&m.sources, &m.sourceBus, &m.reverbPreset})
+        {
+            if (!popup->IsVisible() || popup->GetState() != wi::gui::ACTIVE) continue;
+            m.pointerConsumed = true;
+            Activate();
+            popup->Update(canvas, dt);
+            return;
+        }
+        m.pointerConsumed = inspectorConsumed;
         if (inspectorConsumed)
         {
             Activate();
+            if (pointer.z != 0 && m.maxScroll > 0)
+            {
+                m.scroll = std::clamp(m.scroll - pointer.z * 36.f, 0.f, m.maxScroll);
+                m.Layout();
+            }
         }
-        else
+        else state = wi::gui::IDLE;
+        for (auto* control : m.visible)
         {
-            state = wi::gui::IDLE;
-        }
-        for (auto* control : impl_->controls)
-        {
-            if (control->IsVisible())
-                control->Update(canvas, dt);
+            control->Update(canvas, dt);
+            // Opening the picker is also an explicit refresh for edits to
+            // other sounds (including undo while another source is selected).
+            if (control == &m.sources && control->GetState() == wi::gui::ACTIVE)
+            {
+                m.rebuildList = true;
+                m.refreshPending = true;
+            }
+            if (m.refreshPending) break;
         }
     }
 
@@ -862,35 +1109,76 @@ namespace renegade::studio
         const wi::Canvas& canvas,
         const wi::graphics::CommandList cmd) const
     {
-        if (!impl_->created || !impl_->active)
-            return;
-
-        const auto& b = impl_->bounds;
-        DrawRect(b.x, b.y, b.z, b.w, Surface0, cmd);
-        DrawRect(b.x, b.y, b.z, 1.0f, Border, cmd);
-        DrawText("AUDIO // NATIVE WICKED AUDIO",
-            b.x + 12.0f, b.y + 10.0f, 13, TextStrong, cmd);
-        DrawText(impl_->sourceFileDisplay,
-            b.x + 12.0f, b.y + 32.0f, 10,
-            impl_->SelectedIsSource() ? TextSecondary : Muted, cmd, 0.08f);
-
-        DrawText("SCENE MIX // WICKED SUBMIX + REVERB",
-            b.x + 12.0f, impl_->mixHeadingY, 11, Forge, cmd);
-
-        for (auto* control : impl_->controls)
+        const auto& m = *impl_;
+        if (!m.created || !m.active) return;
+        const auto& b = m.bounds;
+        const float x = b.x + 12.f;
+        const float w = b.z - 24.f;
+        const float bottom = b.y + b.w;
+        const float footer = bottom - Footer;
+        const auto clip = [&](float from, float to)
         {
-            if (control->IsVisible())
-                control->Render(canvas, cmd);
+            wi::graphics::Rect rect{};
+            rect.left = int(b.x);
+            rect.right = int(b.x + b.z);
+            rect.top = int(from);
+            rect.bottom = int(std::max(from, to));
+            ApplyScissor(canvas, rect, cmd, false);
+        };
+        clip(b.y, bottom);
+        DrawRect(b.x, b.y, b.z, b.w, palette::Panel, cmd);
+        DrawRect(b.x, b.y, b.z, 1, palette::Border, cmd);
+        DrawRect(x, b.y + 12, 3, 15, palette::Accent, cmd);
+        DrawText("Audio", x + 11, b.y + 10, 15, palette::Text, cmd);
+        const auto count = std::to_string(m.soundCount) + (m.soundCount == 1 ? " sound" : " sounds");
+        DrawText(count, x + w - 62, b.y + 12, 12, palette::Muted, cmd);
+        clip(b.y + 40, footer);
+        m.DrawCard(cmd);
+        if (m.section == Impl::Section::Mixer)
+            DrawText("Applies to all sounds in this scene", x + 2, m.mixY + 3, 12, palette::Muted, cmd);
+        if (m.maxScroll > 0)
+        {
+            const float room = footer - b.y - 40;
+            const float ratio = room / (room + m.maxScroll);
+            DrawRect(b.x + b.z - 5, b.y + 40 + m.scroll * ratio, 3, room * ratio, palette::Muted, cmd);
         }
-
-        const float statusY = b.y + b.w - 28.0f;
-        DrawRect(b.x + 8.0f, statusY - 4.0f, b.z - 16.0f, 24.0f, Surface1, cmd);
-        DrawText(impl_->status,
-            b.x + 12.0f,
-            statusY,
-            9,
-            impl_->statusError ? Error : Muted,
-            cmd,
-            0.08f);
+        clip(b.y, bottom);
+        DrawRect(b.x, footer, b.z, Footer, palette::Canvas, cmd);
+        const auto message = m.status.empty() ?
+            (m.section == Impl::Section::Mixer ? "Reverb affects sources with Reverb enabled." :
+            m.sourceSelected ? "Preview plays once in 2D." : "Add a sound or select one from the scene.") : m.status;
+        const auto line = FitText(message, w, 12);
+        const auto tint = m.statusError ? Error : palette::Muted;
+        if (line == message || line.size() < 3)
+            DrawText(line, x, footer + 11, 12, tint, cmd);
+        else
+        {
+            const auto end = line.size() - 3;
+            const auto space = message.rfind(' ', end);
+            const bool wrap = space != std::string::npos && space > 0;
+            DrawText(message.substr(0, wrap ? space : end), x, footer + 3, 12, tint, cmd);
+            DrawText(FitText(message.substr(wrap ? space + 1 : end), w, 12), x, footer + 19, 12, tint, cmd);
+        }
+        // Sliders leave their own scissor active. Restore the dock for each
+        // sibling and render the open combo last, above the other rows.
+        const wi::gui::Widget* popup = nullptr;
+        for (auto* control : m.visible)
+        {
+            if (dynamic_cast<SceneInspectorComboBox*>(control) && control->GetState() == wi::gui::ACTIVE)
+            {
+                popup = control;
+                continue;
+            }
+            clip(b.y, bottom);
+            control->Render(canvas, cmd);
+        }
+        clip(b.y, bottom);
+        if (popup) popup->Render(canvas, cmd);
+        wi::graphics::Rect full{};
+        full.right = int(canvas.GetLogicalWidth());
+        full.bottom = int(canvas.GetLogicalHeight());
+        ApplyScissor(canvas, full, cmd, false);
+        if (!popup)
+            for (auto* control : m.visible) control->RenderTooltip(canvas, cmd);
     }
 }

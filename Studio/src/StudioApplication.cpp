@@ -4748,6 +4748,11 @@ namespace renegade::studio
             TickWeatherPresetTransition(dt);
             bridge::RefreshPrecipitationVisual(session_->Scenes().GetScene());
         }
+        // The independent Audio widget commits commands inside the GUI tick.
+        // Only a source selection or creation needs a new hierarchy.
+        const bool audioOpen = session_ && studioChrome_.IsAudioWorkspaceActive();
+        const auto audioSelection = audioOpen ? session_->Selection().Revision() : 0;
+        const auto audioHistory = audioOpen ? session_->Commands().Revision() : 0;
         if (pathTracePreviewActive_)
         {
             RenderPath3D_PathTracing::Update(dt);
@@ -4814,6 +4819,20 @@ namespace renegade::studio
                     RefreshStatus();
                 }
             }
+        }
+
+        if (audioOpen && session_)
+        {
+            const bool selected = audioSelection != session_->Selection().Revision();
+            if (selected)
+            {
+                RefreshHierarchy();
+                inspectorRefreshPending_ = true;
+                SyncGizmoSelection();
+                SyncSelectionOutline();
+            }
+            if (selected || audioHistory != session_->Commands().Revision())
+                RefreshStatus();
         }
 
         PollHubExample();

@@ -1,4 +1,5 @@
 #include "renegade/bridge/AudioService.h"
+#include "renegade/bridge/AudioClipOverview.h"
 
 #include <cmath>
 #include <filesystem>
@@ -78,6 +79,32 @@ namespace
 int main()
 {
     using namespace renegade::bridge;
+
+    {
+        const std::uint8_t stereo[] = {0, 0, 0, 128, 255, 127, 0, 0, 1};
+        const auto clip = SummarizeAudio(stereo, sizeof(stereo), 2, 2, 48000);
+        Check(clip.frames == 2 && clip.channels == 2 &&
+            std::abs(clip.Seconds() - 2.0 / 48000) < 1e-10,
+            "stereo duration counted channels or an incomplete frame");
+        Check(Near(clip.peaks.front(), 1) && Near(clip.peaks.back(), 32767.f / 32768.f),
+            "waveform missed a channel or mishandled signed samples");
+        const std::uint8_t mono[] = {128, 0};
+        const auto eight = SummarizeAudio(mono, sizeof(mono), 1, 1, 22050);
+        Check(Near(eight.peaks.front(), 0) && Near(eight.peaks.back(), 1),
+            "8-bit PCM does not centre silence at 128");
+        const std::uint8_t wide[] = {0, 0, 0, 192};
+        for (unsigned bytes : {3u, 4u})
+            Check(Near(SummarizeAudio(wide + 4 - bytes, bytes, bytes, 1, 48000).peaks.front(), .5f),
+                "wide signed PCM did not produce the expected amplitude");
+        Check(!SummarizeAudio(nullptr, 4, 2, 1, 48000).frames &&
+            !SummarizeAudio(mono, 2, 1, 0, 48000).frames &&
+            !SummarizeAudio(mono, 2, 1, 1, 0).frames &&
+            !SummarizeAudio(mono, 2, 3, 1, 48000).frames,
+            "invalid PCM must not produce a waveform");
+        const std::uint8_t ogg[] = {'O', 'g', 'g', 'S'};
+        Check(AudioSampleBytes(ogg, sizeof(ogg)) == 2 && !AudioSampleBytes(ogg, 3),
+            "Ogg preview must use the backend's decoded 16-bit samples");
+    }
 
     {
         SoundSourceState unsafe;
@@ -222,6 +249,14 @@ int main()
         std::error_code ec;
         std::filesystem::create_directories(folder, ec);
         const auto pcm = WriteWaveFixture(folder, "standard_pcm.wav", 16u);
+        std::uint8_t header[36]{};
+        std::ifstream(pcm, std::ios::binary).read(reinterpret_cast<char*>(header), sizeof(header));
+        Check(AudioSampleBytes(header, sizeof(header)) == 2 && !AudioSampleBytes(header, 35),
+            "WAV preview accepted a truncated format or lost the PCM width");
+        header[34] = 24;
+        Check(AudioSampleBytes(header, sizeof(header)) == 3, "24-bit WAV width was misread");
+        header[20] = 3;
+        Check(!AudioSampleBytes(header, sizeof(header)), "float WAV must not be interpreted as integer PCM");
         const auto extended = WriteWaveFixture(folder, "extended.wav", 40u);
         std::string error;
         Check(

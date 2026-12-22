@@ -913,6 +913,13 @@ above the existing Inspector. It never hides or re-shows the Inspector
 `Window`: pinned Wicked propagates `Window::SetVisible(true)` to every child,
 which destroys the Inspector's established per-section visibility state.
 
+The Audio dock lists only Renegade sound sources, including transform-free
+global sounds. Selection uses entity IDs. The native file dialog delivers a path
+to the Studio update thread. Closing the dock or changing the selected source
+or scene discards pending results. The bridge derives a bounded waveform from
+the decoded resource for the selected clip. The waveform, playhead and section
+visibility are editor state and do not change the scene format.
+
 Studio Preview owns a separate transient 2D `SoundInstance` backed by the
 selected source resource. It never changes the authored source's spatial,
 looping or Play On Start state and is stopped on selection, Scene, project or

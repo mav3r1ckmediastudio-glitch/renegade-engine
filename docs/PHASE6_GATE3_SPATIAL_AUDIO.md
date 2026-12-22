@@ -35,31 +35,29 @@ Inspector children.
 
 ### Sound Source
 
-The Audio workspace exposes two explicit creation paths:
+Open **Audio** in the viewport. The dock lists the scene's Renegade sounds,
+including global sounds that have no viewport marker. Select a sound from
+the list or choose one of the two creation buttons.
 
-- `ADD GLOBAL SOUND` creates a transform-free 2D source for level-wide music or
-  ambience; and
-- `ADD 3D SOUND` creates a spatial source five metres in front of the current
-  editor camera, selects it and lets the creator move it with the normal gizmo.
+- **Add global sound** creates a 2D source heard throughout the scene. It
+  defaults to looping ambience and has no transform.
+- **Add 3D sound** places a source five metres in front of the editor camera.
+  Move it with the usual transform gizmo.
 
-Both paths create one command-backed native Wicked Sound entity and open:
+Use **Choose clip** or **Replace clip** to assign a WAV or OGG. Studio copies
+external files into the project's Content/Audio folder. The clip card shows
+a sampled waveform, duration, channel count and sample rate when the decoded
+format is available. Preview still works for playable clips without a waveform.
 
-`SOUND SOURCE // NATIVE WICKED AUDIO`
+**Preview** plays the selection once in 2D through a temporary instance.
+**Stop**, a change of selection, a new clip, opening the mix, changing scenes
+or closing the workspace ends the preview. Use Test Game to hear positioning,
+looping and the scene mix. Adjust **Volume**, **Play on start** and **Loop**
+directly. **Advanced** and **Scene mix** start closed on a new selection.
 
-The dedicated Inspector exposes:
-
-- audio asset;
-- Preview Play / Stop;
-- Play On Start;
-- Loop;
-- Spatial 3D / 2D;
-- source Volume;
-- Reverb send enabled; and
-- Bus: SFX, Music, Ambience or Voice.
-
-Preview Play creates a transient Studio-only 2D instance from the selected
-source resource. It never plays the authored instance and stops on Stop,
-selection/asset/Scene/project change, Audio close or Studio destruction.
+Under **Advanced**, choose an output (Effects, Music, Ambience or Voice)
+and enable Reverb if needed. A source with a transform can also switch
+between spatial 3D and 2D playback.
 
 WAV/OGG files are safety-checked before resource loading. Standard PCM WAV is
 supported regardless of ordinary clip duration; malformed files, extended WAV
@@ -78,10 +76,11 @@ Voice. These glyphs are never serialized as Runtime geometry.
 
 ### Scene Mix
 
-The Sound Source Inspector also exposes one Scene Mix block:
+Open **Scene mix** to adjust all sounds in the scene. Close it to return
+to the selected clip. The controls are
 
 - Master;
-- SFX;
+- Effects (SFX);
 - Music;
 - Ambience;
 - Voice; and
