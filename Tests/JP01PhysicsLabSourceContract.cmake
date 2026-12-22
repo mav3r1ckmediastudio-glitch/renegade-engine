@@ -381,12 +381,17 @@ require_text(terrain_source
 forbid_text(terrain_source
     "const std::string root = wi::helper::GetCurrentPath()"
     "CWD-owned default grass texture root")
+# Repair is per-slot. The previous whole-material reset needed an explicit
+# dirty-state restore. TerrainTests now checks the invariant for both states.
 require_text(terrain_source
-    "const bool wasDirty = material->IsDirty();"
-    "terrain material dirty-state capture on rebind")
+    "slot.resource.IsValid()"
+    "preservation of existing project textures during terrain repair")
 require_text(terrain_source
-    "material->SetDirty(false);"
-    "terrain material clean-state restoration on rebind")
+    "wi::helper::GetFileNameFromPath(slot.name) != filename"
+    "missing-resource repair restricted to the matching stock texture")
+require_text(terrain_source
+    "slot.name = BundledDefaultGrassRoot() + filename"
+    "per-slot terrain fallback anchored at the install location")
 
 # Explicit Studio build ownership. No accidental header-only inclusion.
 foreach(source IN ITEMS

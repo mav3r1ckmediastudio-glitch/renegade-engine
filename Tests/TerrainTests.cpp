@@ -48,6 +48,8 @@ int main()
 {
     // An imported level can own a texture with the stock basename. Repair
     // only the missing normal and leave the authored atlas and UVs intact.
+    // Clean materials must not trigger a restart. Pending edits must stay dirty.
+    for (const bool dirty : { false, true })
     {
         using Material = wi::scene::MaterialComponent;
         auto level = std::make_unique<wi::scene::Scene>();
@@ -74,7 +76,11 @@ int main()
         };
         load(base);
         load(grass);
+        material.SetDirty(dirty);
         renegade::bridge::RebindDefaultTerrainMaterials(*level);
+        if (material.IsDirty() != dirty)
+            return Fail(dirty ? "terrain repair cleared pending material edits"
+                              : "terrain repair marked a clean material dirty");
         renegade::bridge::RebindWickedVegetationResources(*level);
         if (base.name != "level/default_grass_basecolor.tga" || !base.resource.IsValid() ||
             grass.name != "level/coverage.dds" || !grass.resource.IsValid() ||
