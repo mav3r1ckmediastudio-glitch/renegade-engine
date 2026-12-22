@@ -1,3 +1,74 @@
+# Weapon Editor shot setup (22 December 2026)
+
+Implementation `ab6f29b794e4f433b537416d15e85d84658ba684` on `feature/weapon-shot-setup` follows
+`cef2c5467f7dcbf0d2559a59b4ff0ace6f180ae8`. This handoff is a separate documentation commit.
+The usual source drive was unavailable. A new local worktree starts at the
+last guided import handoff. No push, packaged build replacement, owner
+game edit or Wicked change.
+
+## Creator workflow
+
+Open a fitted firearm and use **Firing & effects**. Choose Primary or
+Alt fire. Place or move the firepoint on the barrel, choose the muzzle
+flash and firing sound, select or create a projectile and click **Test shot**.
+The viewport returns to the fitted camera after placement. The preview
+checks animation, flashes, audio and the shot path. **Equip & test**
+checks actual gameplay and impacts. Save the level to keep its loadout.
+
+Advanced retains precise timing, damage, range, trigger and barrel controls
+and access to the full FX editor. Flash style and default sound are shared.
+Timed sounds take priority and the quick sound control edits only the first
+such cue. The aimed animation has its own flash cues. The new optional
+`muzzleFlashPreview.onlyFiredBarrels` matches firing flashes to scheduled
+launches. Legacy files keep all animation cues until an explicit choice
+or quick setup edit. See the player fire section in the weapon guide.
+
+## Implementation files
+
+- `Runtime/src/RuntimeApplication.cpp`
+- `Runtime/src/RuntimeWeaponEffects.h`
+- `Studio/src/WeaponEditor/CleanUI.h`
+- `Studio/src/WeaponEditor/FiringPanel.h`
+- `Studio/src/WeaponEditor/MuzzleFlash.h`
+- `Studio/src/WeaponEditor/ShotSetup.h`
+- `Studio/src/WeaponEditor/UpdateWeapon.inc`
+- `Studio/src/WeaponEditor/WeaponMarkers.h`
+- `Studio/src/WeaponEditor/WeaponPublish.inc`
+- `Studio/src/WeaponEditor/WeaponSetupGuide.h`
+- `Studio/src/WeaponEditor/WeaponWorkspace.cpp`
+- `docs/ARCHITECTURE.md`
+- `docs/FEATURE_MATRIX.csv`
+- `docs/NPC_WEAPON_LOOT_AND_GIBS.md`
+
+## Local verification
+
+Windows x64 DX12, incremental Release using the existing stock assets.
+Commands are relative to the private QuillQA folder except where specified.
+Harnesses, instrumented executables, assets and disposable copies of the
+sample level stay outside source control.
+
+- `.\make.cmd shotrelease Studio\RenegadeStudio.exe` and `.\make.cmd routed Runtime\RenegadeRuntime.exe` returned 0. Existing SupportGrip conversion and Runtime ignored-result warnings remain.
+- `.\make.cmd shotcheck Studio\ShotCheck.exe` and `.\make.cmd routeprobe Runtime\RoutePlayer.exe` built the instrumented test binaries successfully.
+- `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\shotverify.ps1` passed gameplay input persistence, equipment, inventory UI, runtime projectile session, first-person assembly, Studio UI policy, EditorPointLookupWorkProbe and 62/62 contracts.
+- `RenegadeStudio.exe dx12 startup-smoke` from the Studio output directory exited 0 with isolated settings.
+- With `GUN=10000` and `NO_POINT=1`, `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\shotrun.ps1 ShotA ShotSandbox 252 1296 759 no` began with no firepoint. The test clicked a barrel, chose a flash and WAV, created a round, tested a shot, opened Advanced and returned. Visual checks at 1280 x 720 included idle, placement and firing. ShotGuide used a separate FBX, selected hands, placed markers, fitted the weapon and reached the Equip & test step. ShotTimed preserved two sound timings through an edit, checked Undo/Redo, cancelled placement and played sound with no flash.
+- ShotFinal saved an equipped weapon. ShotCheckSaved reopened its point, stock flash, Pulse.wav and test round. Across 15 sampled poses the animated flash matched the moving socket after the recoil correction. `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\easeplay.ps1 ShotFinal` accepted two launches of the selected asset, spent two rounds from 15 and reloaded to 15.
+- With `GUN=10000`, `SECOND_POINT=1` and `SAVE_ROUTE=1`, `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\shotrun.ps1 Route1 ShotPair 252 1296 759 no` added the second muzzle in Alt fire. It suppressed the other barrel's flash, then saved both Fire cues. With `GUN=10000` and `PAIR=1`, `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\shotrun.ps1 RoutePair ShotPair 252 1296 759 no` reopened and exercised primary, alternate, alternating and paired shots. Flash positions followed the selected barrels.
+- `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\routeplay.ps1 ShotPair` exited 0 after 1100 frames. Aimed alternate fire launched from Muzzle 2 without a flash when only Fire had cues. A separate disposable copy added both ADS Fire cues to its setup file. `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\routeplay.ps1 ShotAimed` exited 0 after 1100 frames. Frames 60, 445 and 615 logged matching launch and flash names Muzzle 1, Muzzle 2 and Muzzle 1. Ammo moved from 15 to 12. `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\prod.ps1 ShotPair` ran the regular player for 240 frames and exited 0.
+- `git diff --cached --check` passed before the implementation commit.
+
+## Limits and next task
+
+Desktop automation drove native controls with synthetic pointer input,
+programmatic combo selections and supplied dialog responses. Audio was
+verified through playback state only. The WAV test does not cover every
+OGG codec. The prior custom-rig limitations below still apply. The local
+build used existing dependencies. No clean CI build, independent usability
+review or release sign-off. Review the exact implementation commit with
+`docs/VERIFICATION_CHECKLIST.md`. Have a new creator test a custom model,
+listen to SFX, compare regular and aimed shots, and check in-level impacts
+and existing multi-barrel setups before integrating with the main UI branch.
+
 # Guided weapon import and player testing (22 December 2026)
 
 Implementation `2aafd7d2664a00c029b178b8ae7f2a78eea15f34` on `feature/studio-ui-refresh-20261220`
