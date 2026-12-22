@@ -303,8 +303,7 @@ void Preview::makeWeaponPrefab(const fs::path& dest){
     if(setup.contains("animationSounds"))for(auto& clip:setup["animationSounds"])for(auto& cue:clip)
         cue[1]=addFx(projectRoot/fs::u8path(cue[1].get<std::string>()));
     if(setup.contains("muzzleFlashPreview")){
-        const char* styles[]={"Compact.png","Star.png","Long.png"};
-        setup["muzzleFlashPreview"]["texture"]=addFx(flashTexture.empty()?home/"FlashEffects"/styles[flashStyle]:projectRoot/fs::u8path(flashTexture));
+        setup["muzzleFlashPreview"]["texture"]=addFx(flashTexture.empty()?home/"FlashEffects"/stockFlashFile(flashStyle):projectRoot/fs::u8path(flashTexture));
     }
     if(!melee&&!casingAsset.empty()){
         Scene casing;readModel(casingAsset,casing);ExportModel_GLTF((tmp/"casing.glb").u8string(),casing);

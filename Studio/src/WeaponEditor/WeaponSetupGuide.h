@@ -40,8 +40,8 @@
                         "For a one-handed weapon, choose Next.");
             }
             if(!melee)
-                add(WeaponStep::Barrel,"Muzzle (optional)","Click the barrel tip or keep the existing muzzle.",
-                    "Without a muzzle, shots start at the camera.");
+                add(WeaponStep::Barrel,"Place the firepoint (PSP)","Click the tip of the barrel. Green marks the firepoint.",
+                    "Next keeps the current point or camera launch.");
             if (hand && !assembled) {
                 if(starterFit.is_null())add(WeaponStep::Mount,"Attach the weapon","Click Fit to hands to use your grip markers.",
                     "You can adjust the position in the next step.");
@@ -52,9 +52,9 @@
                 add(WeaponStep::Mapping,"Check animations","Choose the action above and its clip below.",
                     "Match Idle and Attack. Check Reload if available.");
             if (!character && (!assembled || !melee))
-                add(WeaponStep::Actions,melee?"Check the attack":"Check firing",
-                    melee?"Choose different idle and attack clips.":(!originalFiring && firingDraft.is_null()?"Choose Use instant hit or select a projectile.":"Choose Preview shot to try your weapon."),
-                    melee?"Preview the swing and check its reach.":"Alt fire and Magazine are optional. Enter applies.");
+                add(WeaponStep::Actions,melee?"Check the attack":"Set up your shot",
+                    melee?"Choose different idle and attack clips.":"Choose a flash, firing sound and projectile.",
+                    melee?"Preview the swing and check its reach.":"Use Test shot to try them together. Next keeps edits.");
             if(character){
                 add(WeaponStep::PreviewClip,"Choose an animation","Select a clip and use Play to preview it.",
                     "Use the frame buttons to inspect poses.");
@@ -77,6 +77,7 @@
     WeaponStep weaponStep() const { return weaponSteps[weaponGuide.Index()]; }
 
     void enterWeaponStep() {
+        if(placingPoint)finishPlacement(false);
         if(weaponStep()!=WeaponStep::Actions){
             if(firingOpen)clearShotObjects();
             firingOpen=meleeOpen=flashPanel=casingPanel=surfaceOpen=false;
@@ -134,7 +135,7 @@
         case WeaponStep::Mapping: return assembledActions.contains("Idle") && assembledActions.contains("Attack");
         case WeaponStep::Actions:
             if(melee)return !restClip.empty() && !attackClip.empty() && restClip!=attackClip;
-            if(newProjectile || (!originalFiring && firingDraft.is_null()))return false;
+            if(placingPoint || newProjectile || (!originalFiring && firingDraft.is_null()))return false;
             for(bool alt:{false,true}){
                 if(alt && !altEnabled())continue;
                 auto shot=bindingFor(alt);
@@ -179,7 +180,10 @@
             }
             break;
         case WeaponStep::Actions:
-            region = {width-cleanRight()+8,85,cleanRight()-16,height-120}; break;
+            if(melee)region = {width-cleanRight()+8,85,cleanRight()-16,height-120};
+            else if(placingPoint)region = {cleanLeft(),viewportTop,width-cleanLeft(),height-viewportTop-30};
+            else region = {cleanLeft(),74,width-cleanLeft(),height-105};
+            break;
         case WeaponStep::PreviewClip:
             region = bounds(play,nextFrame);
             if (clips.GetState() == wi::gui::ACTIVE)

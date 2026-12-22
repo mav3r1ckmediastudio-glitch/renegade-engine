@@ -1100,8 +1100,7 @@ namespace renegade::runtime
                     if(!paused_ && collisionReady && activeWeaponSlot_<preparedWeapons_.size())
                         weaponEffects_.AnimationFrame(scenes_.GetScene(),preparedWeapons_[activeWeaponSlot_].shotProfile,
                             playerViewAnimation_.activeClip,playerViewAnimation_.shotAccepted || playerViewAnimation_.meleeStarted || playerViewAnimation_.reloadStageAccepted);
-                    if(!paused_ && playerViewAnimation_.shotAccepted && activeWeaponSlot_<preparedWeapons_.size())
-                        weaponEffects_.Shot(preparedWeapons_[activeWeaponSlot_].shotProfile,playerViewAnimation_.activeAction==PlayerViewAction::AimAttack);
+                    const auto firstLaunch=playerEquipment_.scheduledProjectiles.size();
                     if(!paused_)playerEquipment_.AfterNativePresentation(playerViewAnimation_);
                     for (auto& request : playerEquipment_.TakeProjectileRequests()) {
                         // Native firearm acceptance includes ammunition, cooldown,
@@ -1115,6 +1114,19 @@ namespace renegade::runtime
                               playerViewAnimation_.activeAction == PlayerViewAction::Release;
                         if (!paused_ && accepted)
                             playerEquipment_.ScheduleProjectile(std::move(request),playerViewAnimation_.activeClip);
+                    }
+                    if(!paused_ && playerViewAnimation_.shotAccepted && activeWeaponSlot_<preparedWeapons_.size()){
+                        // Use the resolved launches for this shot. The scheduler already
+                        // selected the correct trigger, alternate barrel or barrel pair.
+                        const auto& launches=playerEquipment_.scheduledProjectiles;
+                        weaponEffects_.Shot(preparedWeapons_[activeWeaponSlot_].shotProfile,
+                            playerViewAnimation_.activeAction==PlayerViewAction::AimAttack,
+                            [&](const std::string& point){
+                                if(launches.size()==firstLaunch)return true;
+                                for(size_t i=firstLaunch;i<launches.size();++i)
+                                    if(launches[i].request.launchSocketName==point)return true;
+                                return false;
+                            });
                     }
                     if(playerEquipment_.releasePresentation)playerEquipment_.chainedReleasedCharge=false;
                     const auto& hand=playerViewAnimation_.handLayers;

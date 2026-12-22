@@ -79,10 +79,25 @@ void refreshAudioList(){
         audioCueList.AddItem(time+fs::u8path(cue.second).filename().u8string());
     }
 }
+const char* stockFlashFile(int style) const {
+    static const char* files[]={"Compact.png","Star.png","Long.png"};
+    return files[style];
+}
+bool packedStockFlash=false;
+bool usesStockFlash() const {return flashTexture.empty()||packedStockFlash;}
 void resetFlashTexture(std::string path){
     clearFlashPlayback();
     if(flashMeshes[3]){arms.Entity_Remove(flashMeshes[3]);flashMeshes[3]=0;}
     flashTexture=std::move(path);
+    // A portable weapon embeds the chosen texture under a generated name.
+    // Restore its preset label only when the file content really matches.
+    packedStockFlash=false;
+    if(!flashTexture.empty()){
+        std::ifstream stored(projectRoot/fs::u8path(flashTexture),std::ios::binary);
+        std::ifstream stock(home/"FlashEffects"/stockFlashFile(flashStyle),std::ios::binary);
+        packedStockFlash=stored && stock && std::equal(std::istreambuf_iterator<char>(stored),{},
+            std::istreambuf_iterator<char>(stock),std::istreambuf_iterator<char>());
+    }
 }
 void hideFlash(const std::string& socket){
     auto it=visibleFlashes.find(socket);
@@ -98,8 +113,7 @@ void clearFlashPlayback(){
 }
 Entity flashMesh(int style){
     if(flashMeshes[style])return flashMeshes[style];
-    static const char* files[]={"Compact.png","Star.png","Long.png"};
-    auto path=(style==3?projectRoot/fs::u8path(flashTexture):home/"FlashEffects"/files[style]).u8string();
+    auto path=(style==3?projectRoot/fs::u8path(flashTexture):home/"FlashEffects"/stockFlashFile(style)).u8string();
     auto texture=wi::resourcemanager::Load(path);
     if(!texture.IsValid()||!texture.GetTexture().IsValid()){
         status.SetText("Muzzle flash texture missing: "+path);return 0;
@@ -126,19 +140,34 @@ Entity flashMesh(int style){
     mesh.CreateRenderData();flashMeshes[style]=e;return e;
 }
 bool showFlash(const SpawnPoint& socket,float brightness){
-    XMFLOAT3 p,d;
-    if(!mountedSocketPose(socket,p,d)){hideFlash(socket.name);return false;}
+    // Parent the preview to the actual animated part. A free-standing object
+    // updated after the render path would trail rapid recoil by one pose.
+    const Entity parent=mountedSocketParent(socket);
+    if(!parent||!arms.transforms.Contains(parent)){hideFlash(socket.name);return false;}
     auto mesh=flashMesh(flashTexture.empty()?flashStyle:3);if(!mesh)return false;
     auto& obj=visibleFlashes[socket.name];
-    if(!obj)obj=arms.Entity_CreateObject("Muzzle flash preview");
+    if(!obj){
+        obj=arms.Entity_CreateObject("Muzzle flash preview");
+        arms.Component_Attach(obj,parent,true);
+    }
     auto object=arms.objects.GetComponent(obj);object->meshID=mesh;object->color={brightness,brightness,brightness,brightness};
-    auto f=XMLoadFloat3(&d);
-    auto up=std::abs(d.y)>.95f?XMVectorSet(1,0,0,0):XMVectorSet(0,1,0,0);
-    auto side=XMVector3Normalize(XMVector3Cross(up,f));
-    auto t=arms.transforms.GetComponent(obj);t->ClearTransform();
-    auto size=.80f+.20f*brightness;
-    t->MatrixTransform(XMMatrixScaling(size,size,size)*XMMATRIX(side,XMVector3Cross(f,side),f,XMVectorSetW(XMLoadFloat3(&p),1)));
-    t->UpdateTransform();return true;
+    const auto* part=arms.transforms.GetComponent(parent);
+    const auto world=XMLoadFloat4x4(&part->world);
+    auto* t=arms.transforms.GetComponent(obj);
+    const auto& r=socket.rotationDegrees;
+    const auto local=XMMatrixRotationRollPitchYaw(XMConvertToRadians(r.x),XMConvertToRadians(r.y),XMConvertToRadians(r.z));
+    // Compensate for unit conversion on the imported model, retaining the
+    // socket's position and orientation in the parent's coordinates.
+    auto basis=local*world;
+    for(int i=0;i<3;++i)if(!(XMVectorGetX(XMVector3LengthSq(basis.r[i]))>1.e-12f)){
+        hideFlash(socket.name);return false;
+    }
+    for(int i=0;i<3;++i)basis.r[i]=XMVector3Normalize(basis.r[i]);
+    const float size=.80f+.20f*brightness;
+    auto pose=XMMatrixScaling(size,size,size)*basis*XMMatrixInverse(nullptr,world);
+    pose.r[3]=XMVectorSetW(XMLoadFloat3(&socket.position),1);
+    t->ClearTransform();t->MatrixTransform(pose);t->UpdateTransform_Parented(*part);
+    return true;
 }
 void updateFlashPlayback(float dt){
     if(editing||(!assembled&&!instance)||!arms.animations.GetCount()){
@@ -151,8 +180,9 @@ void updateFlashPlayback(float dt){
     const float time=posePhase()*(a.end-a.start);
     const auto clip=currentClip();
     auto audio=audioCues.find(clip);
-    const bool firingClip=clip=="Fire"||clip=="ADS Fire"||(assembled&&
+    const bool firingClip=clip=="Fire"||clip=="ADS Fire"||(mapClips&&
         (assembledActions.value("Attack",std::string{})==clip||assembledActions.value("AimAttack",std::string{})==clip));
+    if(firingClip&&firingOpen)audio=audioCues.find(soundClip());
     const bool previewLoop=playing && firingClip && automaticFire && loopShotSound && audio==audioCues.end();
     if(!previewLoop)stopPreviewShotLoop();
     else if(previewShotSound.IsValid() && !previewShotVoice.IsLooped()){
@@ -160,6 +190,13 @@ void updateFlashPlayback(float dt){
         if(wi::audio::CreateSoundInstance(&previewShotSound,&previewShotVoice)){
             wi::audio::SetVolume(.65f,&previewShotVoice);wi::audio::Play(&previewShotVoice);
         }else previewShotVoice={};
+    }
+    // Runtime plays the default SFX once at shot acceptance, even without
+    // a flash or a barrel. Timed clip audio takes precedence.
+    if(playing && firingClip && !melee && !previewLoop && audio==audioCues.end() &&
+       (!lastFlashTime || (time<*lastFlashTime) || (!flashWasPlaying && *lastFlashTime==0)) && previewShotSound.IsValid() &&
+       wi::audio::CreateSoundInstance(&previewShotSound,&previewShotVoice)){
+        wi::audio::SetVolume(.65f,&previewShotVoice);wi::audio::Play(&previewShotVoice);
     }
     if(playing && audio!=audioCues.end())for(const auto& cue:audio->second)
         if(crossedPreviewCue(lastFlashTime.value_or(0.f),time,cue.first,flashWasPlaying))playCue(cue.second);
@@ -169,17 +206,19 @@ void updateFlashPlayback(float dt){
         auto effect=barrelEffects.find(s.name);
         if(playing&&effect!=barrelEffects.end()&&effect->contains("times")&&effect->at("times").contains(clip)&&crossedPreviewCue(lastFlashTime.value_or(0.f),time,effect->at("times").at(clip).get<float>(),flashWasPlaying))previewParticle(s);
         auto cues=flashTimes.find(s.name);
+        const bool routed=firingOpen && firingClip && !previewBarrels.empty() && onlyFiredBarrels.value_or(false);
+        if(routed && std::find(previewBarrels.begin(),previewBarrels.end(),s.name)==previewBarrels.end()){
+            flashBursts.erase(s.name);hideFlash(s.name);continue;
+        }
         if(cues!=flashTimes.end()){
             auto it=cues->second.find(clip);
-            if(it==cues->second.end()&&assembled&&firingClip)it=cues->second.find(assembledActions.value("AimAttack",std::string{})==clip?"ADS Fire":"Fire");
+            if(it==cues->second.end()&&mapClips&&firingClip)it=cues->second.find(assembledActions.value("AimAttack",std::string{})==clip?"ADS Fire":"Fire");
             if(it!=cues->second.end()){
                 float elapsed=time-it->second;
                 if(elapsed>=0&&elapsed<duration)intensity=1-elapsed/duration;
                 if(playing&&crossedPreviewCue(lastFlashTime.value_or(0.f),time,it->second,flashWasPlaying))
                 {
                     flashBursts[s.name]=duration;
-                    if(!previewLoop && audio==audioCues.end() && &s==&spawnPoints.front() && previewShotSound.IsValid() && wi::audio::CreateSoundInstance(&previewShotSound,&previewShotVoice)){
-                        wi::audio::SetVolume(.65f,&previewShotVoice);wi::audio::Play(&previewShotVoice);}
                 }
             }
         }
@@ -198,7 +237,7 @@ void refreshFlashChoices(){
     for(const auto& s:spawnPoints)flashSocketList.AddItem(muzzleLabel(s.name));
     flashIndex=std::clamp(flashIndex,0,std::max(0,int(spawnPoints.size())-1));
     if(!spawnPoints.empty())flashSocketList.SetSelectedWithoutCallback(flashIndex);
-    flashLooks.SetSelectedWithoutCallback(flashTexture.empty()?flashStyle:3);
+    flashLooks.SetSelectedWithoutCallback(usesStockFlash()?flashStyle:3);
 }
 void openFlashPanel(){
     if(editing){if(!instance)mount();else setMode(false);}
@@ -209,12 +248,12 @@ void openFlashPanel(){
 void createFlashControls(){
     createParticleControls();createFiring();createMelee();
     cleanButton(flashPanelButton,"Flash / SFX","Choose a muzzle and preview the muzzle flash on an animation.",[this]{openFlashPanel();});
-    cleanButton(fireModeButton,"Trigger","Toggle between one shot per click and repeating while held.",[this]{automaticFire=!automaticFire;});
+    cleanButton(fireModeButton,"Trigger","Toggle between one shot per click and repeating while held.",[this]{rememberMarkers();automaticFire=!automaticFire;});
     cleanButton(effectsTab,"Animation SFX","Switch between flash placement and animation sound cues.",[this]{particlePage=false;soundPage=!soundPage;refreshAudioList();});
-    cleanButton(loopSoundButton,"Sound: per shot","Loop the firing sound while an automatic weapon is firing.",[this]{loopShotSound=!loopShotSound;});
+    cleanButton(loopSoundButton,"Sound: per shot","Loop the firing sound while an automatic weapon is firing.",[this]{rememberMarkers();loopShotSound=!loopShotSound;});
     cleanButton(shotSoundButton,"Import firing sound...","Default firing sound when a firing clip has no authored sound cues.",[this]{
         auto path=importEffectFile(choose(false,L"Firing audio (*.wav;*.ogg)\0*.wav;*.ogg\0\0",nullptr),true);
-        if(!path.empty())setShotSound(path);
+        if(!path.empty()){rememberMarkers();setShotSound(path);}
     });
     cleanButton(importFlash,"Import flash PNG...","Import a flash texture from disk for this weapon.",[this]{
         auto path=importEffectFile(choose(false,L"Flash image (*.png)\0*.png\0\0",L"png"),false);
@@ -225,7 +264,7 @@ void createFlashControls(){
         pauseForFit();const auto& a=arms.animations[anim];float time=a.timer-a.start;
         auto path=importEffectFile(choose(false,L"Firing audio (*.wav;*.ogg)\0*.wav;*.ogg\0\0",nullptr),true);
         if(path.empty())return;
-        auto& cues=audioCues[currentClip()];cues.emplace_back(time,path);
+        rememberMarkers();auto& cues=audioCues[currentClip()];cues.emplace_back(time,path);
         std::stable_sort(cues.begin(),cues.end());refreshAudioList();
         audioCueList.SetSelectedWithoutCallback(int(std::find(cues.begin(),cues.end(),std::make_pair(time,path))-cues.begin()));
     });
@@ -238,20 +277,20 @@ void createFlashControls(){
     cleanButton(moveAudioCue,"Move cue to playhead","Retime the selected sound to the current animation frame.",[this]{
         auto it=audioCues.find(currentClip());int index=audioCueList.GetSelected();
         if(it==audioCues.end()||size_t(index)>=it->second.size())return;
-        pauseForFit();const auto& a=arms.animations[anim];auto& cues=it->second;cues[index].first=a.timer-a.start;
+        pauseForFit();const auto& a=arms.animations[anim];rememberMarkers();auto& cues=it->second;cues[index].first=a.timer-a.start;
         auto moved=cues[index];std::stable_sort(cues.begin(),cues.end());refreshAudioList();
         audioCueList.SetSelectedWithoutCallback(int(std::find(cues.begin(),cues.end(),moved)-cues.begin()));
     });
     cleanButton(removeAudioCue,"Remove selected cue","Remove this sound from this clip.",[this]{
         auto it=audioCues.find(currentClip());int index=audioCueList.GetSelected();
         if(it==audioCues.end()||size_t(index)>=it->second.size())return;
-        it->second.erase(it->second.begin()+index);if(it->second.empty())audioCues.erase(it);refreshAudioList();
+        rememberMarkers();it->second.erase(it->second.begin()+index);if(it->second.empty())audioCues.erase(it);refreshAudioList();
     });
     flashSocketList.Create("Projectile Spawn Point");flashSocketList.SetText("");flashSocketList.SetTooltip("Barrel to preview and edit.");
     flashSocketList.OnSelect([this](auto& e){flashIndex=e.iValue;});GetGUI().AddWidget(&flashSocketList);
     flashLooks.Create("Flash effect");flashLooks.SetText("");flashLooks.SetTooltip("Flash appearance for this weapon.");
     for(auto s:{"Narrow flash","Broad flash","Star flash","Imported PNG"})flashLooks.AddItem(s);
-    flashLooks.OnSelect([this](auto& e){if(e.iValue==3){if(flashTexture.empty())refreshFlashChoices();return;}rememberMarkers();resetFlashTexture({});flashStyle=e.iValue;});GetGUI().AddWidget(&flashLooks);
+    flashLooks.OnSelect([this](auto& e){if(e.iValue==3){if(usesStockFlash())refreshFlashChoices();return;}rememberMarkers();resetFlashTexture({});flashStyle=e.iValue;});GetGUI().AddWidget(&flashLooks);
     cleanButton(flashSet,"Set flash at playhead","Save this barrel's flash frame for the selected animation.",[this]{
         if(flashIndex<0||flashIndex>=int(spawnPoints.size())||!arms.animations.GetCount())return;
         pauseForFit();auto& a=arms.animations[anim];rememberMarkers();
@@ -294,7 +333,7 @@ void layoutFlashControls(float x,float span,float tx,float tw,float y){
     importFlash.SetTooltip(flashTexture.empty()?"Choose a local PNG texture.":flashTexture);
     cleanPlace(flashInfo,x,246,span,36);
     if(spawnPoints.empty()){
-        flashInfo.SetText("Add a muzzle in Weapon markers.");return;
+        flashInfo.SetText("Add a firepoint in Weapon markers.");return;
     }
     cleanPlace(flashSocketList,x,294,span,30);cleanPlace(flashLooks,x,337,span,30);
     cleanPlace(flashSet,x,380,span,34);cleanPlace(flashTry,x,424,span,34);

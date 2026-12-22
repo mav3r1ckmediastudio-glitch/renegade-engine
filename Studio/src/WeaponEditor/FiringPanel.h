@@ -7,7 +7,7 @@ FirePage firePage=FirePage::Primary;
 wi::gui::Button instantHit,primaryTab, altTab, magazineTab, enableAlt, togglePartial, barrelOptions, triggerToggle;
 wi::gui::Label fireHint, numberLabels[4], socketCaption;
 wi::gui::TextInputField shotNumbers[4];
-bool barrelsOpen=false;
+bool barrelsOpen=false,slidingRelease=false;
 std::string altKey;
 bool editingAlt() const {return firePage==FirePage::Alternate;}
 std::string shotClip(bool aimed=false) const {
@@ -28,11 +28,13 @@ bridge::ProjectMetadata firingProject;
 std::vector<bridge::ProjectileAssetDocument> projectileLibrary;
 bridge::ProjectileSimulation shotSimulation;
 std::vector<std::pair<XMFLOAT3,XMFLOAT3>> shotLines;
+std::vector<std::string> previewBarrels;
 std::map<uint64_t,Entity> shotObjects;
 std::map<std::string,std::shared_ptr<Scene>> previewModels;
+#include "ShotSetup.h"
 void clearShotObjects(){
     for(auto& visual:shotObjects)arms.Entity_Remove(visual.second);
-    shotObjects.clear();shotSimulation.Reset();shotLines.clear();scheduledShot=false;
+    shotObjects.clear();shotSimulation.Reset();shotLines.clear();previewBarrels.clear();scheduledShot=false;
 }
 void spawnShotObject(uint64_t id,const bridge::ProjectileAssetDocument& asset){
     auto root=arms.Entity_CreateTransform("Shot preview");shotObjects.emplace(id,root);
@@ -69,7 +71,7 @@ void resetFiring(){
     clearShotObjects();
     originalFiring.reset();originalAlt.reset();
     firingDraft=altDraft=nullptr;magazine={};magazineEdited=false;
-    firingOpen=newProjectile=barrelsOpen=false;firePage=FirePage::Primary;
+    placingPoint=shotDetails=firingOpen=newProjectile=barrelsOpen=false;firePage=FirePage::Primary;
     alternatingBarrel=0;
 }
 void saveExistingWeapon();
@@ -157,13 +159,13 @@ void applyFiring(bridge::EquipmentDefinition& item)const{
     if(!item.actions.empty()&&!altDraft.is_null())ensureAltFireAction(item);
 }
 void changeFirePage(FirePage page){
-    if(firingOpen && (scheduledShot || !shotLines.empty() || !shotObjects.empty()))pauseForFit();
-    newProjectile=barrelsOpen=false;firePage=page;alternatingBarrel=0;syncFiring();
+    if(firingOpen){pauseForFit();clearFlashPlayback();}
+    shotDetails=newProjectile=barrelsOpen=false;firePage=page;alternatingBarrel=0;syncFiring();
     if(page==FirePage::Magazine)
         status.SetText("Press Enter to apply a value. Save changes to update the shared magazine.");
     else if(editingAlt() && !altEnabled())
         status.SetText("Enable alt fire to add another shot. Aiming keeps its own control.");
-    else status.SetText("Press Enter to apply a value. Use Preview shot to check the release timing.");
+    else status.SetText("Place or move a firepoint, choose effects and a projectile, then click Test shot.");
 }
 void syncFiring(){
     // Cancel pending releases before replacing a binding or switching barrels.
@@ -183,20 +185,23 @@ void syncFiring(){
     firstBarrel.ClearItems();otherBarrel.ClearItems();int first=-1,second=-1;
     for(size_t i=0;i<spawnPoints.size();++i){auto& n=spawnPoints[i].name;firstBarrel.AddItem(muzzleLabel(n));otherBarrel.AddItem(muzzleLabel(n));if(n==b.launchSocketName)first=int(i);if(n==b.secondSocketName)second=int(i);}
     firstBarrel.AddItem("Player camera");
+    if(!shotDetails && spawnPoints.size()<16)firstBarrel.AddItem("Add firepoint...");
     if(first<0){
         first=int(spawnPoints.size());
-        if(!b.launchSocketName.empty()){firstBarrel.AddItem("Choose a muzzle...");++first;}
+        if(!b.launchSocketName.empty()){firstBarrel.AddItem("Choose a firepoint...");first=firstBarrel.GetItemCount()-1;}
     }
     firstBarrel.SetSelectedWithoutCallback(first);otherBarrel.SetSelectedWithoutCallback(second);barrelPolicy.SetSelectedWithoutCallback(b.socketPolicy);
     float length=.5f;for(size_t i=0;i<arms.animations.GetCount();++i){auto n=arms.names.GetComponent(arms.animations.GetEntity(i));if(n&&n->name==shotClip())length=arms.animations[i].end-arms.animations[i].start;}
     fireTime.SetRange(0,std::max(.001f,length-.001f));fireTime.SetValue(b.releaseSeconds);
+    syncQuickShot();
 }
 void openFiring(){
     try{
         if(firingOpen){clearShotObjects();firingOpen=false;return;}
         resolveFiringProject();std::string error;projectileLibrary=bridge::ListProjectileAssets(projectRoot.u8string(),firingProject.projectId,error);
         if(!error.empty())throw std::runtime_error(error);
-        if(editing)setMode(false);selectWeapon(false);surfaceOpen=false;flashPanel=casingPanel=false;
+        if(editing)setMode(false);
+        selectWeapon(false);surfaceOpen=false;flashPanel=casingPanel=cleanAdvancedOpen=false;
         auto map=bridge::MakeDefaultGameplayInputMap();
         if(!bridge::ReadGameplayInputMap(projectRoot.u8string(),map,error))
             map=bridge::MakeDefaultGameplayInputMap();
@@ -206,16 +211,32 @@ void openFiring(){
     }catch(const std::exception& ex){status.SetText(ex.what());}
 }
 void startShotPreview(){
+    if(placingPoint)return;
     auto b=firingBinding();
+    if(!editingAlt()&&!originalFiring&&firingDraft.is_null()){status.SetText("Choose instant hit or a projectile before testing.");return;}
+    if(!b.launchSocketName.empty() && pointIndex(b.launchSocketName)<0){status.SetText("Place a firepoint or choose Player camera.");return;}
+    if(b.socketPolicy && (pointIndex(b.secondSocketName)<0 || b.secondSocketName==b.launchSocketName)){
+        status.SetText("Choose two different firepoints in Advanced, or use a single barrel.");return;
+    }
+    if(b.fireMode==bridge::EquipmentFireMode::Projectile && !b.projectileAssetId.empty() &&
+       std::none_of(projectileLibrary.begin(),projectileLibrary.end(),[&](auto& p){return p.assetId==b.projectileAssetId;})){
+        status.SetText("The projectile is missing. Choose another projectile.");return;
+    }
     if(b.fireMode==bridge::EquipmentFireMode::Projectile&&b.projectileAssetId.empty()){status.SetText("Choose a projectile first.");return;}
-    if(b.launchSocketName.empty())status.SetText("This shot uses the player camera. Add a muzzle marker for a path preview.");
+    if(b.launchSocketName.empty())status.SetText("This shot uses the player camera. Place a firepoint to preview the path.");
     else status.SetText(editingAlt()?"Previewing alt fire.":"Previewing primary fire.");
     clearShotObjects();
     const auto aimed=shotClip(true);
     const auto wanted=!aimed.empty()&&currentClip()==aimed?aimed:shotClip();
     for(size_t i=0;i<arms.animations.GetCount();++i){
         auto n=arms.names.GetComponent(arms.animations.GetEntity(i));if(!n||n->name!=wanted)continue;
-        selectClip(int(i));arms.animations[i].SetLooped(false);scheduledShot=true;shotLines.clear();trailTime=.35f;
+        if(b.releaseSeconds>=arms.animations[i].end-arms.animations[i].start){
+            status.SetText("The shot release is outside the animation. Set an earlier release in Advanced.");return;
+        }
+        selectClip(int(i));arms.animations[i].SetLooped(false);scheduledShot=true;trailTime=.35f;
+        previewBarrels={b.launchSocketName};
+        if(b.socketPolicy==1 && alternatingBarrel%2)previewBarrels[0]=b.secondSocketName;
+        if(b.socketPolicy==2)previewBarrels.push_back(b.secondSocketName);
         return;
     }
     status.SetText("Assign a Fire animation to preview the shot.");
@@ -230,10 +251,9 @@ void updateShotPreview(float dt){
     if(!scheduledShot && shotLines.empty() && shotObjects.empty() && shotSimulation.Records().empty())return;
     auto binding=firingBinding();
     if(scheduledShot&&a.timer-a.start+.0001f>=binding.releaseSeconds){
-        scheduledShot=false;std::vector<std::string> names={binding.launchSocketName};
-        if(binding.socketPolicy==1&&alternatingBarrel++%2)names[0]=binding.secondSocketName;
-        if(binding.socketPolicy==2)names.push_back(binding.secondSocketName);
-        for(auto& name:names)for(auto& socket:spawnPoints)if(socket.name==name){
+        scheduledShot=false;
+        if(binding.socketPolicy==1)++alternatingBarrel;
+        for(auto& name:previewBarrels)for(auto& socket:spawnPoints)if(socket.name==name){
             XMFLOAT3 p,d;if(!mountedSocketPose(socket,p,d))continue;trailTime=.35f;
             if(binding.fireMode==bridge::EquipmentFireMode::Hitscan)shotLines.push_back({p,{p.x+d.x*binding.hitscanRangeMetres,p.y+d.y*binding.hitscanRangeMetres,p.z+d.z*binding.hitscanRangeMetres}});
             else for(auto& asset:projectileLibrary)if(asset.assetId==binding.projectileAssetId){
@@ -249,12 +269,13 @@ void updateShotPreview(float dt){
     for(auto& segment:shotLines){wi::renderer::RenderableLine l;l.start=segment.first;l.end=segment.second;l.color_start=l.color_end={1,.7f,.15f,1};wi::renderer::DrawLine(l);}
 }
 void createFiring(){
-    cleanButton(firingButton,"Firing","Set this weapon's projectile and preview its shot.",[this]{openFiring();});
+    createShotSetup();
+    cleanButton(firingButton,"Firing & effects","Place a firepoint (PSP), choose a muzzle flash, sound and projectile and test them together.",[this]{openFiring();});
     cleanButton(saveExisting,"Save changes","Update this library weapon wherever it is equipped.",[this]{saveExistingWeapon();});
     cleanButton(exportCopy,"Export prefab...","Write a portable copy of this weapon for another project.",[this]{exportWeaponCopy();});
     auto combo=[this](auto& c,const char* name){c.Create(name);c.SetText("");c.SetTooltip(name);GetGUI().AddWidget(&c);};
     cleanButton(instantHit,"Use instant hit","Give this firearm a basic shot. Damage, range and timing remain editable.",[this]{
-        firingDraft={{"mode",int(bridge::EquipmentFireMode::Hitscan)}};
+        rememberMarkers();firingDraft={{"mode",int(bridge::EquipmentFireMode::Hitscan)}};
         syncFiring();
     });
     cleanButton(primaryTab,"Primary","Edit the primary trigger.",[this]{changeFirePage(FirePage::Primary);});
@@ -262,14 +283,14 @@ void createFiring(){
     cleanButton(magazineTab,"Magazine","Settings shared by both shots.",[this]{changeFirePage(FirePage::Magazine);});
     cleanButton(enableAlt,"Enable alt fire","Toggle the secondary shot. Aim stays separate.",[this]{
         const bool enable=!altEnabled();
-        altDraft["enabled"]=enable;
+        rememberMarkers();altDraft["enabled"]=enable;
         changeFirePage(FirePage::Alternate);
     });
     cleanButton(togglePartial,"Partial reload","Allow reloading before the magazine is empty.",[this]{
-        magazine.allowPartialReload=!magazine.allowPartialReload;magazineEdited=true;
+        rememberMarkers();magazine.allowPartialReload=!magazine.allowPartialReload;magazineEdited=true;
     });
     cleanButton(triggerToggle,"Trigger","Choose one shot per press or repeat while held.",[this]{
-        automaticFire=!automaticFire;
+        rememberMarkers();automaticFire=!automaticFire;
     });
     cleanButton(barrelOptions,"Barrels","Choose a muzzle and how to fire a pair.",[this]{barrelsOpen=!barrelsOpen;});
     cleanLabel(fireHint,"");cleanLabel(socketCaption,"");
@@ -287,7 +308,7 @@ void createFiring(){
             if(!end||end==ev.sValue.c_str()||*end!='\0'||!std::isfinite(v)||v<lo[i]||v>hi[i]||(i==2&&v!=std::floor(v))){
                 status.SetText("Check the value and units. Hover the field for its limits.");syncFiring();return;
             }
-            if(i==0)activeDraft()["damage"]=v;
+            rememberMarkers();if(i==0)activeDraft()["damage"]=v;
             if(i==1)activeDraft()["range"]=v;
             if(i==2)magazine.capacity=int(v);
             if(i==3)magazine.minimumShotInterval=v;
@@ -298,13 +319,21 @@ void createFiring(){
         GetGUI().AddWidget(&field);
     }
     combo(firingMode,"Fire mode");for(auto n:{"Travelling projectile","Hitscan","Channel","Storm"})firingMode.AddItem(n);
-    firingMode.OnSelect([this](auto& ev){if(ev.iValue<0 || ev.iValue>1){if(!originalFiring||editingAlt())return;syncFiring();status.SetText("Use Weapon Firing in Starting Equipment for advanced abilities.");return;}activeDraft()["mode"]=ev.iValue;if(ev.iValue==1)activeDraft()["projectile"]="";syncFiring();});
-    combo(projectileList,"Projectile");projectileList.OnSelect([this](auto& ev){if(ev.iValue<=0)return;activeDraft()["mode"]=0;activeDraft()["projectile"]=projectileLibrary.at(ev.iValue-1).assetId;syncFiring();});
-    combo(firstBarrel,"Spawn point");combo(otherBarrel,"Second spawn point");combo(barrelPolicy,"Barrel firing order");
+    firingMode.OnSelect([this](auto& ev){if(ev.iValue<0 || ev.iValue>1){if(!originalFiring||editingAlt())return;syncFiring();status.SetText("Use Weapon Firing in Starting Equipment for advanced abilities.");return;}rememberMarkers();activeDraft()["mode"]=ev.iValue;if(ev.iValue==1)activeDraft()["projectile"]="";syncFiring();});
+    combo(projectileList,"Projectile");projectileList.OnSelect([this](auto& ev){if(ev.iValue<=0)return;rememberMarkers();activeDraft()["mode"]=0;activeDraft()["projectile"]=projectileLibrary.at(ev.iValue-1).assetId;syncFiring();});
+    combo(firstBarrel,"Firepoint for this shot");combo(otherBarrel,"Second spawn point");combo(barrelPolicy,"Barrel firing order");
     for(auto n:{"Single barrel","Alternate barrels","Both barrels together"})barrelPolicy.AddItem(n);
     firstBarrel.OnSelect([this](auto& ev){
         const auto index=size_t(ev.iValue);
+        if(!shotDetails && index==spawnPoints.size()+1 && spawnPoints.size()<16){
+            beginPlacement(true);return;
+        }
         if(index>spawnPoints.size())return;
+        rememberMarkers();
+        if(!shotDetails)defaultFlashRouting();
+        if(index<spawnPoints.size() && firingBinding().socketPolicy && spawnPoints[index].name==firingBinding().secondSocketName){
+            activeDraft()["second"]=firingBinding().launchSocketName;
+        }
         if(index==spawnPoints.size()){
             activeDraft()["socket"]="";
             activeDraft()["policy"]=0;
@@ -312,29 +341,38 @@ void createFiring(){
         }else activeDraft()["socket"]=spawnPoints[index].name;
         syncFiring();
     });
-    otherBarrel.OnSelect([this](auto& ev){if(size_t(ev.iValue)>=spawnPoints.size())return;activeDraft()["second"]=spawnPoints.at(ev.iValue).name;syncFiring();});
-    barrelPolicy.OnSelect([this](auto& ev){activeDraft()["policy"]=ev.iValue;if(ev.iValue&&firingBinding().secondSocketName.empty())for(auto& s:spawnPoints)if(s.name!=firingBinding().launchSocketName){activeDraft()["second"]=s.name;break;}syncFiring();});
+    otherBarrel.OnSelect([this](auto& ev){if(size_t(ev.iValue)>=spawnPoints.size())return;rememberMarkers();activeDraft()["second"]=spawnPoints.at(ev.iValue).name;syncFiring();});
+    barrelPolicy.OnSelect([this](auto& ev){rememberMarkers();activeDraft()["policy"]=ev.iValue;if(ev.iValue&&firingBinding().secondSocketName.empty())for(auto& s:spawnPoints)if(s.name!=firingBinding().launchSocketName){activeDraft()["second"]=s.name;break;}syncFiring();});
     fireTime.Create(0,1,0,1000,"Fire time (seconds)");fireTime.SetText("");fireTime.SetTooltip("Drag to set the release frame. The flash and sound keep their own timing.");
-    fireTime.OnSlide([this](auto& ev){activeDraft()["time"]=ev.fValue;for(size_t i=0;i<arms.animations.GetCount();++i){auto n=arms.names.GetComponent(arms.animations.GetEntity(i));if(n&&n->name==shotClip()){if(anim!=int(i))selectClip(int(i));pauseForFit();auto& a=arms.animations[i];a.timer=a.start+ev.fValue;a.last_update_time=-1;break;}}});GetGUI().AddWidget(&fireTime);
+    fireTime.OnSlide([this](auto& ev){if(!slidingRelease){rememberMarkers();slidingRelease=true;}activeDraft()["time"]=ev.fValue;for(size_t i=0;i<arms.animations.GetCount();++i){auto n=arms.names.GetComponent(arms.animations.GetEntity(i));if(n&&n->name==shotClip()){if(anim!=int(i))selectClip(int(i));pauseForFit();auto& a=arms.animations[i];a.timer=a.start+ev.fValue;a.last_update_time=-1;break;}}});GetGUI().AddWidget(&fireTime);
     cleanLabel(fireCaption,"Fire time (seconds)");
-    cleanButton(shotPreview,"Preview shot","Play the firing clip, its effects and the projectile path.",[this]{startShotPreview();});
-    cleanButton(makeProjectile,"New projectile...","Create a reusable projectile in this project.",[this]{newProjectile=true;newName.SetValue("New projectile");});
+    cleanButton(shotPreview,"Test shot","Play the firing clip, its effects and the projectile path.",[this]{startShotPreview();});
+    cleanButton(makeProjectile,"New projectile...","Create a reusable projectile in this project.",[this]{clearShotObjects();newProjectile=true;newName.SetValue("New projectile");});
     combo(newPreset,"Projectile preset");for(int i=0;i<5;++i)newPreset.AddItem(bridge::ProjectilePresetName(static_cast<bridge::ProjectilePreset>(i)));
     newName.Create("Projectile name");GetGUI().AddWidget(&newName);
     cleanButton(cancelProjectile,"Cancel","Return to firing.",[this]{newProjectile=false;});
     cleanButton(createProjectile,"Create and select","Save to Content/Projectiles and bind to this weapon.",[this]{
         auto d=bridge::MakeProjectilePreset(static_cast<bridge::ProjectilePreset>(std::max(0,newPreset.GetSelected())));d.name=newName.GetValue();
         auto result=bridge::SaveProjectileAsset(projectRoot.u8string(),firingProject.projectId,d);if(!result.succeeded){status.SetText(result.error);return;}
-        projectileLibrary.push_back(result.document);activeDraft()["projectile"]=result.document.assetId;activeDraft()["mode"]=0;newProjectile=false;syncFiring();
+        rememberMarkers();projectileLibrary.push_back(result.document);activeDraft()["projectile"]=result.document.assetId;activeDraft()["mode"]=0;newProjectile=false;syncFiring();
     });
 }
 void layoutFiring(float x,float span,float tx,float tw,float timelineY){
+    if(!wi::input::Down(wi::input::MOUSE_BUTTON_LEFT))slidingRelease=false;
     for(auto w:std::initializer_list<wi::gui::Widget*>{&instantHit,&firingButton,&saveExisting,&exportCopy,&firingMode,&firstBarrel,&otherBarrel,&barrelPolicy,&fireTime,&fireCaption,&shotPreview,&projectileList,&newName,&newPreset,&makeProjectile,&createProjectile,&cancelProjectile,&primaryTab,&altTab,&magazineTab,&enableAlt,&togglePartial,&triggerToggle,&barrelOptions,&fireHint,&socketCaption})
         cleanSetVisible(*w,false);
     for(auto& field:shotNumbers)cleanSetVisible(field,false);
     for(auto& label:numberLabels)cleanSetVisible(label,false);
-    if((!assembled&&(!instance||!hand))||editing)return;
+    for(auto w:std::initializer_list<wi::gui::Widget*>{&routeFlash,&placePoint,&chooseShotAudio,&clearShotAudio,&editShotDetails,&quickFlash,&quickProjectile,&shotNote,&moreEffects})
+        cleanSetVisible(*w,false);
+    for(auto& label:shotLabels)cleanSetVisible(label,false);
+    if(!assembled&&(!instance||!hand))return;
+    if(editing&&!placingPoint){
+        if(!character&&!melee&&!surfaceOpen&&!cleanAdvancedOpen)cleanPlace(firingButton,x,409,span,32);
+        return;
+    }
     cleanPlace(firingButton,12,512,cleanLeft()-24,32);
+    firingButton.font.params.size=15;
     if(!linkedItem.empty()){
         cleanPlace(saveExisting,12,678,cleanLeft()-24,32);
         cleanPlace(exportCopy,12,715,cleanLeft()-24,32);
@@ -346,7 +384,7 @@ void layoutFiring(float x,float span,float tx,float tw,float timelineY){
         if(entry.second&&entry.first->GetPos().x>=x-1&&entry.first!=&fullIKButton)entry.second=false;
     for(auto& event:cleanEvents)cleanSetVisible(event,false);
     cleanPlace(cleanInspector,x,84,span,34);
-    cleanInspector.SetText(newProjectile?"New projectile":"Weapon firing");
+    cleanInspector.SetText(newProjectile?"New projectile":firePage==FirePage::Magazine?"Magazine":shotDetails?"Advanced firing":"Shot setup");
     if(newProjectile){
         cleanPlace(cleanDescription,x,126,span,42);cleanDescription.SetText("Choose a preset and give it a name.");
         cleanPlace(newPreset,x,182,span,32);cleanPlace(newName,x,222,span,32);
@@ -363,6 +401,16 @@ void layoutFiring(float x,float span,float tx,float tw,float timelineY){
     tab(magazineTab,FirePage::Magazine,2);
     const bool alt=editingAlt(), ammo=firePage==FirePage::Magazine;
     const auto b=firingBinding();
+    editShotDetails.SetText(shotDetails?"Back to shot setup":"Advanced...");
+    if(!ammo&&!shotDetails&&(!alt||altEnabled())){
+        float top=170;
+        if(alt){
+            enableAlt.SetText("Alt fire   /   On   ("+altKey+")");
+            cleanPlace(enableAlt,x,top,span,28);styleControl(enableAlt,true);top+=34;
+        }
+        layoutQuickShot(x,span,top);
+        return;
+    }
     const auto hint=ammo?std::string("Both shots use this magazine.\nEach trigger uses one round."):
         alt?(altEnabled()?"Press "+altKey+" for a single shot.\nUses the same magazine.":
             "Optional second shot  /  "+altKey+"\nKeeps aiming separate.") :
@@ -385,6 +433,11 @@ void layoutFiring(float x,float span,float tx,float tw,float timelineY){
         cleanDescription.SetText("Minimum interval limits fire rate.\nLonger animations can slow it down.");
         cleanDescription.font.params.size=13;
         return;
+    }
+    if(shotDetails){
+        cleanSetVisible(fireHint,false);
+        y=171;
+        row(editShotDetails);
     }
     if(alt){
         enableAlt.SetText(altEnabled()?"Alt fire   /   On":"Enable alt fire");
@@ -416,6 +469,9 @@ void layoutFiring(float x,float span,float tx,float tw,float timelineY){
             if(!b.launchSocketName.empty()&&(spawnPoints.size()>1||b.socketPolicy)){row(barrelPolicy);if(b.socketPolicy)row(otherBarrel);}
         }
     }
+    routeFlash.SetText(onlyFiredBarrels.value_or(false)?"Flash   /   Fired barrels only":"Flash   /   All animation cues");
+    row(routeFlash);
+    if(!weaponGuide.Active())row(moreEffects);
     y+=6;row(shotPreview);styleControl(shotPreview,true);
     cleanPlace(fireCaption,tx,timelineY+108,142,28);
     fireCaption.SetText(alt?"Alt release (s)":"Shot release (s)");

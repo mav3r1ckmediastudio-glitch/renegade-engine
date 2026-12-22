@@ -26,6 +26,11 @@ using FlashTimes=std::map<std::string,std::map<std::string,float>>;
 FlashTimes flashTimes;
 json barrelEffects=json::object();
 int flashStyle=0;
+// A missing preference preserves legacy multi-cue weapons until a new shot is authored.
+std::optional<bool> onlyFiredBarrels;
+void defaultFlashRouting(){
+    if(!onlyFiredBarrels.has_value())onlyFiredBarrels=flashTimes.size()<=1;
+}
 struct MarkerEdit {
     json firing,alternate;
     json effects;
@@ -37,9 +42,15 @@ struct MarkerEdit {
     std::optional<SpawnPoint> casing;
     int selected;
     bool fit;
+    std::string sound;
+    std::map<std::string,std::vector<std::pair<float,std::string>>> audio;
+    bool automatic,loop;
+    bridge::FirearmSettings ammo;
+    bool editedAmmo;
+    std::optional<bool> flashRouting;
 };
 std::vector<MarkerEdit> markerUndo,markerRedo;
-MarkerEdit markerState() const {return {firingDraft,altDraft,barrelEffects,flashTimes,flashStyle,flashTexture,points,spawnPoints,casingSocket,selectedSpawn,hasFit};}
+MarkerEdit markerState() const {return {firingDraft,altDraft,barrelEffects,flashTimes,flashStyle,flashTexture,points,spawnPoints,casingSocket,selectedSpawn,hasFit,shotSound,audioCues,automaticFire,loopShotSound,magazine,magazineEdited,onlyFiredBarrels};}
 void rememberMarkers(){
     markerUndo.push_back(markerState());
     if(markerUndo.size()>100)markerUndo.erase(markerUndo.begin());
@@ -86,8 +97,11 @@ void undoMarker(bool redo){
     auto& from=redo?markerRedo:markerUndo;auto& to=redo?markerUndo:markerRedo;
     if(from.empty()||draggingFit)return;
     to.push_back(markerState());auto state=std::move(from.back());from.pop_back();
-    firingDraft=std::move(state.firing);altDraft=std::move(state.alternate);barrelEffects=std::move(state.effects);resetFlashTexture(std::move(state.texture));flashTimes=std::move(state.flash);flashStyle=state.style;
+    firingDraft=std::move(state.firing);altDraft=std::move(state.alternate);barrelEffects=std::move(state.effects);flashStyle=state.style;resetFlashTexture(std::move(state.texture));flashTimes=std::move(state.flash);
+    setShotSound(std::move(state.sound));audioCues=std::move(state.audio);listedClip.clear();
+    automaticFire=state.automatic;loopShotSound=state.loop;magazine=state.ammo;magazineEdited=state.editedAmmo;onlyFiredBarrels=state.flashRouting;
     points=state.grips;spawnPoints=std::move(state.sockets);casingSocket=std::move(state.casing);hasFit=state.fit;selectSpawn(state.selected);refreshFlashChoices();
+    if(firingOpen)syncFiring();
 }
 std::optional<MarkerPreview> previewMarker(const wi::primitive::Ray& ray,int kind){
     if(kind<0||kind>placeCasing)return {};
@@ -119,9 +133,11 @@ std::optional<MarkerPreview> previewMarker(const wi::primitive::Ray& ray,int kin
     auto inverse=XMMatrixInverse(&determinant,XMLoadFloat4x4(&parent->world));
     if(std::abs(XMVectorGetX(determinant))<1.e-7f)return {};
     s.position=ArmFit::f3(XMVector3TransformCoord(XMLoadFloat3(&hit.position),inverse));
-    if(add){
+    const bool guidedTip=weaponGuide.Active()&&weaponStep()==WeaponStep::Barrel&&!starterFit.is_null();
+    const bool singleTip=placingPoint&&(spawnPoints.empty()||(!add&&spawnPoints.size()==1));
+    if(add || singleTip){
         auto direction=hit.normal;
-        if(!casing && weaponGuide.Active() && weaponStep()==WeaponStep::Barrel && points[0] && !starterFit.is_null()){
+        if(!casing && points[0] && !assembled && (singleTip || guidedTip)){
             // The guide shows a side view. A surface normal here would fire
             // sideways. Project the first marker onto the barrel centre line.
             const bool alongX=sourceSize.x>sourceSize.z;
@@ -134,8 +150,10 @@ std::optional<MarkerPreview> previewMarker(const wi::primitive::Ray& ray,int kin
                 s.position=ArmFit::f3(XMVector3TransformCoord(XMLoadFloat3(&tip),inverse));
             }
         }
-        auto n=XMVector3Normalize(XMVector3TransformNormal(XMLoadFloat3(&direction),inverse));
-        s.rotationDegrees={-XMConvertToDegrees(asinf(std::clamp(XMVectorGetY(n),-1.f,1.f))),XMConvertToDegrees(atan2f(XMVectorGetX(n),XMVectorGetZ(n))),0};
+        if(add){
+            auto n=XMVector3Normalize(XMVector3TransformNormal(XMLoadFloat3(&direction),inverse));
+            s.rotationDegrees={-XMConvertToDegrees(asinf(std::clamp(XMVectorGetY(n),-1.f,1.f))),XMConvertToDegrees(atan2f(XMVectorGetX(n),XMVectorGetZ(n))),0};
+        }
     }
     std::string error;
     if(!renegade::bridge::ValidateLaunchSockets({s},error)||
@@ -158,7 +176,8 @@ void dropMarker(){
         auto s=*ghost->socket;
         if(marker==2){spawnPoints.push_back(s);selectSpawn(int(spawnPoints.size())-1);}
         else{spawnPoints[selectedSpawn]=s;selectSpawn(selectedSpawn);}
-        status.SetText("Muzzle placed. W moves it. E rotates the direction arrow.");
+        if(placingPoint){finishPlacement(true);return;}
+        status.SetText("Firepoint placed. W moves it. E rotates the direction arrow.");
     }
 }
 void armMarker(int kind){
@@ -199,6 +218,11 @@ int markerAt(XMFLOAT4 pointer) const{
 void updateMarkerPlacement(XMFLOAT4 pointer,bool viewport){
     if(!editing||draggingFit){ghost.reset();return;}
     if(GetForegroundWindow()!=editorWindow||wi::input::Press(wi::input::KEYBOARD_BUTTON_ESCAPE)){
+        if(placingPoint){
+            if(wi::input::Press(wi::input::KEYBOARD_BUTTON_ESCAPE))finishPlacement(false);
+            else clearMarkerPreview();
+            return;
+        }
         if(markerPressed||ghost||marker>=0)selectSpawn(selectedSpawn);
         return;
     }
@@ -222,7 +246,7 @@ void updateMarkerPlacement(XMFLOAT4 pointer,bool viewport){
     }
     if(markerPressed&&!down){
         if(ghost)dropMarker();
-        else if(weaponGuide.Active()){
+        else if(placingPoint||weaponGuide.Active()){
             clearMarkerPreview();
             status.SetText("Missed the model. Click a solid surface to try again.");
         }else{selectSpawn(selectedSpawn);status.SetText("Marker placement cancelled.");}
@@ -255,9 +279,9 @@ void updateSpawnHandle(XMFLOAT4 pointer,bool viewport){
 }
 void createMarkerControls(){
     cleanButton(markerSetup,"Weapon markers","Place grips, projectile spawn points and the casing ejection marker.",[this]{if(!editing){pauseForFit();setMode(true);}marker=-1;cleanAdvancedOpen=false;selectSpawn(-1);});
-    cleanButton(addSpawn,"Add muzzle","Click where the shot should leave the barrel.",[this]{armMarker(2);});
+    cleanButton(addSpawn,"Add firepoint","Click the muzzle to place a projectile spawn point (PSP).",[this]{armMarker(2);});
     cleanButton(replaceSpawn,"Place again","Click a surface to move the selected muzzle.",[this]{armMarker(3);});
-    cleanButton(removeSpawn,"Remove muzzle","Remove the selected spawn point. Undo restores it.",[this]{
+    cleanButton(removeSpawn,"Remove firepoint","Remove the selected spawn point. Undo restores it.",[this]{
         if(!hasSelectedSpawn())return;
         rememberMarkers();
         const auto removed=spawnPoints[selectedSpawn].name;
@@ -343,9 +367,14 @@ void drawMarkerDisc(const XMFLOAT3& point,XMFLOAT4 colour,const std::string& lab
     wi::font::Params font;font.posX=p.x;font.posY=p.y;font.size=12;font.h_align=wi::font::WIFALIGN_CENTER;font.v_align=wi::font::WIFALIGN_CENTER;font.color=wi::Color(15,20,22);
     wi::font::Draw(label,font,cmd);
 }
+std::optional<std::pair<int,XMFLOAT3>> fittedPoint;
 void drawWeaponMarkers(wi::graphics::CommandList cmd) const{
-    if(!editing)return;
+    if(!editing&&!fittedPoint)return;
     wi::image::SetCanvas(*this);wi::font::SetCanvas(*this);
+    if(!editing){
+        drawMarkerDisc(fittedPoint->second,{.57f,1,.32f,1},std::to_string(fittedPoint->first+1),false,cmd);
+        return;
+    }
     if(points[0])drawMarkerDisc(*points[0],{1,.48f,.12f,1},"M",false,cmd);
     if(points[1])drawMarkerDisc(*points[1],{.1f,.85f,1,1},"S",false,cmd);
     for(size_t i=0;i<spawnPoints.size();i++){

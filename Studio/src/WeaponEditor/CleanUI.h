@@ -124,6 +124,7 @@
         y+=6;
         visibleRow(markerSetup);
         visibleRow(firingButton);
+        if(firingOpen)styleControl(firingButton,true);
         visibleRow(meleePanelButton);
         visibleRow(casingPanelButton);
         visibleRow(flashPanelButton);
@@ -289,7 +290,7 @@
         cleanPlace(cleanInspector,x,90,span,32);
         std::string name="Nothing selected",desc="Click the weapon or choose an object.\nSelect a hand to reveal finger controls.",instruction="Selection keeps the pose.\nDrag a handle to edit.";
         if(model.empty()){name="Original arms";desc="Import a weapon to begin a new setup.\nNo saved fitting is loaded.";instruction="The source animation is unchanged.\nChoose Hand fit to adjust the pose.";}
-        else if(editing){name="Weapon markers";desc="M = grip, S = support, green = muzzle.\nPurple C marks casing ejection.";instruction="Drag a marker onto the model.\nRelease to place. Esc cancels.";}
+        else if(editing){name="Weapon markers";desc="M = grip, S = support, green = PSP.\nPurple C marks casing ejection.";instruction="Drag a marker onto the model.\nRelease to place. Esc cancels.";}
         else if(flashPanel){name="Muzzle flash";desc="Choose the barrel and flash effect.";instruction="Scrub to the flash frame and set it.\nPlay to preview with casing ejection.";}
         else if(casingPanel){name="Casing ejection";desc="Choose the animation below and scrub to the ejection frame.";instruction="Set the frame, then play the clip.\nPreview now also works while paused.";}
         else if(selectedWeapon){
@@ -421,6 +422,25 @@
             }
         }
         layoutPlayerTools(x,span,height);
+        if(placingPoint){
+            // Leave the shot inspector in view. Other marker tools and file actions
+            // cannot replace the current selection during a placement.
+            for(auto& entry:cleanVisibility){
+                auto w=entry.first;
+                if(w->GetPos().x<x-1||w==&fullIKButton||w==&assemble||w==&open)
+                    entry.second=false;
+            }
+            for(auto& panel:cleanBackground)cleanSetVisible(panel,true);
+            cleanSetVisible(status,true);
+            cleanPlace(cleanObjects,12,88,left-24,24);cleanObjects.SetText("FIREPOINT  /  PSP");
+            cleanObjects.font.params.size=14;
+            cleanPlace(cleanInstruction,12,128,left-24,112);
+            cleanInstruction.SetText("Click the barrel tip.\n\nRight-drag to orbit.\nScroll to zoom.\nEsc cancels.");
+        }
         layoutWeaponGuide();
+        if(placingPoint){
+            cleanSetVisible(wizardButton,false);
+            cleanSetVisible(backToStudio,false);
+        }
         cleanDeferred=false;for(auto& entry:cleanVisibility)cleanSetVisible(*entry.first,entry.second);
     }

@@ -450,7 +450,8 @@ struct Preview:wi::RenderPath3D {
     }
     void rememberFit(){if(!instance)return;undoFits.push_back(fitState());if(undoFits.size()>100)undoFits.erase(undoFits.begin());redoFits.clear();}
     void undoFit(bool redo=false){
-        if(editing||flashPanel){undoMarker(redo);return;}
+        if(placingPoint)return;
+        if(editing||flashPanel||firingOpen){undoMarker(redo);return;}
         auto& from=redo?redoFits:undoFits;auto& to=redo?undoFits:redoFits;
         if(from.empty()||!instance||draggingFit)return;to.push_back(fitState());auto f=from.back();from.pop_back();restoreFit(f);
         status.SetText(redo?"Fit change redone.":"Fit change undone.");
@@ -691,6 +692,7 @@ struct Preview:wi::RenderPath3D {
         for(size_t k=0;k<arms.animations.GetCount();k++)arms.animations[k].Stop();
         fingerOverrides.clear();anim=i;clips.SetSelectedByUserdataWithoutCallback((uint64_t)i);auto& a=arms.animations[i];a.timer=a.start;a.SetLooped();a.Play();
         timeline.SetRange(a.start,std::max(a.start+.001f,a.end));play.SetText("Pause");
+        if(firingOpen)syncQuickEffects();
     }
     void btn(wi::gui::Button& b,const char* name,float y,std::function<void()> f){
         b.Create(name);b.SetPos({18,y});b.SetSize({214,27});b.OnClick([f](auto&){f();});GetGUI().AddWidget(&b);
@@ -750,7 +752,7 @@ struct Preview:wi::RenderPath3D {
         visitSurfaces([&](std::string key,auto& m){if(surfaceEdits.count(key)&&surfaceOriginal.count(key))renegade::bridge::SetWeaponSurface(m,surfaceOriginal.at(key));});
         disabledSurfaceMaps.clear();surfaceEdits.clear();applySurfaces();surfaceOriginal.clear();originalMaps.clear();surfaceOpen=false;
         resetFiring();linkedItem.clear();linkedSetup.clear();linkedHash.clear();
-        clearFlashPlayback();setShotSound("");audioCues.clear();cueSounds.clear();listedClip.clear();resetFlashTexture({});automaticFire=false;loopShotSound=false;barrelEffects=json::object();flashTimes.clear();flashStyle=0;flashIndex=0;
+        clearFlashPlayback();setShotSound("");audioCues.clear();cueSounds.clear();listedClip.clear();resetFlashTexture({});automaticFire=false;loopShotSound=false;barrelEffects=json::object();flashTimes.clear();onlyFiredBarrels.reset();flashStyle=0;flashIndex=0;
         clearCasingAsset();casingTimes.clear();casingAsset.clear();casingScale=includedCasingScale;
         gripSocket=0;gripFit={};wristToBind.reset();gripCalibrated=false;gripDragKey.reset();
         fingerFit.restoreBase();fingerFit.poses.clear();armFit.restoreBase();armFit.profiles.clear();armFit.keys.clear();boltContact.clear();
@@ -871,7 +873,7 @@ struct Preview:wi::RenderPath3D {
             for(size_t i=0;i<arms.objects.GetCount();i++){auto e=arms.objects.GetEntity(i);if(e==instance||arms.Entity_IsDescendant(e,instance))weaponObjects.push_back(e);}}
         if(!hasFit && !starterFit.is_null())fitStarterGrip();
         if(!hasFit){if(useContacts)orientFromContacts();align();}
-        if(!magazineBone)findMagazine();if(!boltContact.bone)boltContact.init(arms,instance,itemClips);setMode(false);selectWeapon(true);frameWeapon();if(firstMount||!gripCalibrated)findSupportGrip();status.SetText("Weapon selected. Use W to move, E to rotate and R to scale. Choose Firing or Melee attack to preview.");
+        if(!magazineBone)findMagazine();if(!boltContact.bone)boltContact.init(arms,instance,itemClips);setMode(false);selectWeapon(true);frameWeapon();if(firstMount||!gripCalibrated)findSupportGrip();status.SetText("Weapon selected. Use W to move, E to rotate and R to scale. Choose Firing & effects or Melee attack to preview.");
     }
     json lastSaved;
     json describeSetup(const fs::path& file){
@@ -918,6 +920,8 @@ struct Preview:wi::RenderPath3D {
             if(!flashTimes.empty()||flashStyle!=0||!flashTexture.empty())
                 j["muzzleFlashPreview"]={{"style",flashStyle},{"barrelClipTimes",flashTimes}};
             if(!flashTexture.empty())j["muzzleFlashPreview"]["texture"]=flashTexture;
+            if(onlyFiredBarrels.has_value()&&j.contains("muzzleFlashPreview"))
+                j["muzzleFlashPreview"]["onlyFiredBarrels"]=*onlyFiredBarrels;
             if(!casingTimes.empty()||!casingAsset.empty()||casingScale!=includedCasingScale){
                 auto stored=casingAsset.empty()?fs::path{}:casingAsset.lexically_relative(file.parent_path());
                 if(stored.empty())stored=casingAsset;
@@ -1032,9 +1036,11 @@ struct Preview:wi::RenderPath3D {
             if(!mountBone.empty() && !arms.Entity_FindByName(mountBone))throw std::runtime_error("The saved weapon mount is missing from these arms.");
             float savedScale=j.value("scale",1.f);if(!std::isfinite(savedScale)||savedScale<=0)throw std::runtime_error("Invalid saved scale.");setProp((file.parent_path()/fs::u8path(j.at("model").get<std::string>())).lexically_normal());fittedMountBone=mountBone;points=parsed;spawnPoints=std::move(loadedSpawns);if(!loadedCasing.empty())casingSocket=std::move(loadedCasing.front());refreshMarkerList();applyScale(savedScale);sizeForStarter();
             loopShotSound=j.value("loopShotSound",false);automaticFire=j.value("automaticFire",false);setShotSound(j.value("shotSound",std::string{}));
-            audioCues=j.value("animationSounds",AudioCues{});listedClip.clear();resetFlashTexture(flashes.value("texture",std::string{}));
+            audioCues=j.value("animationSounds",AudioCues{});listedClip.clear();flashStyle=style;resetFlashTexture(flashes.value("texture",std::string{}));
             barrelEffects=std::move(loadedEffects);
-            flashTimes=std::move(cues);flashStyle=style;refreshFlashChoices();
+            flashTimes=std::move(cues);
+            if(flashes.contains("onlyFiredBarrels"))onlyFiredBarrels=flashes.at("onlyFiredBarrels").get<bool>();
+            refreshFlashChoices();
             casingTimes=std::move(times);casingAsset=casingPath;casingScale=visualScale;
             for(int i=0;i<3;i++)rotation[i].SetValue(e[i]);if(points[0]&&hand){bool recorded=j.contains("gripOrientation");if(recorded){auto q=j.at("gripOrientation").get<std::array<float,4>>();gripOrientation={q[0],q[1],q[2],q[3]};}mount(!recorded);}
             if(j.contains("fitTransform") && instance){
@@ -1278,11 +1284,12 @@ struct Preview:wi::RenderPath3D {
         if (guided) {
             const auto step = weaponStep();
             if (wi::input::Press(wi::input::KEYBOARD_BUTTON_ESCAPE) && !GetGUI().IsTyping()) {
-                weaponGuide.Stop();
+                if(placingPoint)finishPlacement(false);else weaponGuide.Stop();
                 consumed = true;
             } else {
                 const bool comboOpen = weaponKind.GetState() == wi::gui::ACTIVE || actionRole.GetState() == wi::gui::ACTIVE || actionSource.GetState() == wi::gui::ACTIVE ||
                     meleeGrip.GetState() == wi::gui::ACTIVE || clips.GetState() == wi::gui::ACTIVE ||
+                    quickFlash.GetState()==wi::gui::ACTIVE || quickProjectile.GetState()==wi::gui::ACTIVE ||
                     firingMode.GetState() == wi::gui::ACTIVE || projectileList.GetState() == wi::gui::ACTIVE ||
                     firstBarrel.GetState() == wi::gui::ACTIVE || otherBarrel.GetState() == wi::gui::ACTIVE ||
                     barrelPolicy.GetState() == wi::gui::ACTIVE || newPreset.GetState() == wi::gui::ACTIVE ||
@@ -1295,11 +1302,11 @@ struct Preview:wi::RenderPath3D {
             }
             if (!weaponGuide.Active() && (step == WeaponStep::Grip || step == WeaponStep::Support || step == WeaponStep::Barrel))
                 selectSpawn(-1);
-            guideViewport = !consumed && (step==WeaponStep::Fit || step==WeaponStep::Grip || step==WeaponStep::Support || step==WeaponStep::Barrel);
+            guideViewport = !consumed && (placingPoint || step==WeaponStep::Fit || step==WeaponStep::Grip || step==WeaponStep::Support || step==WeaponStep::Barrel);
         }
         if (!guided) handleGripTimeline(p);
         const bool viewport=guideViewport && p.x>cleanLeft() && p.x<GetLogicalWidth()-cleanRight() && p.y>viewportTop && p.y<viewportBottom() && !GetGUI().HasFocus();
-        if(!GetGUI().IsTyping() && (!guided || (guideViewport && weaponStep()==WeaponStep::Fit))){
+        if(!placingPoint && !GetGUI().IsTyping() && (!guided || (guideViewport && weaponStep()==WeaponStep::Fit))){
             if(wi::input::Press((wi::input::BUTTON)'W'))setTool(0);
             if(wi::input::Press((wi::input::BUTTON)'E'))setTool(1);
             if(wi::input::Press((wi::input::BUTTON)'R'))setTool(2);
@@ -1389,11 +1396,11 @@ struct Preview:wi::RenderPath3D {
                 status.SetText("Fit updated. Save setup to keep it.");
             }
         }
-        if(!editing&&viewport&&wi::input::Press(wi::input::MOUSE_BUTTON_LEFT)&&!draggingFit&&
+        if(!editing&&!firingOpen&&viewport&&wi::input::Press(wi::input::MOUSE_BUTTON_LEFT)&&!draggingFit&&
            (gizmo.selected.empty()||!gizmo.IsInteracting())){
             auto hit=scene->Intersects(wi::renderer::GetPickRay((long)p.x,(long)p.y,*this,*camera));
-            int control=firingOpen?0:pickFingertip(p);
-            if(!firingOpen&&!control)control=pickArmControl(p);
+            int control=pickFingertip(p);
+            if(!control)control=pickArmControl(p);
             if(control)selectFit(control);else selectHit(hit);
         }
         if(draggingFit&&fitSelection==2)armFit.solve(2);
@@ -1414,6 +1421,14 @@ struct Preview:wi::RenderPath3D {
         if(!melee)updateCasingPreview(dt);
         updateFlashPlayback(dt);
         if(!melee&&arms.animations.GetCount())updateShotPreview(dt);
+        fittedPoint.reset();
+        if(firingOpen&&!editing&&!newProjectile&&!shotDetails&&firePage!=FirePage::Magazine&&
+           (!editingAlt()||altEnabled()) && !scheduledShot && shotLines.empty() && visibleFlashes.empty() &&
+           (!arms.animations.GetCount()||!arms.animations[anim].IsPlaying())){
+            int index=pointIndex(firingBinding().launchSocketName);
+            XMFLOAT3 pos,dir;
+            if(index>=0&&mountedSocketPose(spawnPoints[index],pos,dir))fittedPoint=std::make_pair(index,pos);
+        }
     }
 };
 

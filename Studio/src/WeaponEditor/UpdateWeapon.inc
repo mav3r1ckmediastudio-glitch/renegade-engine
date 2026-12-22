@@ -18,6 +18,13 @@ void Preview::updateLibraryWeapon(){
         FirstPersonAssemblySettings original;requirePublish(service.ReadSettings(root.u8string(),project,assembly.assetId,original,error),error);
         PublishScratch scratch;auto stage=scratch.path/"Project";fs::create_directories(stage);
         auto setup=describeSetup(linkedSetup);setup.erase("primaryFiring");setup.erase("altFiring");setup.erase("magazine");
+        // An existing weapon may have no built-in flash textures in its project.
+        // Store a managed dependency just as initial prefab installation does.
+        if(setup.contains("muzzleFlashPreview")&&flashTexture.empty()){
+            const auto path=importEffectFile(home/"FlashEffects"/stockFlashFile(flashStyle),false);
+            requirePublish(!path.empty(),"Cannot copy the selected muzzle flash into the project.");
+            setup["muzzleFlashPreview"]["texture"]=path;
+        }
         // A digest of the authored pose lets later firing-only edits reuse the saved visual.
         auto digest=[](const std::string& bytes){uint64_t value=1469598103934665603ull;for(unsigned char c:bytes){value^=c;value*=1099511628211ull;}std::ostringstream result;result<<std::hex<<value;return result.str();};
         auto visual=setup;for(auto key:{"barrelEffects","automaticFire","loopShotSound","animationSounds","shotSound","muzzleFlashPreview","casingPreview"})visual.erase(key);

@@ -10,7 +10,7 @@
 namespace renegade::runtime {
 struct RuntimeShotProfile {
     using Entity=wi::ecs::Entity;
-    struct Cue {Entity socket=0,mesh=0; float time=0,scale=1; bool casing=false;float duration=.075f;std::filesystem::path particle;};
+    struct Cue {Entity socket=0,mesh=0; float time=0,scale=1; bool casing=false;float duration=.075f;std::filesystem::path particle;std::string firepoint;};
     std::vector<Cue> fire,aim;
     std::map<std::string,std::vector<std::pair<float,std::string>>> audio;
     std::map<std::string,std::vector<Cue>> otherFlashes;
@@ -109,12 +109,19 @@ struct RuntimeWeaponEffects {
                 }
             }
         }
+        // Legacy setups and character effects keep their complete animation tracks.
+        const auto flashSettings=doc.find("muzzleFlashPreview");
+        const bool followBarrel=!useFittedMarkers && flashSettings!=doc.end() && flashSettings->is_object() &&
+            flashSettings->value("onlyFiredBarrels",false);
         auto cues=[&](const std::string& name,const nlohmann::json& times,Entity mesh,bool casing,float scale){
             std::string error;auto socket=bridge::FindLaunchSocketEntity(scene,root,name,error);
             if(!socket||!mesh||!times.is_object())return;
             for(auto clip:{"Fire","ADS Fire"})if(times.contains(clip)&&times[clip].is_number()){
-                float time=times[clip].get<float>();if(std::isfinite(time)&&time>=0)
-                    (std::string(clip)=="Fire"?profile.fire:profile.aim).push_back({socket,mesh,time,scale,casing});
+                const float time=times[clip].get<float>();
+                if(!std::isfinite(time)||time<0)continue;
+                RuntimeShotProfile::Cue cue{socket,mesh,time,scale,casing};
+                if(followBarrel&&!casing)cue.firepoint=name;
+                (std::string(clip)=="Fire"?profile.fire:profile.aim).push_back(std::move(cue));
             }
         };
         if(doc.contains("muzzleFlashPreview")){
@@ -187,7 +194,8 @@ struct RuntimeWeaponEffects {
             wi::audio::Stop(&firingVoice);firingVoice={};soundingProfile=nullptr;
         }
     }
-    void Shot(const RuntimeShotProfile& profile,bool aimed){
+    template<class FiresFrom>
+    void Shot(const RuntimeShotProfile& profile,bool aimed,FiresFrom firesFrom){
         if(!profile.audio.count(aimed?"ADS Fire":"Fire")&&!profile.audio.count(aimed?"AimAttack":"Attack")){
             if(!profile.loopShotSound)PlaySoundCue(profile.sound);
             else if(soundingProfile!=&profile){
@@ -199,7 +207,8 @@ struct RuntimeWeaponEffects {
                 }
             }
         }
-        for(const auto& cue:(aimed?profile.aim:profile.fire))bursts.push_back({cue});
+        for(const auto& cue:(aimed?profile.aim:profile.fire))
+            if(cue.firepoint.empty()||firesFrom(cue.firepoint))bursts.push_back({cue});
     }
     void Update(Scene& scene,float dt){
         if(dt<=0)return;
