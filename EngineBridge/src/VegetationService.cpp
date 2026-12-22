@@ -35,6 +35,17 @@ namespace
             .lexically_normal();
     }
 
+    void BindBundledGrassTexture(wi::scene::MaterialComponent& material, const std::string& path)
+    {
+        constexpr auto map = wi::scene::MaterialComponent::BASECOLORMAP;
+        auto& slot = material.textures[map];
+        slot.name = path;
+        slot.resource = {};
+        if (wi::graphics::GetDevice() != nullptr)
+            slot.resource = wi::resourcemanager::Load(path, material.GetTextureSlotResourceFlags(map));
+        material.SetDirty();
+    }
+
     struct StockGrassStyle
     {
         const char* source;
@@ -638,14 +649,16 @@ namespace renegade::bridge
                 wi::scene::MaterialComponent::BASECOLORMAP];
             // The bundled image is a fallback. Replacing a resolved grass
             // atlas here also removes its last reference on the next save.
-            if (slot.resource.IsValid() || (!slot.name.empty() &&
-                wi::helper::GetFileNameFromPath(slot.name) != "grassparticle.png"))
+            // A failed DDS load can leave a resource handle with no GPU texture.
+            if (slot.resource.IsValid() &&
+                (wi::graphics::GetDevice() == nullptr || slot.resource.GetTexture().IsValid()))
                 return;
-            slot.name = texturePath;
-            if (wi::graphics::GetDevice() != nullptr)
-                slot.resource = wi::resourcemanager::Load(texturePath,
-                    material.GetTextureSlotResourceFlags(wi::scene::MaterialComponent::BASECOLORMAP));
-            material.SetDirty();
+            const auto path = fs::u8path(slot.name);
+            const bool legacyStock = path.filename() == "grassparticle.dds" &&
+                (!path.has_parent_path() || (path.parent_path().filename() == "terrain" &&
+                    path.parent_path().parent_path().filename() == "Content"));
+            if (slot.name.empty() || path.filename() == "grassparticle.png" || legacyStock)
+                BindBundledGrassTexture(material, texturePath);
         };
 
         for (std::size_t index = 0;
@@ -738,6 +751,9 @@ namespace renegade::bridge
         terrain.grass_properties.indices.clear();
         terrain.grass_properties.strandCount = 0;
         terrain.grass_material = *sourceMaterial;
+        // grass.wiscene embeds a DDS, but external-reference scene saves do
+        // not copy it. Bind the deployed PNG before cloning any chunk materials.
+        BindBundledGrassTexture(terrain.grass_material, texturePath.generic_u8string());
 
         if (terrain.grassEntity == wi::ecs::INVALID_ENTITY)
             terrain.grassEntity = wi::ecs::CreateEntity();

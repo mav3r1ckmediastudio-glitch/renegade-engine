@@ -24,6 +24,47 @@ namespace grass_palette_proof
         if (!condition) throw std::runtime_error(error);
     }
 
+    // Check the stock atlas independently of the expensive maximum-size fixtures.
+    inline void CheckGrassAtlasRecovery()
+    {
+        auto scene = std::make_unique<wi::scene::Scene>();
+        const auto entity = wi::ecs::CreateEntity();
+        auto& terrain = scene->terrains.Create(entity);
+        terrain.terrainEntity = entity;
+        scene->metadatas.Create(entity).bool_values.set("renegade.wicked_vegetation.manual_terrain_v1", true);
+        auto& slot = terrain.grass_material.textures[wi::scene::MaterialComponent::BASECOLORMAP];
+        slot.name = "Content/terrain/grassparticle.dds";
+        RebindWickedVegetationResources(*scene);
+        Check(wi::helper::GetFileNameFromPath(slot.name) == "grassparticle.png" &&
+            slot.resource.IsValid() && slot.resource.GetTexture().IsValid(),
+            "Missing stock grass DDS did not resolve to the deployed PNG");
+
+        slot.resource = {};
+        slot.resource.SetTexture({});
+        slot.name = "../../bin/Content/terrain/grassparticle.dds";
+        RebindWickedVegetationResources(*scene);
+        Check(wi::helper::GetFileNameFromPath(slot.name) == "grassparticle.png" &&
+            slot.resource.IsValid() && slot.resource.GetTexture().IsValid(),
+            "An empty resource handle blocked stock grass recovery");
+
+        slot.name = "Content/terrain/grassparticle.dds";
+        RebindWickedVegetationResources(*scene);
+        Check(slot.name == "Content/terrain/grassparticle.dds" && slot.resource.IsValid(),
+            "Stock fallback replaced a resolved grass atlas");
+
+        slot.resource = {};
+        slot.name = "project/grassparticle.dds";
+        RebindWickedVegetationResources(*scene);
+        Check(slot.name == "project/grassparticle.dds" && !slot.resource.IsValid(),
+            "Stock fallback replaced a similarly named project atlas");
+
+        slot.name = "project/custom-grass.dds";
+        RebindWickedVegetationResources(*scene);
+        Check(slot.name == "project/custom-grass.dds" && !slot.resource.IsValid(),
+            "Stock fallback replaced an unrelated missing grass atlas");
+        std::cout << "GRASS_ATLAS_RECOVERY=PASS" << std::endl;
+    }
+
     inline Masks Capture(const wi::scene::Scene& scene)
     {
         Masks masks;
@@ -268,7 +309,13 @@ namespace grass_palette_proof
         fs::copy_file(entries.back(),(root/CustomPlantDirectory).parent_path()/"Legacy.png");
         Check(GrassPaletteEntries(root,PlantGroup::Custom).size()==10 && GrassPaletteEntries(root).size()==10,
             "Custom palette did not retain dropped PNGs or legacy project imports");
+        CheckGrassAtlasRecovery();
         Check(InitializeWickedVegetation(scene,terrain,&error),error);
+        const auto& stockTexture = terrain.grass_material.textures[wi::scene::MaterialComponent::BASECOLORMAP];
+        Check(wi::helper::GetFileNameFromPath(stockTexture.name) == "grassparticle.png" &&
+            wi::helper::FileExists(stockTexture.name) && stockTexture.resource.IsValid() &&
+            stockTexture.resource.GetTexture().IsValid(),
+            "New grass must reference the deployed PNG before painting or saving");
         auto paint=[&](XMFLOAT3 centre, VegetationBrushMode mode, const GrassAtlas& atlas)
         {
             VegetationStrokeState before;

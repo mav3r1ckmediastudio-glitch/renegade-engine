@@ -555,9 +555,17 @@ int main(int argc, char** argv)
                 wi::scene::MaterialComponent::NORMALMAP,wi::scene::MaterialComponent::SURFACEMAP})
             {
                 const auto& texture=scene.materials[i].textures[slot];
-                if (!texture.name.empty())
-                    Require(texture.resource.IsValid() && texture.resource.GetTexture().IsValid(),
-                        "native terrain material texture is missing from GPU proof deployment");
+                if (!texture.name.empty() &&
+                    (!texture.resource.IsValid() || !texture.resource.GetTexture().IsValid()))
+                {
+                    std::error_code ec;
+                    std::cerr << "Missing terrain texture: material=" << i
+                        << " slot=" << static_cast<int>(slot)
+                        << " path=" << texture.name
+                        << " resource=" << texture.resource.IsValid()
+                        << " file_exists=" << fs::exists(fs::u8path(texture.name), ec) << std::endl;
+                    Require(false, "native terrain material texture is missing from GPU proof deployment");
+                }
             }
         std::cout << "NATIVE_TERRAIN_MATERIAL_RESOURCES=PASS\n";
         // Bound draw scheduling for the new software-rendered proof while
