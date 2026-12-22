@@ -22,7 +22,7 @@
       "sources": [
         {
           "path": "Studio/src/WD01Vegetation.cpp",
-          "needle": "state.paint.SetText(\"PAINT\");"
+          "needle": "state.paint.SetText(\"Paint\");"
         }
       ]
     }
