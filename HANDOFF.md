@@ -1,3 +1,76 @@
+# Stock vegetation thumbnail brush (22 December 2026)
+
+Local candidate `0255d2f041d9ca8e764f4cac6f09702617b4a2fe` on
+`feature/studio-ui-refresh-20261220` follows `41060e5d33405e0f3eecd17d0ebceeb3293c6970`.
+This follow-up commit changes only HANDOFF.md. No push, release, owner
+scene edit or Wicked change.
+
+## Changes
+
+- Vegetation > Grass > Paint grass > Stock offers eight toggle thumbnails.
+  Edit changes the active settings profile while keeping the brush intact.
+  Settings apply to the chosen species across the current terrain.
+- On each stroke Studio snapshots the selection. The bridge validates the
+  set and shares interpolated footprints across independent stock masks.
+  One Undo covers the whole drag. Custom keeps its separate replacement
+  brush. Erase still clears all species under the brush.
+
+## Changed files
+
+- `EngineBridge/include/renegade/bridge/StockGrassBrush.h`
+- `EngineBridge/src/VegetationService.cpp`
+- `Studio/src/TerrainInspectorSections.cpp`
+- `Studio/src/WD01Vegetation.cpp`
+- `Tests/StockPlantProfilesProof.h`
+- `docs/ARCHITECTURE.md`
+- `docs/FEATURE_MATRIX.csv`
+- `docs/MEADOW_GRASS_PRESETS.md`
+
+## Local verification
+
+Windows x64 DX12 Release in the existing shadow Ninja tree. All changed
+production sources matched the worktree. DuneQA holds disposable local
+scripts, projects and the instrumented input driver outside the repository.
+
+- From the build root, `build.cmd` ran `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe Runtime\RenegadeRuntime.exe`.
+  Result 0. Studio SHA256 `3F5BEF1ADA7A0D18D60ECA186088EDA98E8D4F0FF715FA39DF42BDAC75921E96`.
+  From Studio, `.\RenegadeStudioUiPolicyTests.exe` and
+  `.\RenegadeStudio.exe dx12 startup-smoke` exited 0. The existing
+  `..\..\RGNinja\Tests\RenegadeEditorPointLookupFocusedTests.exe` exited
+  0 with EditorPointLookupWorkProbe PASS. From DuneQA, `python contracts.py`
+  passed 60 direct contracts and two more with pinned shaders in a mirror.
+- In DuneQA, `python tests_leaf.py sync` and
+  `.\make.cmd leaves Studio\LeavesProof.exe` linked the registered native
+  RiverTerrainFollowProof source. In Studio with a fresh scratch directory
+  as $out, `$env:RENEGADE_HOSTED_HEADLESS_GRAPHICS='1'` then
+  `.\LeavesProof.exe $out grass-palette` exited 0. Mixed interpolation,
+  invalid selections, independent settings, history, all eight profiles,
+  ground coverage, GPU checks, Custom import and cold reopen passed.
+- In DuneQA, `python leafqa.py FernB` and `.\make.cmd qa Studio\DuneCheck.exe`
+  prepared the isolated Studio run. The QA entry point launched with
+  `.\DuneCheck.exe dx12 character-texture-review` using the vegetation driver.
+  Inspected 1280 x 720 captures of stockB, including the grid at frame 145,
+  Flowers at 184, Clover at 220 and the second drag at 263. Short, Clover
+  and Flowers painted the same 521 vertices in one history entry. Undo
+  removed all three and Redo restored them. Changing Flowers to 0.764 m
+  and density 2.3 retained the 0.25 m grass and 0.12 m clover. Switching
+  Edit to Clover kept all three in the next drag. A separate Studio launch
+  (reloadB) recovered the three saved masks and edited settings. The localB
+  Custom test painted two selected PNGs as one layer and undid/redid it.
+- From DuneQA, `powershell -ExecutionPolicy RemoteSigned -NoProfile -File .\runtest.ps1 FernB`
+  launched `.\RenegadeRuntime.exe dx12 --project $f` for a copy of the
+  saved project with startup flow cleared. Exit 0 after 240 recorded frames.
+- `git diff --cached --check` passed before commit.
+
+## Risks and next review
+
+Each plant adds its own strands at its own density. This small fixture and
+synchronous screenshot runs do not establish performance on a populated
+level. No clean rebuild or hosted CI claim. Have a different reviewer verify
+the implementation hash above using docs/VERIFICATION_CHECKLIST.md, including
+a clean build, a populated terrain at matched camera, quality and VSync, and
+a mixed drag across chunk boundaries. The release gate remains open.
+
 # Dialogue and landscape authoring (22 December 2026)
 
 Local candidate `9a206472e99f3bbcc3648b7eb54af49470139aff` on
