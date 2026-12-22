@@ -1,3 +1,104 @@
+# Physics Lab, navigation and Script Editor (22 December 2026)
+
+Local implementation `43609cee89831e0fbcb87e57c509985b0fba1397` on
+`feature/studio-ui-refresh-20261220`, based on `9b7902dfb689b9297311ad0636be68f3a0d86aa4`.
+No push, release package, changes to the Wicked pin or writes to user projects.
+
+## Changes
+
+- Cloth is a separate Physics Lab page. Edge pinning uses existing native weights.
+  It requires an independent unrigged mesh. Select a non-flat local axis.
+- Navigation covers the compass, targets and minimap tabs in UI Designer and
+  scene pathfinding. The grid, agent and target shortcuts select the corresponding
+  entities. Status reflects the actual query. Advanced controls start closed.
+- The project Lua editor serves zone, entity action, entity script and global
+  script attachments. Source saves affect all uses of that file. Only zones
+  expose live enter and exit commands, both using saved source.
+
+### Files in the implementation commit
+
+- `EngineBridge/include/renegade/bridge/ClothAuthoring.h`
+- `Studio/src/LuaSyntax.h`
+- `Studio/src/NavigationPages.h`
+- `Studio/src/ProjectScriptEditor.h`
+- `Studio/src/RenegadeNavigationWorkspace.cpp`
+- `Studio/src/RenegadePhysicsLabWorkspace.cpp`
+- `Studio/src/RenegadePhysicsLabWorkspace.h`
+- `Studio/src/S4BScriptAttachmentInspector.cpp`
+- `Studio/src/S4DGlobalScriptInspector.cpp`
+- `Studio/src/ScreenMinimapEditor.h`
+- `Studio/src/ScreenNavigationEditor.h`
+- `Studio/src/StudioApplication.cpp`
+- `Studio/src/ZoneScriptEditor.h`
+- `Studio/src/ZoneStudio.cpp`
+- `Tests/JP01PhysicsLabSourceContract.cmake`
+- `Tests/Phase6NativeNavigationSourceContract.cmake`
+- `Tests/SoftBodyPhysicsTests.cpp`
+- `Tests/StudioUiPolicyTests.cpp`
+- `docs/ARCHITECTURE.md`
+- `docs/FEATURE_MATRIX.csv`
+
+## Local verification
+
+Windows x64 DX12 Release, incremental Ninja build with a local source mirror
+and cached dependencies. Compared all 20 installed files with staged sources,
+including build copies of changed production files. Commands below use the
+build root or its local TrioQA directory. Test drivers, captures and disposable
+sample projects are outside the repository. The production binary contains
+no test input driver.
+
+- Build root `.\build.cmd` built Studio, Studio UI policy tests and Runtime.
+  Studio SHA256 `0B565D4B51DC0DCDCB38BCDD2E889ED27FC4C2A6DEED506D13149D372C1BA267`.
+  From Studio, `.\RenegadeStudioUiPolicyTests.exe` (including Lua token ranges),
+  `..\..\RGNinja\Tests\RenegadeEditorPointLookupFocusedTests.exe`
+  and `.\RenegadeStudio.exe dx12 startup-smoke` with isolated app data exited 0.
+- `python contracts.py` ran `cmake -DRENEGADE_SOURCE_DIR=<root> -P <contract>`
+  for each source contract. 60 passed directly. NightSky and MoonlitCloud
+  passed with missing shader files supplied by the separate local Wicked
+  checkout in a temporary mirror. 62/62 total.
+- `python tests.py sync`, `.\make.cmd check suite` then
+  `.\SoftBodyPhysicsTests.exe`, `.\WorldNavigationTests.exe`,
+  `.\MinimapTests.exe`, `.\Phase6NativeNavigationTests.exe`,
+  `.\S4AScriptMetadataTests.exe`, `.\S4BScriptAuthoringTests.exe` and
+  `.\S4DGlobalScriptAuthoringTests.exe` all exited 0.
+- `python qa.py LuaProof`, `.\make.cmd qa Studio\TrioCheck.exe` and
+  `python qa.py BannerProof`. Used `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\run.ps1`
+  with `luaProof LuaProof 57 1296 759`, `pathWalkProof Grid1 132 1296 759`,
+  `clothProof BannerProof 166 1296 759 save`, `clothReProof BannerProof 64 1296 759`.
+  Grid1 was provisioned with `python qa.py Grid1`. All exited 0. Pen input
+  added cloth to 1,369 vertices, pinning 37. Undo removed the body, redo
+  restored it and a fresh process read 37 pins. A test courtyard produced
+  six path points around a wall after moving the markers and clicking Refresh
+  path. Grid, Agent and Target selected three distinct, correct entities.
+  A fixture initially lacked a source ID. The final fixture supplied it and
+  exercised the real Lua window, Find, Go to line, enter and exit events,
+  invalid draft rejection with line number, text undo after colouring, valid
+  save with byte comparison, non-zone reopen and disk conflict protection.
+- `python hud.py HudProof`, `.\make.cmd hud Studio\TrioHUD.exe` and
+  `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\hud.ps1`
+  with `compassProof 135 1296 759 HudProof`, `miniProof 135 1296 759 HudProof`
+  and `checkProof 29 1296 759 HudProof` exited 0. Pen input switched tabs,
+  added a target, changed map shape and saved. Fresh process confirmed one
+  compass target and a square map. Inspected Studio captures clothReProof60,
+  compassProof24, compassProof76, miniProof48, pathWalkProof128 and the
+  native window capture luaProof34.
+- From Runtime, `.\RenegadeRuntime.exe dx12 --project <BannerRuntime>/Fixture.renegade`
+  used a separate copy of the saved banner project with startup flow cleared
+  and isolated app data. Set `RENEGADE_G13E13_PERF_CSV=<scratch>/cloth.csv`,
+  `RENEGADE_G13E14_STAGE_TRACE=<scratch>/cloth-run.log` and
+  `RENEGADE_G13E13_FRAMES=90`. The probe uses its 720-sample default below
+  its 180-frame minimum. RuntimeBootstrap logged Starter.wiscene with four
+  entities, 720 samples were recorded and the process exited 0.
+
+## Remaining verification
+
+Independent review of the implementation commit using
+`docs/VERIFICATION_CHECKLIST.md` is pending. Exercise the entity and global
+Edit Lua buttons on a project with shared sources, check high-DPI layouts,
+complete the minimap control tour and visually check cloth in motion in a
+real level. These checks used disposable fixtures and an incremental build.
+No clean CI or packaged tester run. No release gate claimed.
+
 # Terrain regression check and Studio Audio (21 December 2026)
 
 Local branch `feature/studio-ui-refresh-20261220`, starting from `8a9dd69948e309696d2ebd1477de1e8a43b9fe30`. No push, packaged build, changes to examples or Wicked changes.
