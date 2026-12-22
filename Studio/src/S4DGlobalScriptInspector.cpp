@@ -19,6 +19,8 @@
 #include <utility>
 #include <vector>
 
+#include "ProjectScriptEditor.h"
+
 namespace renegade::studio
 {
     namespace
@@ -65,7 +67,7 @@ namespace renegade::studio
 
         struct GlobalScriptRow
         {
-            wi::gui::Label source;
+            SceneInspectorButton source;
             SceneInspectorCheckBox enabled;
             SceneInspectorButton up;
             SceneInspectorButton down;
@@ -176,7 +178,7 @@ namespace renegade::studio
                     index < attachments.size() && index < rows_.size();
                     ++index)
                 {
-                    height += 36.0f;
+                    height += 68.0f;
                     if (rows_[index]->properties)
                         height += rows_[index]->properties->MeasureHeight();
                 }
@@ -276,30 +278,27 @@ namespace renegade::studio
                 for (std::size_t index = 0; index < attachments.size(); ++index)
                 {
                     auto& row = *rows_[index];
-                    const float enabledWidth = 62.0f;
-                    const float buttonWidth = 42.0f;
-                    const float removeWidth = 58.0f;
                     const float rowGap = 4.0f;
-                    const float labelWidth = std::max(
-                        70.0f,
-                        width - enabledWidth - buttonWidth * 2.0f -
-                            removeWidth - rowGap * 4.0f);
+                    const float enabledWidth = (width - rowGap * 3.0f) * 0.23f;
+                    const float buttonWidth = (width - rowGap * 3.0f) * 0.22f;
+                    const float removeWidth = width - enabledWidth - buttonWidth * 2.0f - rowGap * 3.0f;
 
                     row.source.SetVisible(true);
                     row.source.SetPos(XMFLOAT2(x, rowY));
-                    row.source.SetSize(XMFLOAT2(labelWidth, 28.0f));
+                    row.source.SetSize(XMFLOAT2(width, 28.0f));
+                    rowY += 32.0f;
                     row.enabled.SetVisible(true);
                     row.enabled.SetPos(XMFLOAT2(
-                        x + labelWidth + rowGap, rowY));
+                        x, rowY));
                     row.enabled.SetSize(XMFLOAT2(enabledWidth, 28.0f));
                     row.up.SetVisible(true);
                     row.up.SetPos(XMFLOAT2(
-                        x + labelWidth + rowGap + enabledWidth + rowGap,
+                        x + enabledWidth + rowGap,
                         rowY));
                     row.up.SetSize(XMFLOAT2(buttonWidth, 28.0f));
                     row.down.SetVisible(true);
                     row.down.SetPos(XMFLOAT2(
-                        x + labelWidth + rowGap + enabledWidth + rowGap +
+                        x + enabledWidth + rowGap +
                             buttonWidth + rowGap,
                         rowY));
                     row.down.SetSize(XMFLOAT2(buttonWidth, 28.0f));
@@ -349,6 +348,14 @@ namespace renegade::studio
 
                     row->source.Create(
                         "S4D GLOBAL SCRIPT Source " + std::to_string(index));
+                    row->source.OnClick([this, item = row.get()](const wi::gui::EventArgs&) {
+                        std::string error;
+                        if (!OpenAttachedScript(item->scriptInstanceId, [this, alive = std::weak_ptr<int>(lifetime_)] {
+                            if (alive.expired()) return;
+                            sourceProjectRoot_.clear();
+                            RequestRefresh();
+                        }, error)) SetStatus("SCRIPT EDITOR // " + error);
+                    });
                     panel_->AddWidget(&row->source);
 
                     row->enabled.Create("ON");
@@ -416,8 +423,8 @@ namespace renegade::studio
                 }
 
                 row.source.SetText(
-                    "#" + std::to_string(attachment.order + 1) + "  " + display);
-                row.source.SetTooltip(attachment.sourcePath);
+                    "Edit Lua    /    #" + std::to_string(attachment.order + 1) + "  " + display);
+                row.source.SetTooltip("Edit the project file used by every instance of " + attachment.sourcePath);
                 row.enabled.SetCheck(attachment.enabled);
                 if (row.properties)
                 {
@@ -640,6 +647,8 @@ namespace renegade::studio
             StudioRenderPath* owner_ = nullptr;
             wi::gui::Window* panel_ = nullptr;
             InspectorSectionRegistry* registry_ = nullptr;
+            // The native source window can outlive a re-registered inspector.
+            std::shared_ptr<int> lifetime_ = std::make_shared<int>(0);
             std::function<void()> requestRefresh_;
             std::function<void(std::string)> setStatus_;
 

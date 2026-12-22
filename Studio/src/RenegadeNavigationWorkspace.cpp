@@ -1,6 +1,7 @@
 #include "RenegadeNavigationWorkspace.h"
 
 #include "RenegadeStudioChrome.h"
+#include "StudioTheme.h"
 #include "renegade/bridge/NavigationService.h"
 #include "renegade/bridge/StudioSession.h"
 
@@ -19,18 +20,17 @@ namespace
     using renegade::studio::SceneInspectorCheckBox;
     using renegade::studio::SceneInspectorSlider;
 
-    constexpr float HeaderHeight = 82.0f;
+    constexpr float HeaderHeight = 112.0f;
     constexpr float RowHeight = 30.0f;
     constexpr float RowGap = 6.0f;
-    constexpr float SectionGap = 12.0f;
 
-    constexpr wi::Color Surface0 = wi::Color(8, 12, 16, 255);
-    constexpr wi::Color Surface1 = wi::Color(12, 18, 22, 255);
-    constexpr wi::Color Border = wi::Color(38, 52, 61, 255);
-    constexpr wi::Color TextStrong = wi::Color(244, 244, 244, 255);
-    constexpr wi::Color TextSecondary = wi::Color(214, 222, 226, 255);
-    constexpr wi::Color Muted = wi::Color(139, 151, 158, 255);
-    constexpr wi::Color Forge = wi::Color(210, 91, 29, 255);
+    constexpr wi::Color Surface0 = renegade::studio::theme::Panel;
+    constexpr wi::Color Surface1 = renegade::studio::theme::Idle;
+    constexpr wi::Color Border = renegade::studio::theme::Border;
+    constexpr wi::Color TextStrong = renegade::studio::theme::Text;
+    constexpr wi::Color TextSecondary = renegade::studio::theme::Text;
+    constexpr wi::Color Muted = renegade::studio::theme::Muted;
+    constexpr wi::Color Forge = renegade::studio::theme::Accent;
     constexpr wi::Color Error = wi::Color(229, 92, 92, 255);
 
     void DrawRect(
@@ -91,6 +91,11 @@ namespace renegade::studio
         bool pointerConsumed = false;
         bool refreshPending = true;
         bool pendingDirty = false;
+        bool advanced = false;
+        std::uint64_t historyRevision = 0;
+        wi::ecs::Entity previewTarget = wi::ecs::INVALID_ENTITY;
+        SceneInspectorButton settingsButton, selectGrid, selectAgent, selectTarget;
+        float scroll = 0, maxScroll = 0;
         bool showVoxels = true;
         bool showPath = true;
         bool pathValid = false;
@@ -159,14 +164,42 @@ namespace renegade::studio
         void MarkPending()
         {
             pendingDirty = true;
-            SetStatus("NAVIGATION SETTINGS CHANGED // PRESS REBUILD");
+            SetStatus("Rebuild the grid to apply your edits.");
+        }
+
+        void SelectPart(wi::ecs::Entity id)
+        {
+            if (!session || id == wi::ecs::INVALID_ENTITY ||
+                !bridge::IsRenegadeNavigationEntity(*Scene(), id)) return;
+            if (pendingDirty)
+            {
+                SetStatus("Rebuild the grid to apply your edits first.", true);
+                return;
+            }
+            session->Selection().Select(id);
         }
 
         void CreateControls()
         {
+            settingsButton.Create("Navigation grid settings");
+            settingsButton.OnClick([this](const auto&)
+            {
+                advanced = !advanced;
+                scroll = 0;
+                Layout();
+            });
+            selectGrid.Create("Select navigation grid");
+            selectGrid.SetText("Grid");
+            selectGrid.OnClick([this](const auto&) { SelectPart(previewGrid); });
+            selectAgent.Create("Select path start");
+            selectAgent.SetText("Agent");
+            selectAgent.OnClick([this](const auto&) { SelectPart(previewAgent); });
+            selectTarget.Create("Select destination");
+            selectTarget.SetText("Target");
+            selectTarget.OnClick([this](const auto&) { SelectPart(previewTarget); });
             resolutionX.Create(
                 4.0f, 1024.0f, 128.0f, 1020.0f,
-                "Navigation Resolution X", "RESOLUTION X");
+                "Navigation Resolution X", "Width in cells");
             resolutionX.OnValueCommitted([this](const float value)
             {
                 pending.resolutionX = static_cast<std::uint32_t>(
@@ -176,7 +209,7 @@ namespace renegade::studio
 
             resolutionY.Create(
                 4.0f, 1024.0f, 32.0f, 1020.0f,
-                "Navigation Resolution Y", "RESOLUTION Y");
+                "Navigation Resolution Y", "Height in cells");
             resolutionY.OnValueCommitted([this](const float value)
             {
                 pending.resolutionY = static_cast<std::uint32_t>(
@@ -186,7 +219,7 @@ namespace renegade::studio
 
             resolutionZ.Create(
                 4.0f, 1024.0f, 128.0f, 1020.0f,
-                "Navigation Resolution Z", "RESOLUTION Z");
+                "Navigation Resolution Z", "Depth in cells");
             resolutionZ.OnValueCommitted([this](const float value)
             {
                 pending.resolutionZ = static_cast<std::uint32_t>(
@@ -196,7 +229,7 @@ namespace renegade::studio
 
             voxelSize.Create(
                 0.05f, 4.0f, 0.25f, 395.0f,
-                "Navigation Voxel Size", "VOXEL SIZE (M)");
+                "Navigation Voxel Size", "Cell size (m)");
             voxelSize.OnValueCommitted([this](const float value)
             {
                 pending.voxelSize = std::clamp(value, 0.05f, 4.0f);
@@ -205,7 +238,7 @@ namespace renegade::studio
             });
 
             rebuild.Create("Navigation Rebuild");
-            rebuild.SetText("REBUILD GRID");
+            rebuild.SetText("Rebuild grid");
             rebuild.SetTooltip(
                 "Regenerate this navigation grid from current terrain/navigation meshes and colliders using the authored resolution and voxel size.");
             rebuild.OnClick([this](const wi::gui::EventArgs&)
@@ -214,7 +247,7 @@ namespace renegade::studio
             });
 
             fitScene.Create("Navigation Fit Scene");
-            fitScene.SetText("FIT TO SCENE + REBUILD");
+            fitScene.SetText("Fit to scene");
             fitScene.SetTooltip(
                 "Fit a uniform native Wicked voxel grid around current scene bounds. Voxel size is automatically increased when required to stay inside Renegade's bounded grid limits.");
             fitScene.OnClick([this](const wi::gui::EventArgs&)
@@ -223,24 +256,26 @@ namespace renegade::studio
             });
 
             createAgentPair.Create("Navigation Create Agent Pair");
-            createAgentPair.SetText("CREATE TEST AGENT + TARGET");
+            createAgentPair.SetText("Add test agent and target");
             createAgentPair.SetTooltip(
                 "Create a visible native Wicked CharacterComponent agent and linked destination for this grid. Move both markers with the normal gizmo, refresh the path, then run Test Level to prove native following.");
             createAgentPair.OnClick([this](const wi::gui::EventArgs&)
             {
-                CreateAgentPair();
+                if (pendingDirty) SetStatus("Rebuild the grid to apply your edits first.", true);
+                else CreateAgentPair();
             });
 
             refreshPath.Create("Navigation Refresh Path");
-            refreshPath.SetText("REFRESH PATH");
+            refreshPath.SetText("Refresh path");
             refreshPath.SetTooltip(
                 "Rebuild the native Wicked voxel grid from current terrain and rigid-body geometry, then query the authored agent-to-destination path.");
             refreshPath.OnClick([this](const wi::gui::EventArgs&)
             {
-                RefreshPathPreview(true);
+                if (pendingDirty) SetStatus("Rebuild the grid to apply your edits first.", true);
+                else RefreshPathPreview(true);
             });
 
-            debugVoxels.Create("Show navigation voxels: ");
+            debugVoxels.Create("Show grid cells");
             debugVoxels.SetCheck(true);
             debugVoxels.SetTooltip(
                 "Draw Wicked VoxelGrid's native debug visualization in the editor viewport. This is editor-only presentation state.");
@@ -249,7 +284,7 @@ namespace renegade::studio
                 showVoxels = args.bValue;
             });
 
-            debugPath.Create("Show queried path: ");
+            debugPath.Create("Show route");
             debugPath.SetCheck(true);
             debugPath.SetTooltip(
                 "Draw the latest native Wicked PathQuery waypoints in the editor viewport. Move the target and press Refresh Path, or let scene edits refresh it automatically.");
@@ -261,7 +296,7 @@ namespace renegade::studio
             controls = {
                 &resolutionX, &resolutionY, &resolutionZ, &voxelSize,
                 &rebuild, &fitScene, &createAgentPair, &refreshPath,
-                &debugVoxels, &debugPath,
+                &debugVoxels, &debugPath, &settingsButton, &selectGrid, &selectAgent, &selectTarget,
             };
             for (auto* control : controls)
                 control->SetVisible(false);
@@ -291,29 +326,11 @@ namespace renegade::studio
             return wi::ecs::INVALID_ENTITY;
         }
 
-        [[nodiscard]] wi::ecs::Entity GridForSelection() const
-        {
-            if (SelectedIsGrid())
-                return selected;
-            const auto* scene = Scene();
-            if (scene == nullptr)
-                return wi::ecs::INVALID_ENTITY;
-            const auto agent = FindPreviewAgent();
-            if (agent == wi::ecs::INVALID_ENTITY)
-                return wi::ecs::INVALID_ENTITY;
-            bridge::NavigationAgentBinding binding;
-            std::string ignored;
-            if (!bridge::ResolveNavigationAgentBinding(
-                    *scene, agent, binding, ignored))
-                return wi::ecs::INVALID_ENTITY;
-            return binding.grid;
-        }
-
         void RefreshPathPreview(const bool reportStatus)
         {
             pathValid = false;
             previewAgent = FindPreviewAgent();
-            previewGrid = wi::ecs::INVALID_ENTITY;
+            previewGrid = previewTarget = wi::ecs::INVALID_ENTITY;
             previewPath = {};
             if (previewAgent == wi::ecs::INVALID_ENTITY || Scene() == nullptr)
             {
@@ -328,10 +345,11 @@ namespace renegade::studio
                     *Scene(), previewAgent, binding, error))
             {
                 if (reportStatus)
-                    SetStatus("NAVIGATION PATH // " + error, true);
+                    SetStatus("Path  /  " + error, true);
                 return;
             }
             previewGrid = binding.grid;
+            previewTarget = binding.destination;
 
             // A path query reads the already-baked VoxelGrid. Manual refresh is
             // the creator's request to account for obstacles moved or added
@@ -355,7 +373,7 @@ namespace renegade::studio
                     *Scene(), previewAgent, previewPath, error))
             {
                 if (reportStatus)
-                    SetStatus("NAVIGATION PATH // " + error, true);
+                    SetStatus("Path  /  " + error, true);
                 return;
             }
 
@@ -366,14 +384,14 @@ namespace renegade::studio
                 if (pathValid)
                 {
                     SetStatus(
-                        "NAVIGATION PATH // " +
+                        "Path  /  " +
                         std::to_string(previewPath.waypoints.size()) +
-                        " WAYPOINTS // READY FOR TEST LEVEL");
+                        " waypoints. Check in Test Game.");
                 }
                 else
                 {
                     SetStatus(
-                        "NAVIGATION PATH // NO ROUTE // MOVE MARKERS ONTO WALKABLE VOXELS",
+                        "No route. Move both markers onto walkable ground.",
                         true);
                 }
             }
@@ -390,19 +408,6 @@ namespace renegade::studio
             selected = next;
 
             const bool gridSelected = SelectedIsGrid();
-            const bool navigationSelected = SelectedIsNavigation();
-            for (auto* control : controls)
-                control->SetVisible(false);
-
-            resolutionX.SetVisible(active && gridSelected);
-            resolutionY.SetVisible(active && gridSelected);
-            resolutionZ.SetVisible(active && gridSelected);
-            voxelSize.SetVisible(active && gridSelected);
-            rebuild.SetVisible(active && gridSelected);
-            fitScene.SetVisible(active && gridSelected);
-            createAgentPair.SetVisible(active && gridSelected);
-            debugVoxels.SetVisible(active && navigationSelected);
-
             if (gridSelected)
             {
                 pending = bridge::CaptureNavigationGridSettings(*Scene(), selected);
@@ -414,87 +419,88 @@ namespace renegade::studio
                 voxelSize.SetValue(pending.voxelSize);
 
                 std::ostringstream stream;
-                stream << "GRID "
-                       << pending.resolutionX << " x "
-                       << pending.resolutionY << " x "
-                       << pending.resolutionZ
-                       << " // VOXEL " << pending.voxelSize << " M";
+                stream << pending.resolutionX << " x " << pending.resolutionY << " x "
+                       << pending.resolutionZ << "    /    " << pending.voxelSize << " m cells";
                 selectionInfo = stream.str();
-            }
-            else if (SelectedIsAgent())
-            {
-                selectionInfo = "NAVIGATION AGENT // NATIVE WICKED CHARACTER";
-                pendingDirty = false;
-            }
-            else if (SelectedIsDestination())
-            {
-                selectionInfo = "NAVIGATION DESTINATION // MOVE WITH GIZMO";
-                pendingDirty = false;
             }
             else
             {
-                selectionInfo = "NO NAVIGATION ENTITY SELECTED";
+                selectionInfo = SelectedIsAgent() ? "Move the start with the gizmo." :
+                    SelectedIsDestination() ? "Move the destination with the gizmo." : "Select a grid or route marker.";
                 pendingDirty = false;
             }
 
             debugVoxels.SetCheck(showVoxels);
             RefreshPathPreview(false);
-            const bool hasPathAgent = previewAgent != wi::ecs::INVALID_ENTITY;
-            refreshPath.SetVisible(active && navigationSelected && hasPathAgent);
-            debugPath.SetVisible(active && navigationSelected && hasPathAgent);
             debugPath.SetCheck(showPath);
             refreshPending = false;
         }
 
         void Layout()
         {
-            const float x = bounds.x + 12.0f;
-            const float width = std::max(80.0f, bounds.z - 24.0f);
-            float y = bounds.y + HeaderHeight;
-            const auto full = [&](wi::gui::Widget& widget)
+            const float x = bounds.x + 12.f;
+            const float width = std::max(80.f, bounds.z - 24.f);
+            const float top = bounds.y + HeaderHeight;
+            const float bottom = bounds.y + bounds.w - 48.f;
+            float y = top - scroll;
+            const bool grid = SelectedIsGrid();
+            const bool route = previewAgent != wi::ecs::INVALID_ENTITY && SelectedIsNavigation();
+            std::vector<wi::gui::Widget*> rows;
+            const auto place = [&](wi::gui::Widget& widget, float left, float w)
             {
-                if (!widget.IsVisible())
-                    return;
-                widget.SetPos(XMFLOAT2(x, y));
-                widget.SetSize(XMFLOAT2(width, RowHeight));
+                if (y < top || y + RowHeight > bottom) return;
+                widget.SetPos({left, y});
+                widget.SetSize({w, RowHeight});
+                rows.push_back(&widget);
+            };
+            const auto full = [&](auto& widget)
+            {
+                place(widget, x, width);
                 y += RowHeight + RowGap;
             };
-            const auto two = [&](wi::gui::Widget& left, wi::gui::Widget& right)
+            if (route)
             {
-                const bool leftVisible = left.IsVisible();
-                const bool rightVisible = right.IsVisible();
-                if (!leftVisible && !rightVisible)
-                    return;
-                if (leftVisible && rightVisible)
-                {
-                    const float half = (width - RowGap) * 0.5f;
-                    left.SetPos(XMFLOAT2(x, y));
-                    right.SetPos(XMFLOAT2(x + half + RowGap, y));
-                    left.SetSize(XMFLOAT2(half, RowHeight));
-                    right.SetSize(XMFLOAT2(half, RowHeight));
-                }
-                else
-                {
-                    auto& visible = leftVisible ? left : right;
-                    visible.SetPos(XMFLOAT2(x, y));
-                    visible.SetSize(XMFLOAT2(width, RowHeight));
-                }
+                const float third = (width - 2 * RowGap) / 3;
+                selectGrid.SetAccentOutlineStyle(grid);
+                selectAgent.SetAccentOutlineStyle(SelectedIsAgent());
+                selectTarget.SetAccentOutlineStyle(SelectedIsDestination());
+                place(selectGrid, x, third);
+                place(selectAgent, x + third + RowGap, third);
+                place(selectTarget, x + 2 * (third + RowGap), third);
+                y += RowHeight + 12;
+            }
+            if (grid)
+            {
+                fitScene.SetAccentOutlineStyle(!route);
+                const float half = (width - RowGap) * .5f;
+                place(fitScene, x, half);
+                place(rebuild, x + half + RowGap, half);
                 y += RowHeight + RowGap;
-            };
-
-            full(resolutionX);
-            full(resolutionY);
-            full(resolutionZ);
-            full(voxelSize);
-            if (SelectedIsGrid())
-                y += SectionGap;
-            two(rebuild, fitScene);
-            full(createAgentPair);
-            if (refreshPath.IsVisible() || debugPath.IsVisible())
-                y += SectionGap;
-            full(refreshPath);
-            full(debugPath);
-            full(debugVoxels);
+                full(createAgentPair);
+            }
+            if (route)
+            {
+                refreshPath.SetAccentOutlineStyle(true);
+                full(refreshPath);
+                full(debugPath);
+            }
+            if (SelectedIsNavigation()) full(debugVoxels);
+            if (grid)
+            {
+                settingsButton.SetText(advanced ? "-  Grid settings" : "+  Grid settings");
+                full(settingsButton);
+                if (advanced)
+                {
+                    full(resolutionX);
+                    full(resolutionY);
+                    full(resolutionZ);
+                    full(voxelSize);
+                }
+            }
+            maxScroll = std::max(0.f, y + scroll - bottom);
+            if (scroll > maxScroll + .1f) { scroll = maxScroll; Layout(); return; }
+            for (auto* control : controls)
+                control->SetVisible(active && std::find(rows.begin(), rows.end(), control) != rows.end());
         }
 
         void CreateGrid()
@@ -522,7 +528,7 @@ namespace renegade::studio
             session->Selection().Select(selected);
             refreshPending = true;
             pendingDirty = false;
-            SetStatus("NAVIGATION GRID // CREATED // FIT TO SCENE WHEN READY");
+            SetStatus("Fit the grid, then add an agent and target.");
         }
 
         void CreateAgentPair()
@@ -556,11 +562,13 @@ namespace renegade::studio
             // Leave the target selected so the creator can immediately place it
             // with the normal transform gizmo. Selecting either marker keeps
             // this specialist Inspector active.
+            advanced = false;
+            scroll = 0;
             selected = createdCommand->CreatedDestination();
             session->Selection().Select(selected);
             refreshPending = true;
             SetStatus(
-                "NAVIGATION AGENT + TARGET // CREATED // MOVE BOTH ONTO WALKABLE SURFACE");
+                "Move both markers onto walkable ground.");
         }
 
         bool FitSettingsToScene(bridge::NavigationGridSettings& settings)
@@ -576,7 +584,7 @@ namespace renegade::studio
                 !std::isfinite(center.y) || !std::isfinite(center.z) ||
                 halfWidth.x <= 0.0f || halfWidth.z <= 0.0f)
             {
-                SetStatus("NAVIGATION // SCENE HAS NO HORIZONTAL BOUNDS", true);
+                SetStatus("Add walkable geometry before fitting.", true);
                 return false;
             }
 
@@ -630,7 +638,7 @@ namespace renegade::studio
                 size *= 1.1f;
             }
 
-            SetStatus("NAVIGATION // SCENE CANNOT FIT WITHIN GRID BUDGET", true);
+            SetStatus("The scene exceeds the grid size limit.", true);
             return false;
         }
 
@@ -684,8 +692,8 @@ namespace renegade::studio
             refreshPending = true;
             SetStatus(
                 fitSceneBounds
-                    ? "NAVIGATION GRID // FIT TO SCENE + REBUILT"
-                    : "NAVIGATION GRID // REBUILT");
+                    ? "Grid fitted and rebuilt."
+                    : "Grid rebuilt.");
         }
 
         void QueuePathDebugDraw() const
@@ -723,6 +731,10 @@ namespace renegade::studio
 
     void RenegadeNavigationWorkspace::SetActive(const bool active)
     {
+        if (impl_->active == active) return;
+        impl_->advanced = false;
+        impl_->scroll = 0;
+        impl_->status.clear();
         impl_->active = active;
         impl_->refreshPending = true;
         wi::gui::Widget::SetVisible(active);
@@ -740,6 +752,8 @@ namespace renegade::studio
 
     void RenegadeNavigationWorkspace::SetBounds(const XMFLOAT4& bounds)
     {
+        const auto old = impl_->bounds;
+        if (old.x == bounds.x && old.y == bounds.y && old.z == bounds.z && old.w == bounds.w) return;
         impl_->bounds = bounds;
         SetPos(XMFLOAT2(bounds.x, bounds.y));
         SetSize(XMFLOAT2(bounds.z, bounds.w));
@@ -788,12 +802,20 @@ namespace renegade::studio
         const std::uint64_t currentRevision = currentSession != nullptr
             ? currentSession->Scenes().Revision()
             : 0;
+        const auto history = currentSession ? currentSession->Commands().Revision() : 0;
+        if (currentSelection != impl_->selected || currentSession != impl_->session)
+        {
+            impl_->advanced = false;
+            impl_->scroll = 0;
+            impl_->status.clear();
+        }
         if (currentSession != impl_->session ||
             currentSelection != impl_->selected ||
-            (!impl_->pendingDirty && currentRevision != impl_->sceneRevision))
+            currentRevision != impl_->sceneRevision || (!impl_->pendingDirty && history != impl_->historyRevision))
         {
             impl_->session = currentSession;
             impl_->sceneRevision = currentRevision;
+            impl_->historyRevision = history;
             impl_->refreshPending = true;
         }
         if (impl_->refreshPending)
@@ -806,7 +828,14 @@ namespace renegade::studio
         const bool inspectorConsumed = ContainsPointer(pointer);
         impl_->pointerConsumed = inspectorConsumed;
         if (inspectorConsumed)
+        {
             Activate();
+            if (pointer.z != 0 && impl_->maxScroll > 0)
+            {
+                impl_->scroll = std::clamp(impl_->scroll - pointer.z * 36.f, 0.f, impl_->maxScroll);
+                impl_->Layout();
+            }
+        }
         else
             state = wi::gui::IDLE;
 
@@ -833,7 +862,7 @@ namespace renegade::studio
 
         if (impl_->showVoxels)
         {
-            const auto gridEntity = impl_->GridForSelection();
+            const auto gridEntity = impl_->SelectedIsGrid() ? impl_->selected : impl_->previewGrid;
             if (gridEntity != wi::ecs::INVALID_ENTITY && impl_->Scene() != nullptr)
             {
                 if (const auto* grid =
@@ -848,14 +877,24 @@ namespace renegade::studio
         const auto& b = impl_->bounds;
         DrawRect(b.x, b.y, b.z, b.w, Surface0, cmd);
         DrawRect(b.x, b.y, b.z, 1.0f, Border, cmd);
-        DrawText("NAVIGATION // NATIVE WICKED VOXEL GRID",
-            b.x + 12.0f, b.y + 10.0f, 13, TextStrong, cmd);
-        DrawText(impl_->selectionInfo,
-            b.x + 12.0f, b.y + 32.0f, 10,
-            impl_->SelectedIsNavigation() ? TextSecondary : Muted, cmd, 0.08f);
-        DrawText("PATHQUERY + CHARACTER TURN/MOVE // TEST LEVEL READY",
-            b.x + 12.0f, b.y + 52.0f, 9, Forge, cmd, 0.08f);
-
+        const auto& m = *impl_;
+        const float x = b.x + 12;
+        DrawRect(x, b.y + 11, 3, 15, Forge, cmd);
+        DrawText("Pathfinding", x + 10, b.y + 9, 15, TextStrong, cmd);
+        DrawRect(x, b.y + 37, b.z - 24, 64, Surface1, cmd);
+        const bool route = m.previewAgent != wi::ecs::INVALID_ENTITY;
+        const std::string title = m.pendingDirty ? "Grid changes pending" :
+            !route ? "Navigation grid" : m.pathValid ?
+                "Route found    /    " + std::to_string(m.previewPath.waypoints.size()) + " points" :
+                "No route yet";
+        DrawText(title, x + 10, b.y + 48, 14, TextStrong, cmd);
+        DrawText(m.selectionInfo, x + 10, b.y + 72, 12, Muted, cmd);
+        if (m.maxScroll > 0)
+        {
+            const float height = std::max(1.f, b.w - HeaderHeight - 48);
+            const float ratio = height / (height + m.maxScroll);
+            DrawRect(b.x + b.z - 6, b.y + HeaderHeight + m.scroll * ratio, 3, height * ratio, Muted, cmd);
+        }
         for (auto* control : impl_->controls)
         {
             if (control->IsVisible())
@@ -866,14 +905,21 @@ namespace renegade::studio
         }
 
         ApplyScissor(canvas, scissorRect, cmd);
-        const float statusY = b.y + b.w - 28.0f;
-        DrawRect(b.x + 8.0f, statusY - 4.0f, b.z - 16.0f, 24.0f, Surface1, cmd);
-        DrawText(impl_->status,
-            b.x + 12.0f,
-            statusY,
-            9,
-            impl_->statusError ? Error : Muted,
-            cmd,
-            0.08f);
+        const float statusY = b.y + b.w - 42;
+        DrawRect(b.x, statusY, b.z, 42, Surface1, cmd);
+        const auto message = m.status.empty() ? (route ?
+            "Move the markers, then refresh the path." : "Fit the grid, then add an agent and target.") : m.status;
+        wi::font::Params font;
+        font.size = 12;
+        const auto colour = m.statusError && !m.status.empty() ? Error : Muted;
+        auto split = message.size();
+        while (split && wi::font::TextWidth(message.substr(0, split), font) > b.z - 24)
+        {
+            auto next = message.rfind(' ', split - 1);
+            if (next == std::string::npos) break;
+            split = next;
+        }
+        DrawText(message.substr(0, split), x, statusY + 5, 12, colour, cmd);
+        if (split < message.size()) DrawText(message.substr(split + 1), x, statusY + 21, 12, colour, cmd);
     }
 }

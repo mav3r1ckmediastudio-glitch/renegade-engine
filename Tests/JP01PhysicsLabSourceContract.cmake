@@ -402,4 +402,7 @@ foreach(source IN ITEMS
     require_text(studio_cmake "${source}" "RenegadeStudio source ${source}")
 endforeach()
 
+require_text(physics_workspace_source "Page::Cloth" "dedicated cloth workspace")
+require_text(physics_workspace_source "bridge::CreateClothCommand" "atomic cloth creation")
+require_text(physics_workspace_source "bridge::CollectClothEdge" "local edge pin selection")
 message(STATUS "JP01 Physics Lab source contract passed")

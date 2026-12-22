@@ -1,4 +1,5 @@
 #include "../Studio/src/HeightProfile.h"
+#include "../Studio/src/LuaSyntax.h"
 #include "../Studio/src/StudioTextureDrag.h"
 #include "../Studio/src/StudioUiPolicy.h"
 #include <cstdlib>
@@ -11,6 +12,21 @@ static void Check(bool condition, const char* message)
 }
 int main()
 {
+    {
+        using namespace renegade::studio::lua_source;
+        const std::wstring_view source = L"local a = 'a\\'b' -- if\r--[=[\rreturn 1 ]=]\rplay([[end]], true)";
+        const Token expected[] = { Token::Keyword, Token::String, Token::Comment,
+            Token::Comment, Token::Function, Token::String, Token::Value };
+        const std::wstring_view values[] = { L"local", L"'a\\'b'", L"-- if",
+            L"--[=[\rreturn 1 ]=]", L"play", L"[[end]]", L"true" };
+        size_t i = 0;
+        Scan(source, [&](size_t first, size_t end, Token token) {
+            Check(i < 7 && token == expected[i] && source.substr(first, end-first) == values[i],
+                "Lua editor colours must follow source ranges across lines and escapes");
+            ++i;
+        });
+        Check(i == 7, "Lua scanner skipped source tokens");
+    }
     {
         HeightProfile p{{.01f,.1f,.11f,.2f}};
         Check(p.Valid() && p.Value(0)==0 && p.Value(.105f)==1 && p.Value(1)==0,

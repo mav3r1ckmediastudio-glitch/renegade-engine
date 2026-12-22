@@ -4748,11 +4748,12 @@ namespace renegade::studio
             TickWeatherPresetTransition(dt);
             bridge::RefreshPrecipitationVisual(session_->Scenes().GetScene());
         }
-        // The independent Audio widget commits commands inside the GUI tick.
-        // Only a source selection or creation needs a new hierarchy.
-        const bool audioOpen = session_ && studioChrome_.IsAudioWorkspaceActive();
-        const auto audioSelection = audioOpen ? session_->Selection().Revision() : 0;
-        const auto audioHistory = audioOpen ? session_->Commands().Revision() : 0;
+        // Specialist docks commit commands during the GUI tick. Rebuild the
+        // hierarchy only when their selection changes, never for slider edits.
+        const bool dockOpen = session_ && (studioChrome_.IsAudioWorkspaceActive() ||
+            studioChrome_.IsNavigationWorkspaceActive() || studioChrome_.IsPhysicsLabActive());
+        const auto dockSelection = dockOpen ? session_->Selection().Revision() : 0;
+        const auto dockHistory = dockOpen ? session_->Commands().Revision() : 0;
         if (pathTracePreviewActive_)
         {
             RenderPath3D_PathTracing::Update(dt);
@@ -4821,9 +4822,9 @@ namespace renegade::studio
             }
         }
 
-        if (audioOpen && session_)
+        if (dockOpen && session_)
         {
-            const bool selected = audioSelection != session_->Selection().Revision();
+            const bool selected = dockSelection != session_->Selection().Revision();
             if (selected)
             {
                 RefreshHierarchy();
@@ -4831,7 +4832,7 @@ namespace renegade::studio
                 SyncGizmoSelection();
                 SyncSelectionOutline();
             }
-            if (selected || audioHistory != session_->Commands().Revision())
+            if (selected || dockHistory != session_->Commands().Revision())
                 RefreshStatus();
         }
 

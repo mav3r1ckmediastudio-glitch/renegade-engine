@@ -19,6 +19,8 @@
 #include <utility>
 #include <vector>
 
+#include "ProjectScriptEditor.h"
+
 namespace renegade::studio
 {
     namespace
@@ -68,7 +70,7 @@ namespace renegade::studio
 
         struct ScriptRowControls
         {
-            wi::gui::Label source;
+            SceneInspectorButton source;
             SceneInspectorCheckBox enabled;
             SceneInspectorButton up;
             SceneInspectorButton down;
@@ -189,7 +191,7 @@ namespace renegade::studio
                 float height = 94.0f;
                 for (std::size_t index = 0; index < count && index < controls.rows.size(); ++index)
                 {
-                    height += 36.0f;
+                    height += 68.0f;
                     if (controls.rows[index]->properties)
                         height += controls.rows[index]->properties->MeasureHeight();
                 }
@@ -296,30 +298,26 @@ namespace renegade::studio
                 for (std::size_t index = 0; index < attachments.size(); ++index)
                 {
                     auto& row = *controls.rows[index];
-                    const float y = rowY;
-                    const float enabledWidth = 62.0f;
-                    const float buttonWidth = 42.0f;
-                    const float removeWidth = 58.0f;
+                    const float y = rowY + 32.0f;
                     const float rowGap = 4.0f;
-                    const float labelWidth = std::max(
-                        70.0f,
-                        width - enabledWidth - buttonWidth * 2.0f -
-                            removeWidth - rowGap * 4.0f);
+                    const float enabledWidth = (width - rowGap * 3.0f) * 0.23f;
+                    const float buttonWidth = (width - rowGap * 3.0f) * 0.22f;
+                    const float removeWidth = width - enabledWidth - buttonWidth * 2.0f - rowGap * 3.0f;
 
                     row.source.SetVisible(true);
-                    row.source.SetPos(XMFLOAT2(x, y));
-                    row.source.SetSize(XMFLOAT2(labelWidth, 28.0f));
+                    row.source.SetPos(XMFLOAT2(x, rowY));
+                    row.source.SetSize(XMFLOAT2(width, 28.0f));
                     row.enabled.SetVisible(true);
                     row.enabled.SetPos(XMFLOAT2(
-                        x + labelWidth + rowGap, y));
+                        x, y));
                     row.enabled.SetSize(XMFLOAT2(enabledWidth, 28.0f));
                     row.up.SetVisible(true);
                     row.up.SetPos(XMFLOAT2(
-                        x + labelWidth + rowGap + enabledWidth + rowGap, y));
+                        x + enabledWidth + rowGap, y));
                     row.up.SetSize(XMFLOAT2(buttonWidth, 28.0f));
                     row.down.SetVisible(true);
                     row.down.SetPos(XMFLOAT2(
-                        x + labelWidth + rowGap + enabledWidth + rowGap +
+                        x + enabledWidth + rowGap +
                             buttonWidth + rowGap,
                         y));
                     row.down.SetSize(XMFLOAT2(buttonWidth, 28.0f));
@@ -337,11 +335,11 @@ namespace renegade::studio
                             x + 12.0f,
                             y + 32.0f,
                             std::max(70.0f, width - 12.0f));
-                        rowY += 36.0f + row.properties->MeasureHeight();
+                        rowY += 68.0f + row.properties->MeasureHeight();
                     }
                     else
                     {
-                        rowY += 36.0f;
+                        rowY += 68.0f;
                     }
                 }
                 HideUnusedRows(controls, attachments.size());
@@ -455,6 +453,15 @@ namespace renegade::studio
                     row->source.Create(
                         "S4B " + std::string(RoleLabel(presentation)) +
                         " Source " + std::to_string(index));
+                    row->source.OnClick([this, item = row.get()](const wi::gui::EventArgs&) {
+                        std::string error;
+                        if (!OpenAttachedScript(item->scriptInstanceId, [this, alive = std::weak_ptr<int>(lifetime_)] {
+                            if (alive.expired()) return;
+                            Role(ScriptPresentation::Action).sourceProjectRoot.clear();
+                            Role(ScriptPresentation::Script).sourceProjectRoot.clear();
+                            RequestRefresh();
+                        }, error)) SetStatus("SCRIPT EDITOR // " + error);
+                    });
                     panel_->AddWidget(&row->source);
 
                     row->enabled.Create("ON");
@@ -523,8 +530,8 @@ namespace renegade::studio
                     metadata = &source->metadata;
                 }
                 row.source.SetText(
-                    "#" + std::to_string(attachment.order + 1) + "  " + display);
-                row.source.SetTooltip(attachment.sourcePath);
+                    "Edit Lua    /    #" + std::to_string(attachment.order + 1) + "  " + display);
+                row.source.SetTooltip("Edit the project file used by every instance of " + attachment.sourcePath);
                 row.enabled.SetCheck(attachment.enabled);
                 if (row.properties)
                 {
@@ -861,6 +868,8 @@ namespace renegade::studio
             StudioRenderPath* owner_ = nullptr;
             wi::gui::Window* panel_ = nullptr;
             InspectorSectionRegistry* registry_ = nullptr;
+            // The native source window can outlive a re-registered inspector.
+            std::shared_ptr<int> lifetime_ = std::make_shared<int>(0);
             std::function<void()> requestRefresh_;
             std::function<void(std::string)> setStatus_;
             ScriptRoleControls action_;

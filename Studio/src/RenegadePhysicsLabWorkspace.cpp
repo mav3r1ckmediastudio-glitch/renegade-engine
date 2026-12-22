@@ -1,7 +1,9 @@
 #include "RenegadePhysicsLabWorkspace.h"
 
 #include "RenegadeStudioChrome.h"
+#include "StudioTheme.h"
 #include "ScreenControlTour.h"
+#include "renegade/bridge/ClothAuthoring.h"
 #include "renegade/bridge/FlightVehicleService.h"
 #include "renegade/bridge/FixedWingTuning.h"
 #include "renegade/bridge/TrackedVehicleTuning.h"
@@ -37,26 +39,27 @@ namespace
 {
     using renegade::studio::RenegadeButton;
     using renegade::studio::SceneInspectorCheckBox;
+    using renegade::studio::SceneInspectorButton;
     using renegade::studio::SceneInspectorComboBox;
     using renegade::studio::SceneInspectorSlider;
 
-    constexpr float HeaderHeight = 62.0f;
-    constexpr float TabsHeight = 38.0f;
-    constexpr float ReadoutHeight = 52.0f;
+    constexpr float HeaderHeight = 48.0f;
+    constexpr float TabsHeight = 26.0f;
+    constexpr float ReadoutHeight = 62.0f;
     constexpr float StatusHeight = 30.0f;
     constexpr float RowHeight = 34.0f;
     constexpr float RowGap = 8.0f;
     constexpr float ScrollStep = 54.0f;
 
-    constexpr wi::Color Surface0 = wi::Color(7, 11, 14, 255);
-    constexpr wi::Color Surface1 = wi::Color(11, 17, 21, 255);
-    constexpr wi::Color Surface2 = wi::Color(16, 23, 28, 255);
-    constexpr wi::Color Border = wi::Color(38, 52, 61, 255);
-    constexpr wi::Color BorderSoft = wi::Color(25, 36, 43, 255);
-    constexpr wi::Color TextStrong = wi::Color(244, 244, 244, 255);
-    constexpr wi::Color TextSecondary = wi::Color(214, 222, 226, 255);
-    constexpr wi::Color Muted = wi::Color(139, 151, 158, 255);
-    constexpr wi::Color Forge = wi::Color(210, 91, 29, 255);
+    constexpr wi::Color Surface0 = renegade::studio::theme::Panel;
+    constexpr wi::Color Surface1 = renegade::studio::theme::Idle;
+    constexpr wi::Color Surface2 = renegade::studio::theme::Selected;
+    constexpr wi::Color Border = renegade::studio::theme::Border;
+    constexpr wi::Color BorderSoft = renegade::studio::theme::Control;
+    constexpr wi::Color TextStrong = renegade::studio::theme::Text;
+    constexpr wi::Color TextSecondary = renegade::studio::theme::Text;
+    constexpr wi::Color Muted = renegade::studio::theme::Muted;
+    constexpr wi::Color Forge = renegade::studio::theme::Accent;
     constexpr wi::Color Success = wi::Color(76, 195, 138, 255);
     constexpr wi::Color Warning = wi::Color(229, 165, 82, 255);
     constexpr wi::Color Error = wi::Color(229, 92, 92, 255);
@@ -501,6 +504,12 @@ namespace renegade::studio
         SceneInspectorSlider ragdollHeadSize;
         RenegadeButton ragdollActivateAll;
 
+        SceneInspectorButton clothApply, clothFree, clothAdvanced, clothRestart;
+        SceneInspectorComboBox clothEdge;
+        SceneInspectorCheckBox clothWind;
+        SceneInspectorSlider clothMass;
+        std::string clothInfo, clothHelp;
+        bool clothAvailable = false, clothAttached = false, clothExpanded = false;
         RenegadeButton softAdd;
         RenegadeButton softRemove;
         RenegadeButton softPinTop;
@@ -571,10 +580,10 @@ namespace renegade::studio
         {
             const auto* scene = Scene();
             if (scene == nullptr || !HasSelection())
-                return "SELECTION // NONE";
+                return "No selection";
             if (page == Page::Breakables)
                 return "BREAKABLE ROOT // " + EntityLabel(*scene, BreakableRoot());
-            return "SELECTION // " + EntityLabel(*scene, selectedEntity);
+            return "Selected    /    " + EntityLabel(*scene, selectedEntity);
         }
 
         void SetStatus(std::string value, const bool error = false)
@@ -785,6 +794,7 @@ namespace renegade::studio
             CreateVehicle();
             CreateRagdoll();
             CreateSoftBody();
+            CreateCloth();
             CreateCollider();
             RegisterAllControls();
             session = bridge::StudioSession::Current();
@@ -1395,6 +1405,151 @@ namespace renegade::studio
             });
         }
 
+        void CreateCloth()
+        {
+            clothEdge.Create("Pinned edge");
+            for (const char* label : {"Top edge  /  +Y", "Left edge  /  -X", "Right edge  /  +X",
+                    "Bottom edge  /  -Y", "Front edge  /  +Z", "Back edge  /  -Z"})
+                clothEdge.AddItem(label);
+            clothEdge.SetSelectedWithoutCallback(0);
+            clothEdge.SetMaxVisibleItemCount(6);
+            clothEdge.SetTooltip("Choose a local mesh edge. Top suits curtains, left or right suits flags.");
+            clothEdge.OnSelect([this](const auto&) { RequestRefresh(); });
+            MakeButton(clothApply, "Cloth attachment", "Add cloth", [this]()
+            {
+                auto* scene = Scene();
+                if (!scene || !HasSelection()) return;
+                const auto id = bridge::ResolveSoftBodyMeshEntity(*scene, selectedEntity);
+                const auto edge = static_cast<bridge::ClothEdge>(clothEdge.GetSelected());
+                if (!scene->softbodies.Contains(id))
+                {
+                    const bool ok = ExecuteCommand<bridge::CreateClothCommand>(*scene, selectedEntity, edge);
+                    SetStatus(ok ? "Cloth added with pinned edge." : "Check the selected mesh and edge.", !ok);
+                    return;
+                }
+                const auto* mesh = scene->meshes.GetComponent(id);
+                wi::vector<uint32_t> pins;
+                if (!mesh || !bridge::CollectClothEdge(*mesh, edge, pins))
+                {
+                    SetStatus("Choose an edge with depth on this axis.", true);
+                    return;
+                }
+                const bool ok = ExecuteCommand<bridge::SetSoftBodyPinsCommand>(*scene, selectedEntity, std::move(pins));
+                SetStatus(ok ? "Pins replaced. Undo restores the old set." : "That edge is already pinned.");
+            });
+            clothApply.SetAccentOutlineStyle(true);
+            clothApply.SetTooltip("Attach cloth or replace the pinned vertices. Other cloth settings stay unchanged.");
+            MakeButton(clothAdvanced, "Cloth settings", "+  Advanced", [this]()
+            {
+                clothExpanded = !clothExpanded;
+                scrollY = 0;
+                RequestRefresh();
+            });
+            MakeSlider(clothMass, 0.f, 100.f, 1.f, 10000, "Fabric mass", "Mass", [this](float v)
+            {
+                EditSoftBody([&](auto& state) { state.mass = v; });
+            });
+            clothMass.SetTooltip("Light fabrics respond more to the wind.");
+            clothWind.Create("Respond to wind");
+            clothWind.OnClick([this](const wi::gui::EventArgs& args)
+            {
+                EditSoftBody([&](auto& s) { s.windEnabled = args.bValue; });
+            });
+            MakeButton(clothFree, "Release all cloth pins", "Release pins", [this]()
+            {
+                auto* scene = Scene();
+                if (scene && ExecuteCommand<bridge::SetSoftBodyPinsCommand>(
+                        *scene, selectedEntity, wi::vector<uint32_t>{}))
+                    SetStatus("Pins released. The fabric can fall.");
+            });
+            MakeButton(clothRestart, "Restart cloth", "Reset simulation", [this]()
+            {
+                if (Scene() && bridge::ResetSoftBodyPhysics(*Scene(), selectedEntity))
+                    SetStatus("Cloth simulation reset.");
+            });
+        }
+
+        void RefreshCloth()
+        {
+            auto* scene = Scene();
+            const auto id = scene ? bridge::ResolveSoftBodyMeshEntity(*scene, selectedEntity) : wi::ecs::INVALID_ENTITY;
+            const auto* mesh = scene ? scene->meshes.GetComponent(id) : nullptr;
+            const auto* body = scene ? scene->softbodies.GetComponent(id) : nullptr;
+            clothAttached = body != nullptr;
+            clothAvailable = false;
+            clothInfo = "Choose a mesh in the viewport.";
+            clothHelp = "Use a subdivided mesh for folds.";
+            if (!mesh) return;
+            if (!body && bridge::HasClothSkin(*mesh))
+            {
+                clothInfo = "This mesh has skin weights.";
+                clothHelp = "Choose an unrigged mesh for cloth.";
+                return;
+            }
+            const auto block = bridge::GetSoftBodyCreationBlock(*scene, selectedEntity);
+            if (block == bridge::SoftBodyCreationBlock::SharedMesh)
+            {
+                clothInfo = "This mesh is shared.";
+                clothHelp = "Choose an independent mesh.";
+                return;
+            }
+            if (block == bridge::SoftBodyCreationBlock::RigidBody)
+            {
+                clothInfo = "Rigid physics is already active.";
+                clothHelp = "Check this object and its parents.";
+                return;
+            }
+            if (mesh->indices.size() < 3 || mesh->vertex_positions.size() < 3)
+            {
+                clothInfo = "This mesh has no fabric surface.";
+                return;
+            }
+            clothAvailable = true;
+            wi::vector<uint32_t> pins;
+            const bool valid = bridge::CollectClothEdge(*mesh,
+                static_cast<bridge::ClothEdge>(clothEdge.GetSelected()), pins);
+            clothApply.SetEnabled(valid);
+            clothApply.SetText(body ? "Replace pins with this edge" : "Add cloth and pin edge");
+            clothAdvanced.SetText(clothExpanded ? "-  Advanced" : "+  Advanced");
+            clothInfo = std::to_string(mesh->vertex_positions.size()) + " vertices";
+            clothHelp = valid ? "Choose a fixed edge in local space." : "Flat on this axis. Try another edge.";
+            if (!body) return;
+            if (!bridge::GetSoftBodyPinnedVertices(*scene, selectedEntity, pins)) pins.clear();
+            clothInfo += "    /    " + std::to_string(pins.size()) + " pinned";
+            if (valid) clothHelp = pins.empty() ? "Free fabric. Choose an edge to fix." : "Pins hold the fabric in place.";
+            clothFree.SetEnabled(!pins.empty());
+            clothWind.SetCheck(body->IsWindEnabled());
+            clothMass.SetValue(body->mass);
+        }
+
+        void LayoutCloth(float x, float y, float width)
+        {
+            if (!clothAvailable) { SetRows(0); return; }
+            int rows = 0;
+            const auto row = [&](auto& widget, float height = 29.f)
+            {
+                Place(widget, x, Row(y, rows++), width, height);
+            };
+            row(clothEdge);
+            row(clothApply);
+            if (clothAttached)
+            {
+                row(clothMass, 34);
+                row(clothWind, 22);
+                row(clothFree);
+                row(clothRestart);
+                row(clothAdvanced);
+                if (clothExpanded)
+                {
+                    row(softDetail, 34);
+                    row(softFriction, 34);
+                    row(softVertexRadius, 34);
+                    row(softRemove);
+                }
+            }
+            SetRows(rows);
+        }
+
         void CreateSoftBody()
         {
             MakeButton(softAdd, "Add soft body", "ADD SOFT BODY", [this]()
@@ -1577,6 +1732,8 @@ namespace renegade::studio
             add(ragdollDisabled); add(ragdollPhysics); add(ragdoll2D); add(ragdollFatness);
             add(ragdollHeadSize); add(ragdollActivateAll);
 
+            add(clothApply); add(clothFree); add(clothEdge); add(clothWind);
+            add(clothRestart); add(clothMass); add(clothAdvanced);
             add(softPinTop); add(softClearPins);
             add(softAdd); add(softRemove); add(softReset); add(softWake); add(softDetail); add(softMass);
             add(softFriction); add(softRestitution); add(softPressure); add(softVertexRadius); add(softWind);
@@ -1601,6 +1758,7 @@ namespace renegade::studio
             const auto* scene = Scene();
             if (scene && page == Page::RigidBody && bridge::CompoundPartKind(*scene, selected))
                 return selected;
+            if (page == Page::Cloth) return selected;
             const auto aircraft = scene != nullptr
                 ? bridge::ResolveAircraftChassis(*scene, selected) : wi::ecs::INVALID_ENTITY;
             return aircraft == wi::ecs::INVALID_ENTITY ? selected : aircraft;
@@ -1625,11 +1783,19 @@ namespace renegade::studio
                 scene->rigidbodies.Contains(selectedEntity);
         }
 
+        void ResetClothOptions()
+        {
+            clothExpanded = false;
+            clothEdge.SetSelectedWithoutCallback(0);
+            status.clear();
+        }
+
         void SetActive(const bool value)
         {
             if (active == value)
                 return;
             active = value;
+            ResetClothOptions();
             if (!active) vehicleGuide.Stop();
             scrollY = 0.0f;
             pointerConsumed = false;
@@ -1685,6 +1851,7 @@ namespace renegade::studio
                 if (currentSelection != selectedEntity)
                 {
                     selectedEntity = currentSelection;
+                    ResetClothOptions();
                     scrollY = 0.0f;
                     RequestRefresh();
                 }
@@ -1706,6 +1873,15 @@ namespace renegade::studio
                 }
             }
             const XMFLOAT4 pointer = wi::input::GetPointer();
+            // An open list owns the next click, including clicks over the tab strip.
+            for (auto* control : activeControls)
+            {
+                auto* combo = dynamic_cast<wi::gui::ComboBox*>(control);
+                if (!combo || !combo->IsVisible() || combo->GetState() != wi::gui::ACTIVE) continue;
+                pointerConsumed = true;
+                combo->Update(canvas, dt);
+                return;
+            }
             if (ContainsPointer(pointer))
             {
                 pointerConsumed = true;
@@ -1722,6 +1898,7 @@ namespace renegade::studio
                     if (pointer.x>=bounds.x+16 && col>=0 && col<columns && index < static_cast<int>(Page::Count))
                     {
                         page = static_cast<Page>(index);
+                        ResetClothOptions();
                         scrollY = 0.0f;
                         RequestRefresh();
                     }
@@ -2005,9 +2182,10 @@ namespace renegade::studio
             DrawRect(bounds.x, bounds.y, width, height, Surface0, cmd);
             DrawRect(bounds.x, bounds.y, width, 1.0f, Border, cmd);
             DrawRect(bounds.x, bounds.w - 1.0f, width, 1.0f, Border, cmd);
-            DrawText("PHYSICS LAB", bounds.x + 22.0f, bounds.y + 14.0f, 17, TextStrong, cmd, 1.15f, 0.18f);
+            DrawRect(bounds.x + 14, bounds.y + 10, 3, 15, Forge, cmd);
+            DrawText("Physics Lab", bounds.x + 24, bounds.y + 8, 15, TextStrong, cmd);
             const auto selection = SelectedEntityLabel();
-            DrawText(selection, bounds.x + 22.0f, bounds.y + 40.0f, 9, Muted, cmd);
+            DrawText(selection, bounds.x + 15, bounds.y + 29, 11, Muted, cmd);
             RenderTabs(cmd);
             RenderReadout(cmd);
 
@@ -2040,6 +2218,13 @@ namespace renegade::studio
             }
 
             contentClip.ApplyScissor(canvas,{int32_t(bounds.x),int32_t(bounds.y),int32_t(bounds.z),int32_t(bounds.w)},cmd,false);
+            if (pageContentHeight > bounds.w - bounds.y - HeaderHeight - TabBandHeight() - ReadoutHeight - StatusHeight)
+            {
+                const float top = bounds.y + HeaderHeight + TabBandHeight() + ReadoutHeight;
+                const float visible = std::max(1.f, bounds.w - StatusHeight - top - 8);
+                const float ratio = visible / std::max(1.f, pageContentHeight);
+                DrawRect(bounds.z - 10, top + scrollY * ratio, 3, visible * ratio, Muted, cmd);
+            }
             if (!status.empty())
             {
                 DrawBorderedRect(bounds.x + 14.0f, bounds.w - StatusHeight,
@@ -2060,11 +2245,10 @@ namespace renegade::studio
         void RenderTabs(const wi::graphics::CommandList cmd) const
         {
             constexpr std::array<const char*, static_cast<size_t>(Page::Count)> labels = {
-                "WORLD", "RIGID BODY", "CONSTRAINT", "CHARACTER",
-                "VEHICLE", "RAGDOLL", "SOFT BODY", "COLLIDER", "BREAKABLES"};
+                "World", "Rigid body", "Constraint", "Character", "Vehicle",
+                "Ragdoll", "Soft body", "Collider", "Breakables", "Cloth"};
             const float available = std::max(1.0f, bounds.z - bounds.x - 32.0f);
             const float tabWidth = available / TabColumns();
-            const int textSize = 11;
             float x = bounds.x + 16.0f;
             float y = bounds.y + HeaderHeight;
             for (std::size_t i = 0; i < labels.size(); ++i)
@@ -2076,7 +2260,7 @@ namespace renegade::studio
                     selected ? Surface2 : Surface1, cmd);
                 if (selected)
                     DrawRect(x, y + TabsHeight - 4.0f, tabWidth - 4.0f, 2.0f, Forge, cmd);
-                DrawText(labels[i], x + 7.0f, y + 12.0f, textSize,
+                DrawText(labels[i], x + 8.f, y + 5.f, 12,
                     selected ? TextStrong : TextSecondary, cmd, 0.15f, selected ? 0.17f : 0.12f);
                 x += tabWidth;
             }
@@ -2089,6 +2273,12 @@ namespace renegade::studio
                 bounds.w - top - StatusHeight - 6.0f, Surface1, cmd);
             const float x = bounds.x + 30.0f;
             const float y = top + 11.0f;
+            if (page == Page::Cloth)
+            {
+                DrawText(clothInfo, x, y, 13, TextStrong, cmd);
+                DrawText(clothHelp, x, y + 20, 11, Muted, cmd);
+                return;
+            }
             const char* title = "WORLD";
             switch (page)
             {
@@ -2245,6 +2435,7 @@ namespace renegade::studio
             RefreshVehicle();
             RefreshRagdoll();
             RefreshSoftBody();
+            if (page == Page::Cloth) RefreshCloth();
             RefreshCollider();
             Layout();
         }
@@ -2807,6 +2998,7 @@ namespace renegade::studio
             case Page::Character: LayoutCharacter(left, y, width, column, gap); break;
             case Page::Vehicle: LayoutVehicle(left, y, width, column, gap); break;
             case Page::Ragdoll: LayoutRagdoll(left, y, width, column, gap); break;
+            case Page::Cloth: LayoutCloth(left, y, width); break;
             case Page::SoftBody: LayoutSoft(left, y, width, column, gap); break;
             case Page::WickedCollider: LayoutCollider(left, y, width, column, gap); break;
             case Page::Breakables:
@@ -2819,7 +3011,9 @@ namespace renegade::studio
                 break;
             default: break;
             }
+            const float previous = scrollY;
             ClampScroll();
+            if (scrollY != previous) Layout();
         }
 
         void ClampScroll()
@@ -3415,6 +3609,7 @@ namespace renegade::studio
             return;
         impl_->vehicleGuide.Stop();
         impl_->page = page;
+        impl_->ResetClothOptions();
         impl_->scrollY = 0.f;
         impl_->RequestRefresh();
     }

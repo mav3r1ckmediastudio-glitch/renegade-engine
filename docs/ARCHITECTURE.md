@@ -1,5 +1,30 @@
 # Architecture
 
+## Cloth, navigation and Lua authoring (22 December 2026)
+
+- Physics Lab > Cloth uses the same Wicked soft body and vertex weights as
+  Soft body. Choose an independent, unrigged mesh and an edge in mesh space.
+  Creation and initial pinning share one undo step. The extreme band covers
+  0.01 percent of that axis, including coincident vertices on seams. A flat
+  axis has no selectable edge. Replace pins replaces the whole pin set.
+  Reset simulation keeps the authored setup. This is edge selection, not
+  automatic garment fitting.
+- UI Designer > Compass and Minimap each hold one working copy across tabs.
+  Save applies that copy as one screen edit. Sample markers and headings
+  belong to the preview only. Live minimap imagery is available in game.
+  The scene Pathfinding inspector separately reads the bound grid, agent and
+  target. Refresh path rebakes geometry with the existing command before it
+  queries the route. Navigation selection changes sync the hierarchy and gizmo.
+- Edit Lua uses one Windows Rich Edit window per Studio process. The source
+  belongs to the project and may be shared by multiple attachments. The Lua
+  colour scanner uses independent text ranges and skips files above 65,536
+  UTF-16 units. Ctrl+F finds text, F3 repeats and Shift+F3 searches backwards.
+  Ctrl+G jumps to a line. Ctrl+Enter checks a temporary copy with the existing
+  metadata evaluator, including the attachment role. Ctrl+S validates again,
+  checks the disk copy and uses the project transaction. Only the zone entry
+  point previews events using the saved source. Use Test Game to exercise
+  non-zone scripts and gameplay. There are no new runtime or document fields.
+
 ## UI Designer theme packs (21 December 2026)
 
 Open Themes in UI Library or Themes & elements under Elements. Choose Fantasy,
