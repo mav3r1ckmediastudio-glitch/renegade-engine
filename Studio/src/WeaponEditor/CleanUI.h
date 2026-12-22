@@ -6,7 +6,146 @@
     bool cleanAdvancedOpen=false,cleanHandleSelected=false,cleanDeferred=false;
     std::map<wi::gui::Widget*,bool> cleanVisibility;
     void cleanSetVisible(wi::gui::Widget& w,bool visible){if(cleanDeferred)cleanVisibility[&w]=visible;else if(w.IsVisible()!=visible)w.SetVisible(visible);}
-    wi::gui::Button publishWeapon;
+    wi::gui::Button publishWeapon, equipTest, moreTools, hands[4];
+    wi::gui::TextInputField playerName;
+    wi::gui::Label nameLabel, playerHint, animationLabel;
+    bool extras=false, equipPending=false;
+    int addHands=-1;
+    json linkedState;
+    void installPlayerWeapon(const fs::path& file);
+    void equipAndTest();
+    void beginPlayerSetup(int rig){
+        if(rig>=0 && rig<3)melee=rig==0;
+        if(melee)refreshMeleeClips();
+        else if(!originalFiring && firingDraft.is_null()){
+            firingDraft={{"mode",int(bridge::EquipmentFireMode::Hitscan)}};
+            if((rig==1 || rig==2) && !magazineEdited){
+                magazine.capacity=rig==1?15:30;
+                magazineEdited=true;
+            }
+        }
+        extras=false;
+        startWeaponGuide();
+    }
+    void createPlayerTools(){
+        cleanButton(equipTest,"Equip & test","Save to the project library, equip the player and run Test Game. Save the level afterwards to keep the loadout.",[this]{equipPending=true;});
+        cleanButton(moreTools,"More tools","Show hand and part adjustments, effects and portable copies.",[this]{extras=!extras;});
+        playerName.Create("Weapon name");
+        playerName.SetText("");
+        playerName.SetCancelInputEnabled(false);
+        playerName.SetTooltip("Name for this weapon in your project library.");
+        GetGUI().AddWidget(&playerName);
+        cleanLabel(nameLabel,"WEAPON NAME");
+        cleanLabel(playerHint,"");
+        cleanLabel(animationLabel,"ANIMATIONS");
+        const char* labels[]={"Knife   /   Melee","Pistol   /   Beretta M9","Rifle   /   SG553","Use my animated arms..."};
+        const char* files[]={"Knife","Beretta M9","SG553"};
+        for(int i=0;i<4;++i){
+            cleanButton(hands[i],labels[i],"Keep this model and its markers. Start guided fitting with animated arms.",[this,i]{addHands=i;});
+            if(i<3 && !fs::is_regular_file(home/"Stock"/(std::string(files[i])+".weaponprefab"))){
+                hands[i].SetEnabled(false);
+                hands[i].SetTooltip("This set of arms is missing from the Studio installation.");
+            }
+        }
+    }
+    void layoutPlayerTools(float x,float span,float height){
+        for(auto w:std::initializer_list<wi::gui::Widget*>{&playerName,&equipTest,&moreTools,&nameLabel,&playerHint,&animationLabel})
+            cleanSetVisible(*w,false);
+        for(auto& w:hands)cleanSetVisible(w,false);
+        if(mapClips){cleanSetVisible(actionRole,false);cleanSetVisible(actionSource,false);}
+        if(character)return;
+        if(!hand && !assembled){
+            cleanSetVisible(publishWeapon,false);
+            if(!model.empty() && !surfaceOpen && !weaponGuide.Active()){
+                cleanPlace(cleanObjects,12,88,cleanLeft()-24,24);
+                cleanObjects.SetText("OPTIONAL MARKERS");
+                cleanObjects.font.params.size=14;
+            }
+            if(model.empty())return;
+            if(surfaceOpen)return;
+            cleanInspector.SetText("Choose hands");
+            cleanDescription.SetText(model.filename().u8string());
+            cleanInstruction.SetText("Pick a set to fit and test in game.\nYour markers stay with this model.");
+            const int order[]={1,2,0,3};
+            for(int i=0;i<4;++i)cleanPlace(hands[order[i]],x,256.f+44*i,span,35);
+            cleanPlace(open,x,454,span,32);open.SetText("Change weapon model...");
+            cleanPlace(playerHint,x,504,span,64);
+            playerHint.SetText("Only need markers? Place them,\nthen choose Save draft.");
+            playerHint.font.params.size=14;
+            return;
+        }
+        if(editing || model.empty()){
+            if(editing && !assembled && !character){
+                for(auto& event:cleanEvents)cleanSetVisible(event,false);
+                cleanSetVisible(view,false);
+                cleanPlace(cleanFrame,12,552,cleanLeft()-24,32);
+            }
+            cleanSetVisible(publishWeapon,false);
+            if(editing && !model.empty() && hand && !assembled && !cleanAdvancedOpen && !surfaceOpen){
+                cleanPlace(assemble,x,270,span,36);
+                assemble.SetText(points[0]?"Fit to hands":"Place main grip first");
+                assemble.SetEnabled(points[0].has_value());
+                styleControl(assemble,true);
+                cleanPlace(open,x,322,span,32);
+                open.SetText("Change weapon model...");
+            }
+            return;
+        }
+        const bool mapping=mapClips && (!melee || assembled) && !firingOpen && !meleeOpen &&
+            !flashPanel && !casingPanel && !surfaceOpen;
+        const float width=cleanLeft()-24;
+        float y=118;
+        const float step=std::min(40.f,(height-166)/15.f);
+        auto row=[&](wi::gui::Widget& w){
+            cleanPlace(w,12,y,width,step-5);
+            y+=step;
+        };
+        auto visibleRow=[&](wi::gui::Widget& w){if(cleanVisibility[&w])row(w);};
+        const bool detail=extras && !weaponGuide.Active();
+        cleanObjects.SetText(detail?"MORE TOOLS":"SETUP");
+        if(!detail){
+            if(!assembled && currentClip()!="Reload")for(auto& event:cleanEvents)cleanSetVisible(event,false);
+            for(int i=1;i<5;++i)cleanSetVisible(cleanItems[i],false);
+            for(auto w:std::initializer_list<wi::gui::Widget*>{&flashPanelButton,&casingPanelButton,&exportCopy})cleanSetVisible(*w,false);
+            if(!linkedItem.empty())cleanSetVisible(publishWeapon,false);
+        }
+        for(auto& w:cleanItems)visibleRow(w);
+        if(mapping && !detail){
+            row(animationLabel); row(actionRole); row(actionSource);
+            actionRole.SetText("");actionSource.SetText("");
+            actionRole.SetTooltip("Choose the action the player performs. Start with Idle and Attack.");
+            actionSource.SetTooltip("Choose which animation plays for this action.");
+        }
+        if(!detail){
+            view.SetText(first?"Show side view":"Show player view");
+            visibleRow(view);visibleRow(cleanFrame);
+        }
+        else {cleanSetVisible(view,false);cleanSetVisible(cleanFrame,false);}
+        y+=6;
+        visibleRow(markerSetup);
+        visibleRow(firingButton);
+        visibleRow(meleePanelButton);
+        visibleRow(casingPanelButton);
+        visibleRow(flashPanelButton);
+        row(moreTools);
+        moreTools.SetText(detail?"Back to setup":"More tools...");
+        styleControl(moreTools,detail);
+        if(detail){
+            visibleRow(saveExisting);visibleRow(publishWeapon);visibleRow(exportCopy);
+            return;
+        }
+        y+=8;
+        row(nameLabel);
+        nameLabel.SetText(linkedItem.empty()?"WEAPON NAME":linkedSetup.parent_path().filename().u8string());
+        nameLabel.font.params.size=14;
+        if(linkedItem.empty())row(playerName);
+        row(equipTest);styleControl(equipTest,true);
+        visibleRow(saveExisting);visibleRow(publishWeapon);
+        if(y+54>height-30)return;
+        cleanPlace(playerHint,12,y,width,54);
+        playerHint.SetText("Save the level after testing\nto keep this weapon.");
+        playerHint.font.params.size=12;
+    }
     void publishWeaponDialog();
     void bakePrefab(Scene& baked,json& recipe);
     void makeWeaponPrefab(const fs::path& dest);
@@ -64,8 +203,19 @@
         pauseForFit();fingerOverrides.clear();auto& a=arms.animations[anim];float phases[]={pickupPhase,seatPhase,boltContact.grab,boltContact.release};a.timer=a.start+phases[index]*(a.end-a.start);a.last_update_time=-1;
         status.SetText("Playhead moved to the saved reload event. Use the part inspector to change its time.");
     }
+    void refreshWeaponChoices(){
+        presetPicker.ClearItems();
+        presetPicker.AddItem("Open...",0);
+        presetPicker.AddItem("Import a model...",8);
+        for(const auto& choice:WorkspaceChoices(projectRoot))
+            if((choice.first>=20 && choice.first<=22) || choice.first>=firstLibraryChoice)
+                presetPicker.AddItem(choice.second,choice.first);
+        presetPicker.AddItem("Open editable weapon...",2);
+        presetPicker.SetSelectedWithoutCallback(0);
+    }
     void createCleanUI(){
-        cleanButton(wizardButton,"Wizard","Guide me through this weapon setup.",[this]{startWeaponGuide();});
+        createPlayerTools();
+        cleanButton(wizardButton,"Guide me","Guide me through this weapon setup.",[this]{startWeaponGuide();});
         cleanLabel(cleanObjects,"OBJECTS");cleanLabel(cleanInspector,"Weapon");cleanInspector.font.params.size=22;
         cleanLabel(cleanDescription,"Select a palm, joint or fingertip in the viewport.");
         cleanLabel(cleanInstruction,"Selection keeps the pose. Dragging edits it.");
@@ -73,7 +223,7 @@
         cleanTimeInput.Create("Exact time in seconds");cleanTimeInput.SetValue(0.f);cleanTimeInput.SetTooltip("Type an exact time in seconds, then Enter. This pauses and scrubs the animation.");
         cleanTimeInput.OnInputAccepted([this](auto& e){if(!arms.animations.GetCount()||!std::isfinite(e.fValue))return;pauseForFit();auto& a=arms.animations[anim];a.timer=std::clamp(e.fValue,a.start,a.end);a.last_update_time=-1;fingerOverrides.clear();});GetGUI().AddWidget(&cleanTimeInput);
         cleanLabel(cleanTime,"Time");cleanLabel(cleanGripInfo,"Automatic follows the reload contacts.");
-        cleanLabel(cleanAdvancedLabel,"Advanced tools");cleanLabel(cleanNote,"Click to select. Drag to edit.\nSave setup keeps the complete fit.");
+        cleanLabel(cleanAdvancedLabel,"Advanced tools");cleanLabel(cleanNote,"Click to select. Drag to edit.\nSave draft keeps the complete fit.");
         const char* items[]={"Weapon","Magazine","Charging handle","Left hand","Right hand"};
         const char* hints[]={"Select the weapon. Move, rotate or scale it relative to the main hand.","Select the magazine without changing its current attachment. Drag to adjust its fit.","Inspect handle contact and release. Its movement follows the imported bolt rail.","Select the support palm. Fit the wrist, then its fingers. Selection keeps the current pose.","Select the main palm. The weapon follows this hand. Selection keeps the current pose."};
         for(int i=0;i<5;i++)cleanButton(cleanItems[i],items[i],hints[i],[this,i]{
@@ -85,21 +235,14 @@
         {
             presetPicker.Create("Weapon preset");
             presetPicker.SetText("");
-            presetPicker.SetFixedDropWidth(230);
+            presetPicker.SetFixedDropWidth(300);
             presetPicker.SetColor(theme::Control,wi::gui::WIDGET_ID_COMBO_DROPDOWN);
-            presetPicker.AddItem("Presets...",0);
-            for (const auto& choice : WorkspaceChoices(projectRoot))
-                if (choice.first>=20 && choice.first<=22) presetPicker.AddItem(choice.second,choice.first);
-            presetPicker.AddItem("Open saved setup...",2);
-            presetPicker.SetSelectedWithoutCallback(0);
-            presetPicker.SetTooltip("Switch to a stock weapon preset or open a saved weapon setup.");
+            refreshWeaponChoices();
+            presetPicker.SetTooltip("Import a model, open a project weapon or reopen a draft.");
             presetPicker.OnSelect([this](auto& args){
                 const int choice=static_cast<int>(args.userdata);
                 presetPicker.SetSelectedWithoutCallback(0);
-                if (choice==2) {
-                    try { setupFile(false); } catch (const std::exception& error) { status.SetText(error.what()); }
-                }
-                else if (choice) inEditorPresetChoice=choice;
+                if (choice) inEditorPresetChoice=choice;
             });
             GetGUI().AddWidget(&presetPicker);
         }
@@ -130,7 +273,7 @@
         cleanSetVisible(title,false);cleanPlace(backToStudio,18,17,185,32);title.SetText("RENEGADE / WEAPONS");title.font.params.size=16;
         if (character) { cleanPlace(load,220,18,104,32); load.SetText("Open setup"); }
         else { cleanSetVisible(load,false); cleanPlace(presetPicker,220,18,104,32); styleControl(presetPicker); }
-        cleanPlace(save,332,18,104,32);save.SetText(character && publishCharacterFit ? "Save..." : "Save setup");
+        cleanPlace(save,332,18,104,32);save.SetText(character ? (publishCharacterFit?"Save...":"Save setup") : "Save draft");
         for(int i=0;i<3;i++)cleanPlace(tools[i],460.f+i*109,18,103,32);
         cleanPlace(undoButton,802,18,72,32);cleanPlace(redoButton,882,18,72,32);
         cleanPlace(fullIKButton,width-130,18,112,32);
@@ -145,8 +288,8 @@
         if(!wideHeader && hand)cleanSetVisible(cleanCameraHint,false);
         cleanPlace(cleanInspector,x,90,span,32);
         std::string name="Nothing selected",desc="Click the weapon or choose an object.\nSelect a hand to reveal finger controls.",instruction="Selection keeps the pose.\nDrag a handle to edit.";
-        if(model.empty()){name="Original arms";desc="Import a weapon to begin a new setup.\nNo saved fitting is loaded.";instruction="The source animation is unchanged.\nIK is off until you choose to enable it.";}
-        else if(editing){name="Weapon markers";desc="M / S grip markers. Green PSPs.\nPurple C marks casing ejection.";instruction="Drag a marker onto the model.\nRelease to place. Esc cancels.";}
+        if(model.empty()){name="Original arms";desc="Import a weapon to begin a new setup.\nNo saved fitting is loaded.";instruction="The source animation is unchanged.\nChoose Hand fit to adjust the pose.";}
+        else if(editing){name="Weapon markers";desc="M = grip, S = support, green = muzzle.\nPurple C marks casing ejection.";instruction="Drag a marker onto the model.\nRelease to place. Esc cancels.";}
         else if(flashPanel){name="Muzzle flash";desc="Choose the barrel and flash effect.";instruction="Scrub to the flash frame and set it.\nPlay to preview with casing ejection.";}
         else if(casingPanel){name="Casing ejection";desc="Choose the animation below and scrub to the ejection frame.";instruction="Set the frame, then play the clip.\nPreview now also works while paused.";}
         else if(selectedWeapon){
@@ -240,7 +383,7 @@
             cleanPlace(open,x,270,span,34);open.SetText("Open weapon model...");
             cleanInspector.SetText("Weapon markers");
             cleanDescription.SetText(model.empty()?"Open a model to place its markers.":model.filename().u8string());
-            cleanInstruction.SetText("Choose a marker, then drag it onto the model. Save setup keeps its position.");
+            cleanInstruction.SetText("Choose a marker, then drag it onto the model. Save draft keeps its position.");
             if(model.empty()){
                 cleanSetVisible(mainGrip,false);cleanSetVisible(support,false);
             }else{
@@ -277,27 +420,7 @@
                 cleanInstruction.SetText("Preview the original clips using the animation menu.");
             }
         }
-        // Keep save and export above the footer even on a 720p viewport.
-        if(!editing && !character && !weaponGuide.Active()){
-            if(!melee && firingOpen && !flashPanel && !casingPanel && !surfaceOpen){
-                cleanObjects.SetText("WEAPON PARTS");
-            }
-            float rowY=120;
-            const float step=std::min(41.f,(height-156)/15.f);
-            auto placeRow=[&](wi::gui::Widget& w){
-                if(!cleanVisibility[&w])return;
-                w.SetPos({12,rowY});w.SetSize({left-24,std::min(34.f,step-5)});
-                rowY+=step;
-            };
-            for(auto& w:cleanItems)placeRow(w);
-            if(assembled){placeRow(actionRole);placeRow(actionSource);}
-            rowY+=8;
-            placeRow(view);placeRow(cleanFrame);
-            rowY+=8;
-            for(auto w:std::initializer_list<wi::gui::Widget*>{&firingButton,&meleePanelButton,&markerSetup,&casingPanelButton,&flashPanelButton})placeRow(*w);
-            rowY+=8;
-            placeRow(saveExisting);placeRow(publishWeapon);placeRow(exportCopy);
-        }
+        layoutPlayerTools(x,span,height);
         layoutWeaponGuide();
         cleanDeferred=false;for(auto& entry:cleanVisibility)cleanSetVisible(*entry.first,entry.second);
     }

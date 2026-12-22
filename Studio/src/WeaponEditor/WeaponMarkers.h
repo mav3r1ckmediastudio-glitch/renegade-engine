@@ -50,9 +50,14 @@ SpawnPoint* selectedSocket(){
     if(selectedSpawn==casingSelection && casingSocket)return &*casingSocket;
     return hasSelectedSpawn()?&spawnPoints[selectedSpawn]:nullptr;
 }
+static std::string muzzleLabel(const std::string& name){
+    if(name.rfind("PSP ",0)==0 && name.size()>4 && name.find_first_not_of("0123456789",4)==std::string::npos)
+        return "Muzzle "+name.substr(4);
+    return name;
+}
 void refreshMarkerList(){
     spawnList.ClearItems();
-    for(const auto& s:spawnPoints)spawnList.AddItem(s.name);
+    for(const auto& s:spawnPoints)spawnList.AddItem(muzzleLabel(s.name));
     if(hasSelectedSpawn()){
         spawnList.SetSelectedWithoutCallback(selectedSpawn);
         spawnName.SetValue(spawnPoints[selectedSpawn].name);
@@ -100,8 +105,8 @@ std::optional<MarkerPreview> previewMarker(const wi::primitive::Ray& ray,int kin
         if(casing)s.name="Casing ejection";
         else{
             int n=1;
-            do{s.name="PSP "+std::to_string(n++);}
-            while(std::any_of(spawnPoints.begin(),spawnPoints.end(),[&](const auto& other){return other.name==s.name;}));
+            do{s.name="Muzzle "+std::to_string(n++);}
+            while(std::any_of(spawnPoints.begin(),spawnPoints.end(),[&](const auto& other){return muzzleLabel(other.name)==s.name;}));
         }
         if(!renegade::bridge::ResolveLaunchSocketParent(prop,"")){
             for(auto& p:renegade::bridge::CollectLaunchSocketParents(prop))
@@ -115,7 +120,21 @@ std::optional<MarkerPreview> previewMarker(const wi::primitive::Ray& ray,int kin
     if(std::abs(XMVectorGetX(determinant))<1.e-7f)return {};
     s.position=ArmFit::f3(XMVector3TransformCoord(XMLoadFloat3(&hit.position),inverse));
     if(add){
-        auto n=XMVector3Normalize(XMVector3TransformNormal(XMLoadFloat3(&hit.normal),inverse));
+        auto direction=hit.normal;
+        if(!casing && weaponGuide.Active() && weaponStep()==WeaponStep::Barrel && points[0] && !starterFit.is_null()){
+            // The guide shows a side view. A surface normal here would fire
+            // sideways. Project the first marker onto the barrel centre line.
+            const bool alongX=sourceSize.x>sourceSize.z;
+            const float travel=alongX?hit.position.x-points[0]->x:hit.position.z-points[0]->z;
+            if(std::abs(travel)>longest(sourceSize)*.15f){
+                const float sign=travel>0?1.f:-1.f;
+                direction=alongX?XMFLOAT3{sign,0,0}:XMFLOAT3{0,0,sign};
+                auto tip=hit.position;
+                if(alongX)tip.z=sourceCenter.z;else tip.x=sourceCenter.x;
+                s.position=ArmFit::f3(XMVector3TransformCoord(XMLoadFloat3(&tip),inverse));
+            }
+        }
+        auto n=XMVector3Normalize(XMVector3TransformNormal(XMLoadFloat3(&direction),inverse));
         s.rotationDegrees={-XMConvertToDegrees(asinf(std::clamp(XMVectorGetY(n),-1.f,1.f))),XMConvertToDegrees(atan2f(XMVectorGetX(n),XMVectorGetZ(n))),0};
     }
     std::string error;
@@ -139,7 +158,7 @@ void dropMarker(){
         auto s=*ghost->socket;
         if(marker==2){spawnPoints.push_back(s);selectSpawn(int(spawnPoints.size())-1);}
         else{spawnPoints[selectedSpawn]=s;selectSpawn(selectedSpawn);}
-        status.SetText("PSP placed. W moves it. E rotates the direction arrow.");
+        status.SetText("Muzzle placed. W moves it. E rotates the direction arrow.");
     }
 }
 void armMarker(int kind){
@@ -203,7 +222,10 @@ void updateMarkerPlacement(XMFLOAT4 pointer,bool viewport){
     }
     if(markerPressed&&!down){
         if(ghost)dropMarker();
-        else{selectSpawn(selectedSpawn);status.SetText("Marker placement cancelled.");}
+        else if(weaponGuide.Active()){
+            clearMarkerPreview();
+            status.SetText("Missed the model. Click a solid surface to try again.");
+        }else{selectSpawn(selectedSpawn);status.SetText("Marker placement cancelled.");}
     }
 }
 void updateSpawnHandle(XMFLOAT4 pointer,bool viewport){
@@ -233,9 +255,9 @@ void updateSpawnHandle(XMFLOAT4 pointer,bool viewport){
 }
 void createMarkerControls(){
     cleanButton(markerSetup,"Weapon markers","Place grips, projectile spawn points and the casing ejection marker.",[this]{if(!editing){pauseForFit();setMode(true);}marker=-1;cleanAdvancedOpen=false;selectSpawn(-1);});
-    cleanButton(addSpawn,"Add PSP","Click on the model to add a Projectile Spawn Point.",[this]{armMarker(2);});
-    cleanButton(replaceSpawn,"Place again","Click a surface to move the selected PSP.",[this]{armMarker(3);});
-    cleanButton(removeSpawn,"Remove PSP","Remove the selected spawn point. Undo restores it.",[this]{
+    cleanButton(addSpawn,"Add muzzle","Click where the shot should leave the barrel.",[this]{armMarker(2);});
+    cleanButton(replaceSpawn,"Place again","Click a surface to move the selected muzzle.",[this]{armMarker(3);});
+    cleanButton(removeSpawn,"Remove muzzle","Remove the selected spawn point. Undo restores it.",[this]{
         if(!hasSelectedSpawn())return;
         rememberMarkers();
         const auto removed=spawnPoints[selectedSpawn].name;
@@ -264,8 +286,8 @@ void createMarkerControls(){
     });
     paletteMarker(mainGrip,0);paletteMarker(support,1);paletteMarker(addSpawn,2);paletteMarker(replaceSpawn,3);
     spawnList.Create("Projectile Spawn Points");spawnList.SetText("");spawnList.SetMaxVisibleItemCount(6);
-    spawnList.SetTooltip("Select a PSP to move or rotate it.");spawnList.OnSelect([this](auto& a){selectSpawn(a.iValue);});GetGUI().AddWidget(&spawnList);
-    spawnName.Create("PSP name");spawnName.SetTooltip("Type a unique PSP name and press Enter.");spawnName.OnInputAccepted([this](auto&){
+    spawnList.SetTooltip("Select a muzzle to move or rotate it.");spawnList.OnSelect([this](auto& a){selectSpawn(a.iValue);});GetGUI().AddWidget(&spawnList);
+    spawnName.Create("muzzle name");spawnName.SetTooltip("Type a unique muzzle name and press Enter.");spawnName.OnInputAccepted([this](auto&){
         if(!hasSelectedSpawn())return;
         auto candidate=spawnPoints;candidate[selectedSpawn].name=spawnName.GetText();std::string error;
         if(renegade::bridge::ValidateLaunchSockets(candidate,error)){rememberMarkers();

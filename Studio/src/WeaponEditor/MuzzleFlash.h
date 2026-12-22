@@ -195,7 +195,7 @@ void updateFlashPlayback(float dt){
 }
 void refreshFlashChoices(){
     flashSocketList.ClearItems();
-    for(const auto& s:spawnPoints)flashSocketList.AddItem(s.name);
+    for(const auto& s:spawnPoints)flashSocketList.AddItem(muzzleLabel(s.name));
     flashIndex=std::clamp(flashIndex,0,std::max(0,int(spawnPoints.size())-1));
     if(!spawnPoints.empty())flashSocketList.SetSelectedWithoutCallback(flashIndex);
     flashLooks.SetSelectedWithoutCallback(flashTexture.empty()?flashStyle:3);
@@ -208,7 +208,7 @@ void openFlashPanel(){
 }
 void createFlashControls(){
     createParticleControls();createFiring();createMelee();
-    cleanButton(flashPanelButton,"Flash / SFX","Choose a PSP and preview the muzzle flash on an animation.",[this]{openFlashPanel();});
+    cleanButton(flashPanelButton,"Flash / SFX","Choose a muzzle and preview the muzzle flash on an animation.",[this]{openFlashPanel();});
     cleanButton(fireModeButton,"Trigger","Toggle between one shot per click and repeating while held.",[this]{automaticFire=!automaticFire;});
     cleanButton(effectsTab,"Animation SFX","Switch between flash placement and animation sound cues.",[this]{particlePage=false;soundPage=!soundPage;refreshAudioList();});
     cleanButton(loopSoundButton,"Sound: per shot","Loop the firing sound while an automatic weapon is firing.",[this]{loopShotSound=!loopShotSound;});
@@ -262,7 +262,7 @@ void createFlashControls(){
         auto it=flashTimes.find(spawnPoints[flashIndex].name);if(it==flashTimes.end())return;
         rememberMarkers();it->second.erase(currentClip());if(it->second.empty())flashTimes.erase(it);
     });
-    cleanButton(flashTry,"Preview flash now","Show this PSP's flash at the current pose.",[this]{
+    cleanButton(flashTry,"Preview flash now","Show this muzzle flash at the current pose.",[this]{
         if(flashIndex>=0&&flashIndex<int(spawnPoints.size()))flashBursts[spawnPoints[flashIndex].name]=flashSeconds(spawnPoints[flashIndex].name);
     });
     cleanLabel(flashInfo,"");cleanLabel(flashTick,"");flashTick.SetColor(wi::Color(255,175,54));
@@ -277,7 +277,7 @@ void layoutFlashControls(float x,float span,float tx,float tw,float y){
     fireModeButton.SetText(automaticFire?"Trigger: Automatic":"Trigger: Single shot");
     cleanPlace(effectsTab,x,194,span,34);effectsTab.SetText(soundPage?"Show muzzle flash":"Show animation SFX");
     cleanSetVisible(cleanInstruction,false);
-    cleanPlace(particleTab,x,particlePage?236:594,span,32);particleTab.SetText(particlePage?"Back to muzzle flash":"PSP particles / timing");
+    cleanPlace(particleTab,x,particlePage?236:594,span,32);particleTab.SetText(particlePage?"Back to muzzle flash":"Muzzle particles / timing");
     if(particlePage){layoutParticles(x,span);return;}
     if(soundPage){
         if(listedClip!=currentClip())refreshAudioList();
@@ -294,7 +294,7 @@ void layoutFlashControls(float x,float span,float tx,float tw,float y){
     importFlash.SetTooltip(flashTexture.empty()?"Choose a local PNG texture.":flashTexture);
     cleanPlace(flashInfo,x,246,span,36);
     if(spawnPoints.empty()){
-        flashInfo.SetText("Add a PSP in Weapon markers.");return;
+        flashInfo.SetText("Add a muzzle in Weapon markers.");return;
     }
     cleanPlace(flashSocketList,x,294,span,30);cleanPlace(flashLooks,x,337,span,30);
     cleanPlace(flashSet,x,380,span,34);cleanPlace(flashTry,x,424,span,34);
@@ -304,5 +304,5 @@ void layoutFlashControls(float x,float span,float tx,float tw,float y){
         float seconds=t->second.at(clip);char label[64];snprintf(label,sizeof(label)," flash at %.3f s",seconds);
         flashInfo.SetText(clip+label);cleanPlace(flashClear,x,468,span,32);
         auto& a=arms.animations[anim];cleanPlace(flashTick,tx+8+std::clamp(seconds/std::max(.0001f,a.end-a.start),0.f,1.f)*(tw-108)-2,y+51,4,15);
-    }else flashInfo.SetText(clip+" has no flash cue for this PSP.");
+    }else flashInfo.SetText(clip+" has no flash cue for this muzzle.");
 }

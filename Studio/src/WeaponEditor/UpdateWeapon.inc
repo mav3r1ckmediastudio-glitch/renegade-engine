@@ -88,7 +88,7 @@ void Preview::updateLibraryWeapon(){
             ProjectDocumentTransactionOptions options;options.allowedRoot=root.u8string();options.journalDirectory=(root/"Intermediate/Transactions").u8string();
             auto commit=ProjectDocumentTransaction().Execute(std::move(writes),options);requirePublish(commit.success,commit.message);
         }
-        auto updated=linkedSetup;linkEquipment(updated);setupPath=updated;firingDraft=altDraft=nullptr;lastSaved=describeSetup(updated);
+        auto updated=linkedSetup;linkEquipment(updated);setupPath=updated;firingDraft=altDraft=nullptr;linkedState=lastSaved=describeSetup(updated);
         status.SetText("Saved "+doc.equipment.name+". Existing player loadouts use this version.");
     }
 }

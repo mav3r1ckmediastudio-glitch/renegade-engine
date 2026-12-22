@@ -53,6 +53,8 @@ namespace { void saveNativePart(Scene&,const fs::path&); }
 fs::path home, projectRoot, requestedModel, presetFile, requestedSetup, requestedArms;
 bool enterRequested = false, leaveRequested = false;
 int inEditorPresetChoice = 0;
+static PlayerWeaponRequest playerWeapon;
+static constexpr int firstLibraryChoice=10000;
 static fs::path choose(bool save,const wchar_t* filter,const wchar_t* ext,const fs::path& dialogProject=projectRoot){
     wchar_t path[32768]={};
     OPENFILENAMEW d={sizeof(d)};
@@ -102,6 +104,7 @@ static void ensureAltFireAction(bridge::EquipmentDefinition& item) {
 
 struct Preview:wi::RenderPath3D {
     bool assembled=false;
+    bool mapClips=false;
     bool character=false;
     PublishCharacterFit publishCharacterFit;
     void saveCharacterMenu();
@@ -121,7 +124,13 @@ struct Preview:wi::RenderPath3D {
         actionSource.AddItem("(Unassigned)");
         for(auto& clip:preset.at("clips")){
             auto source=clip.at("source").get<std::string>();actionSource.AddItem(source);
-            auto key=clipKey(source);
+            auto key=clipKey(clip.value("label",source));
+            if(key=="shoot"||key=="firing"||key=="attack1")key="attack";
+            if(key=="idle1"||key=="idleloop")key="idle";
+            if(key=="adsfire")key="aimattack";
+            if(key=="adsidle")key="aimin";
+            if(key=="raise")key="equip";
+            if(key=="lower")key="unequip";
             if(key=="fire"||key=="fireloop")key="attack";
             if(key=="sprint")key="run";
             for(auto role:renegade::bridge::FirstPersonAssemblyActions)
@@ -519,6 +528,19 @@ struct Preview:wi::RenderPath3D {
             fx.blendFlag=wi::enums::BLENDMODE_PREMULTIPLIED;wi::image::Draw(&gizmoOverlay,fx,cmd);}
         drawWeaponMarkers(cmd);RenderPath2D::Compose(cmd);drawGripTimeline(cmd);
         if (weaponGuide.Active()) weaponGuide.Render(*this,weaponGuideSurface(),cmd,weaponStepReady());
+        if(equipPending){
+            wi::image::SetCanvas(*this);
+            wi::font::SetCanvas(*this);
+            const float x=GetLogicalWidth()*.5f-192, y=GetLogicalHeight()*.5f-40;
+            wi::image::Params panel(x,y,384,80);
+            panel.color={.09f,.10f,.12f,1};
+            wi::image::Draw(nullptr,panel,cmd);
+            wi::font::Params text(x+17,y+13,18);
+            text.color=theme::Accent;
+            wi::font::Draw("Preparing your weapon...",text,cmd);
+            text.posY+=29;text.size=14;text.color=theme::Text;
+            wi::font::Draw("Large models can take a minute to save.",text,cmd);
+        }
     }
     wi::gui::ComboBox clips;
     wi::gui::Slider timeline;
@@ -684,7 +706,16 @@ struct Preview:wi::RenderPath3D {
             first=false;
             if(lastMarkerView){center=lastMarkerView->center;distance=lastMarkerView->distance;yaw=lastMarkerView->yaw;pitch=lastMarkerView->pitch;}
             else{yaw=sourceSize.z>=sourceSize.x?-XM_PIDIV2:0;pitch=.1f;frameMarkerModel();}
-        }else{frameArms();first=!character;if(character)frame(arms);marker=-1;}
+        }else{
+            frameArms();first=!character;
+            if(character)frame(arms);
+            else if(assembled && !arms.cameras.GetCount() && !model.empty()){
+                // Open the whole assembly in orbit. The player view remains
+                // available even for files with no authored camera.
+                frameModelBounds(XMMatrixIdentity());
+            }
+            marker=-1;
+        }
         for(auto& r:rotation)r.SetVisible(false);
     }
     void positionWeapon(bool undo){
@@ -695,6 +726,7 @@ struct Preview:wi::RenderPath3D {
     }
     void importWeapon(const fs::path& p){
         setProp(p);
+        sizeForStarter();
         positionWeapon(false);
         armFit.hierarchy();
         setupPath.clear();
@@ -708,7 +740,7 @@ struct Preview:wi::RenderPath3D {
             mount();
         }else{
             marker=points[0]?1:0;
-            status.SetText(points[0]?"Main grip found. Place the support contact or preview with arms.":"Click the main grip on the model.");
+            status.SetText(!hand?"Choose hands to play, or click the grip to place markers first.":points[0]?"Main grip found. Place the support contact or preview with arms.":"Click the main grip on the model.");
         }
     }
     void setProp(const fs::path& p){
@@ -730,6 +762,7 @@ struct Preview:wi::RenderPath3D {
         gizmo.pivot_offset=prop.bounds.getCenter();
         spawnPoints.clear();casingSocket.reset();selectedSpawn=-1;markerHandle=0;markerUndo.clear();markerRedo.clear();refreshMarkerList();
         fittedMountBone.clear();itemClips.clear();
+        playerName.SetValue(p.stem().u8string());
         lastMarkerView.reset();model=p;points={};gripOrientation={0,0,0,1};marker=0;for(auto& r:rotation)r.SetValue(0);
         scaleLabel.SetVisible(true);scaleInput.SetVisible(true);sizeLabel.SetVisible(true);matchSize.SetVisible(referenceLength>0 && longest(sourceSize)>0);applyScale(1);setMode(true);status.SetText("Place Main Grip on the model.");
     }
@@ -765,17 +798,80 @@ struct Preview:wi::RenderPath3D {
         }
         auto t=arms.transforms.GetComponent(instance);t->ClearTransform();t->MatrixTransform(m);
     }
+    // The stock grip and transform are in the original weapon and wrist spaces.
+    // Align a new model to the same grip without copying the original weapon's
+    // markers, hand corrections, animation events or firing configuration.
+    json starterFit;
+    void sizeForStarter(){
+        if(starterFit.is_null() || modelScale!=1.f)return;
+        const int rig=starterFit.at("rig");
+        const float length=longest(sourceSize), typical=rig==2?.85f:rig==1?.28f:.36f;
+        if(length<=0 || !std::isfinite(length))return;
+        if(length<typical*.1f || length>typical*10.f){
+            // Correct obvious unit mismatches only. Retain deliberate size variation.
+            float best=1;
+            for(float scale:{.001f,.01f,.0254f,.1f,10.f,100.f,1000.f})
+                if(std::abs(std::log(length*scale/typical))<std::abs(std::log(length*best/typical)))best=scale;
+            applyScale(best);
+        }
+    }
+    void fitStarterGrip(){
+        const int rig=starterFit.at("rig");
+        auto point=*points[0];
+        auto target=starterFit.at("grip").get<std::array<float,3>>();
+        float yawOffset=0;
+        if(rig!=0){
+            // Picked contacts lie on the visible side. Centre the grip between
+            // the palms, using the muzzle (or forward extent) for horizontal aim.
+            XMFLOAT3 front=sourceCenter,dir;
+            std::string error;
+            if(!spawnPoints.empty()){
+                XMFLOAT3 p;
+                if(bridge::LaunchSocketInspectionPose(prop,spawnPoints.front(),p,dir,error))front=p;
+            }else if(rig==2 && points[1])front=*points[1];
+            const float sign=rig==1?-1.f:1.f;
+            if(sourceSize.x>sourceSize.z){
+                yawOffset=front.x>point.x?-sign*XM_PIDIV2:sign*XM_PIDIV2;
+                point.z=sourceCenter.z;
+            }else{
+                if((front.z-point.z)*sign<0)yawOffset=XM_PI;
+                point.x=sourceCenter.x;
+            }
+            target[0]=0;
+            // The pistol's animated weapon_mount is already centred in the palm.
+            if(rig==1 && !fittedMountBone.empty())target[1]=target[2]=0;
+        }
+        const auto pos=starterFit.at("position").get<std::array<float,3>>();
+        const auto rot=starterFit.at("rotation").get<std::array<float,4>>();
+        const auto scale=starterFit.at("scale").get<std::array<float,3>>();
+        const auto reference=XMMatrixScaling(scale[0],scale[1],scale[2])*
+            XMMatrixRotationQuaternion(XMVectorSet(rot[0],rot[1],rot[2],rot[3]))*XMMatrixTranslation(pos[0],pos[1],pos[2]);
+        auto local=XMMatrixTranslation(-point.x,-point.y,-point.z)*
+            XMMatrixScaling(modelScale,modelScale,modelScale)*XMMatrixRotationY(yawOffset)*
+            XMMatrixTranslation(target[0],target[1],target[2])*reference;
+        auto transform=arms.transforms.GetComponent(instance);
+        transform->ClearTransform();
+        transform->MatrixTransform(local);
+        hasFit=true;
+        updateSizeLabel();
+    }
     void mount(bool useContacts=true){
         if(assembled){setMode(false);return;}
         if(!points[0]||!hand){status.SetText("A main grip and a preset hand are required.");return;}
         bool firstMount=!instance;
+        if(firstMount && !starterFit.is_null()){
+            auto bone=starterFit.at("bone").get<std::string>();
+            if(!bone.empty() && arms.Entity_FindByName(bone))fittedMountBone=bone;
+        }
         if(!instance){auto firstAnimation=arms.animations.GetCount();instance=arms.Instantiate(prop,true);auto parent=fittedMountBone.empty()?hand:arms.Entity_FindByName(fittedMountBone);
             arms.Component_Attach(instance,parent,true);
             for(size_t i=firstAnimation;i<arms.animations.GetCount();i++){
                 auto e=arms.animations.GetEntity(i);auto n=arms.names.GetComponent(e);if(n)itemClips[n->name]=e;arms.animations[i].Stop();
             }
             for(size_t i=0;i<arms.objects.GetCount();i++){auto e=arms.objects.GetEntity(i);if(e==instance||arms.Entity_IsDescendant(e,instance))weaponObjects.push_back(e);}}
-        if(!hasFit){if(useContacts)orientFromContacts();align();}if(!magazineBone)findMagazine();if(!boltContact.bone)boltContact.init(arms,instance,itemClips);setMode(false);selectWeapon(true);frameWeapon();if(firstMount||!gripCalibrated)findSupportGrip();status.SetText("Weapon selected. Fit it with Move / Rotate / Scale; the original arms stay unchanged while IK is off.");
+        if(!hasFit && !starterFit.is_null())fitStarterGrip();
+        if(!hasFit){if(useContacts)orientFromContacts();align();}
+        if(!magazineBone)findMagazine();if(!boltContact.bone)boltContact.init(arms,instance,itemClips);setMode(false);selectWeapon(true);frameWeapon();if(firstMount||!gripCalibrated)findSupportGrip();status.SetText("Weapon selected. Use W to move, E to rotate and R to scale. Choose Firing or Melee attack to preview.");
     }
     json lastSaved;
     json describeSetup(const fs::path& file){
@@ -785,7 +881,8 @@ struct Preview:wi::RenderPath3D {
                 if(!characterEquipmentId.empty())j["playerEquipmentId"]=characterEquipmentId;
                 j["characterCues"]=characterCues;
             }
-            if(assembled){j["assembled"]=true;j["actions"]=assembledActions;}
+            if(assembled)j["assembled"]=true;
+            if(mapClips)j["actions"]=assembledActions;
             if(!firingDraft.is_null())j["primaryFiring"]=firingDraft;
             if(!altDraft.is_null())j["altFiring"]=altDraft;
             if(magazineEdited)j["magazine"]={magazine.capacity,magazine.minimumShotInterval,magazine.allowPartialReload};
@@ -840,6 +937,8 @@ struct Preview:wi::RenderPath3D {
         if(writing && model.empty())throw std::runtime_error("Open a weapon model first.");
         if(file.empty())file=choose(writing,L"Weapon setup (*.weapon)\0*.weapon\0\0",L"weapon");if(file.empty())return;
         if(writing){
+            if(!equipmentForSetup(file).empty())
+                throw std::runtime_error("This is a library weapon. Choose another draft name or use Save changes.");
             if (character && fs::exists(file)) {
                 std::ifstream existing(file);
                 auto previous = json::parse(existing, nullptr, false);
@@ -847,6 +946,20 @@ struct Preview:wi::RenderPath3D {
                     throw std::runtime_error("Choose a character setup filename to preserve the player weapon setup.");
             }
             auto j=describeSetup(file);
+            if(!character && !playerName.GetValue().empty())
+                j["displayName"]=linkedItem.empty()?playerName.GetValue():linkedSetup.parent_path().filename().u8string();
+            // A separate draft has no equipment ID. Include the complete shot
+            // values so partial edits do not lose their inherited settings.
+            if(!character && !melee && !linkedItem.empty()){
+                for(bool alt:{false,true}){
+                    if(alt ? !altEnabled() : (!originalFiring && firingDraft.is_null()))continue;
+                    const auto v=bindingFor(alt);
+                    j[alt?"altFiring":"primaryFiring"]={{"mode",int(v.fireMode)},{"projectile",v.projectileAssetId},
+                        {"socket",v.launchSocketName},{"second",v.secondSocketName},{"policy",v.socketPolicy},
+                        {"time",v.releaseSeconds},{"damage",v.hitscanDamage},{"range",v.hitscanRangeMetres}};
+                }
+                j["magazine"]={magazine.capacity,magazine.minimumShotInterval,magazine.allowPartialReload};
+            }
             auto tmp=file;tmp+=L".tmp-"+std::to_wstring(GetCurrentProcessId());
             std::ofstream out(tmp);out<<j.dump(2);out.close();
             if(!out || !MoveFileExW(tmp.c_str(),file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){
@@ -862,7 +975,7 @@ struct Preview:wi::RenderPath3D {
                    std::find(std::begin(cueTypes),std::end(cueTypes),cue.event)==std::end(cueTypes))
                     throw std::runtime_error("Invalid character action cue.");
             }
-            if(j.contains("fitTransform") && !hand)throw std::runtime_error("This fitted setup needs its original arms rig. Use Open saved setup from the importer.");
+            if(j.contains("fitTransform") && !hand)throw std::runtime_error("This fitted setup needs its original arms rig. Use Open > Open editable weapon.");
             auto savedRig=fs::u8path(j.value("armsModel",std::string{}));
             if(!savedRig.empty())savedRig=(file.parent_path()/savedRig).lexically_normal();
             auto savedPreset=fs::u8path(j.value("armsPreset",std::string{}));
@@ -870,7 +983,7 @@ struct Preview:wi::RenderPath3D {
             else if(!savedPreset.empty())savedPreset=(home/savedPreset).lexically_normal();
             if((!savedRig.empty() && savedRig!=requestedArms.lexically_normal()) ||
                (!savedPreset.empty() && savedPreset!=presetFile.lexically_normal()))
-                throw std::runtime_error("Return to the importer and choose Open saved setup to load its arms rig.");
+                throw std::runtime_error("Choose Open > Open editable weapon to load its arms.");
             if(j.at("version")!=1)throw std::runtime_error("Unsupported setup.");
             auto e=j.at("rotation").get<std::array<float,3>>();
             decltype(points) parsed{};for(int i=0;i<2;i++){auto v=j.at("markers").at(i);if(!v.is_null()){auto a=v.get<std::array<float,3>>();parsed[i]=XMFLOAT3(a[0],a[1],a[2]);}}
@@ -887,18 +1000,18 @@ struct Preview:wi::RenderPath3D {
             auto cues=flashes.value("barrelClipTimes",FlashTimes{});
             for(const auto& barrel:cues){
                 if(std::none_of(loadedSpawns.begin(),loadedSpawns.end(),[&](const auto& s){return s.name==barrel.first;}))
-                    throw std::runtime_error("Muzzle flash refers to a missing PSP.");
+                    throw std::runtime_error("Muzzle flash refers to a missing muzzle.");
                 for(const auto& c:barrel.second)if(!std::isfinite(c.second)||c.second<0)throw std::runtime_error("Invalid muzzle flash time.");
             }
             auto loadedEffects=j.value("barrelEffects",json::object());
-            if(!loadedEffects.is_object())throw std::runtime_error("Invalid PSP effect settings.");
+            if(!loadedEffects.is_object())throw std::runtime_error("Invalid muzzle effect settings.");
             for(const auto& entry:loadedEffects.items()){
                 const auto& fx=entry.value();
                 if(!fx.is_object()||std::none_of(loadedSpawns.begin(),loadedSpawns.end(),[&](const auto& p){return p.name==entry.key();}))
-                    throw std::runtime_error("Effect refers to a missing PSP.");
+                    throw std::runtime_error("Effect refers to a missing muzzle.");
                 for(auto key:{"flashSeconds","emitSeconds"}){
                     auto duration=fx.value(key,.075f);
-                    if(!std::isfinite(duration)||duration<.01f||duration>60)throw std::runtime_error("Invalid PSP effect duration.");
+                    if(!std::isfinite(duration)||duration<.01f||duration>60)throw std::runtime_error("Invalid muzzle effect duration.");
                 }
                 if(fx.contains("file")){
                     auto path=fs::u8path(fx.at("file").get<std::string>()).lexically_normal();
@@ -917,7 +1030,7 @@ struct Preview:wi::RenderPath3D {
             if(!std::isfinite(visualScale)||visualScale<=0)throw std::runtime_error("Invalid casing scale.");
             const auto mountBone=j.value("mountBone",std::string{});
             if(!mountBone.empty() && !arms.Entity_FindByName(mountBone))throw std::runtime_error("The saved weapon mount is missing from these arms.");
-            float savedScale=j.value("scale",1.f);if(!std::isfinite(savedScale)||savedScale<=0)throw std::runtime_error("Invalid saved scale.");setProp((file.parent_path()/fs::u8path(j.at("model").get<std::string>())).lexically_normal());fittedMountBone=mountBone;points=parsed;spawnPoints=std::move(loadedSpawns);if(!loadedCasing.empty())casingSocket=std::move(loadedCasing.front());refreshMarkerList();applyScale(savedScale);
+            float savedScale=j.value("scale",1.f);if(!std::isfinite(savedScale)||savedScale<=0)throw std::runtime_error("Invalid saved scale.");setProp((file.parent_path()/fs::u8path(j.at("model").get<std::string>())).lexically_normal());fittedMountBone=mountBone;points=parsed;spawnPoints=std::move(loadedSpawns);if(!loadedCasing.empty())casingSocket=std::move(loadedCasing.front());refreshMarkerList();applyScale(savedScale);sizeForStarter();
             loopShotSound=j.value("loopShotSound",false);automaticFire=j.value("automaticFire",false);setShotSound(j.value("shotSound",std::string{}));
             audioCues=j.value("animationSounds",AudioCues{});listedClip.clear();resetFlashTexture(flashes.value("texture",std::string{}));
             barrelEffects=std::move(loadedEffects);
@@ -957,11 +1070,18 @@ struct Preview:wi::RenderPath3D {
             surfaceEdits=j.value("materials",renegade::bridge::WeaponSurfaces{});
             for(const auto& row:surfaceEdits)for(float v:row.second)if(!std::isfinite(v)||v<0||v>1)throw std::runtime_error("Invalid material setting.");
             applySurfaces();refreshSurfaceValues();
-        }if(!writing && assembled){json saved;std::ifstream(file)>>saved;assembledActions=saved.value("actions",assembledActions);actionRole.SetSelected(0);setMode(false);}
+        }
+        if(!writing && mapClips){
+            json saved;std::ifstream(file)>>saved;
+            assembledActions=saved.value("actions",assembledActions);
+            actionRole.SetSelected(0);
+            if(assembled)setMode(false);
+        }
         if(!writing){
             resetFiring();
             linkEquipment(file);
             json stored;std::ifstream(file)>>stored;
+            if(stored.contains("displayName"))playerName.SetValue(stored.at("displayName").get<std::string>());
             firingDraft=stored.value("primaryFiring",json(nullptr));
             altDraft=stored.value("altFiring",json(nullptr));
             if(stored.contains("magazine")){
@@ -972,7 +1092,10 @@ struct Preview:wi::RenderPath3D {
                 magazineEdited=true;
             }
             readMelee(stored);if(melee)refreshMeleeClips();
-        }setupPath=file;lastSaved=describeSetup(file);status.SetText(writing?"Setup saved.":"Setup opened. Click the weapon to select it.");
+        }
+        setupPath=file;lastSaved=describeSetup(file);
+        if(!writing && !linkedItem.empty())linkedState=lastSaved;
+        status.SetText(writing?(character?"Setup saved.":"Draft saved. Use Equip & test to play with this weapon."):"Setup opened. Click the weapon to select it.");
         if (writing) acknowledgeWeaponSave(WeaponStep::Save);
     }
     void Load() override{
@@ -1010,7 +1133,17 @@ struct Preview:wi::RenderPath3D {
                     preset[side==bridge::HumanoidBone::LeftHand?"left":"right"]=name->name;
                 }
             }
-            if(!arms.Entity_FindByName("camera_mount"))preset.erase("viewDirection");
+            const auto cameraMount=arms.Entity_FindByName("camera_mount");
+            if(!cameraMount)preset.erase("viewDirection");
+            else if(!character && !arms.cameras.GetCount()){
+                // Raw rigs have no preset view direction. Look towards the wrists
+                // when the model faces down -Z. An authored camera takes priority.
+                arms.Update(0);
+                const auto mount=arms.transforms.GetComponent(cameraMount);
+                const auto wrist=arms.transforms.GetComponent(arms.Entity_FindByName("hand_r"));
+                if(mount && wrist && wrist->GetPosition().z<mount->GetPosition().z-.05f)
+                    preset["viewDirection"]={0,0,-1};
+            }
             for(size_t i=0;i<arms.animations.GetCount();++i){
                 auto n=arms.names.GetComponent(arms.animations.GetEntity(i));
                 if(n)preset["clips"].push_back({{"source",n->name},{"label",n->name}});
@@ -1055,7 +1188,11 @@ struct Preview:wi::RenderPath3D {
             try{
                 if(character){pickCharacterWeapon();return;}
                 auto p=choose(false,L"Weapon model\0*.rasset;*.glb;*.gltf;*.fbx;*.obj\0\0",nullptr);
-                if(!p.empty())importWeapon(p);
+                if(!p.empty()){
+                    if(unsaved() && MessageBoxW(editorWindow,L"Replace this model and discard the unsaved fit?",L"Change weapon",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
+                    importWeapon(p);
+                    if(hand && !weaponGuide.Active())beginPlayerSetup(-1);
+                }
             }catch(const std::exception& e){status.SetText(e.what());}
         });
         btn(mainGrip,"Place main grip",240,[this]{armMarker(0);});
@@ -1108,6 +1245,9 @@ struct Preview:wi::RenderPath3D {
         boltGrabInput.Create("Bolt grab");boltGrabInput.SetSize({108,24});boltGrabInput.SetValue(82.f);boltGrabInput.OnInputAccepted([this](auto& e){boltTiming(e.fValue/100,boltContact.release);});GetGUI().AddWidget(&boltGrabInput);
         boltReleaseInput.Create("Bolt release");boltReleaseInput.SetSize({108,24});boltReleaseInput.SetValue(96.f);boltReleaseInput.OnInputAccepted([this](auto& e){boltTiming(boltContact.grab,e.fValue/100);});GetGUI().AddWidget(&boltReleaseInput);
         reloadStage.Create("Reload stage");reloadStage.SetSize({244,46});reloadStage.SetColor(wi::Color(31,35,38));GetGUI().AddWidget(&reloadStage);
+        // Wicked draws the panel backgrounds behind widgets registered first.
+        mapClips=assembled || (!character && hand && (!requestedArms.empty() || preset.value("mapClips",false)));
+        if(mapClips)createActionMapping();
         createFingerPanel();createPosePanel();createAuditPanel();createEditorHelp();createCleanUI();layoutArmPanel();layoutFingerPanel();layoutPosePanel();layoutAuditPanel();layoutEditorHelp();
         setTool(0);gizmo.translate_snap=.01f;gizmo.rotate_snap=XMConvertToRadians(5.f);gizmo.scale_snap=.05f;gizmo.tool_scale=.65f;
         clips.OnSelect([this](auto& a){selectClip((int)a.userdata);});if(arms.animations.GetCount())clips.SetSelected(idle); arms.Update(0.001f); frameArms(); first=true;
@@ -1115,7 +1255,6 @@ struct Preview:wi::RenderPath3D {
         else if(arms.animations.GetCount())startOriginalArms();
         else {setFullIK(false,false);first=false;}
         if(character){first=false;frame(arms);title.SetText("CHARACTER WEAPON SETUP");}
-        if(assembled)createActionMapping();
         if(!requestedSetup.empty())setupFile(false,requestedSetup);
         else if(assembled){setProp(requestedArms);setMode(false);}
         else if(!requestedModel.empty())importWeapon(requestedModel);
@@ -1127,7 +1266,12 @@ struct Preview:wi::RenderPath3D {
     void Update(float dt) override{
         fingerFit.restoreBase();armFit.restoreBase();armFit.phase=posePhase();refreshPoseValues();layoutEditorHelp();layoutCleanUI();
         auto p=wi::input::GetPointer();
-        if (weaponGuide.Active() && guideMelee != melee) startWeaponGuide();
+        if(weaponGuide.Active() && guideMelee!=melee)startWeaponGuide();
+        if(weaponGuide.Active() && editing && marker<0 && !draggingFit){
+            if(weaponStep()==WeaponStep::Grip && !points[0])armMarker(0);
+            if(weaponStep()==WeaponStep::Support && !points[1])armMarker(1);
+            if(weaponStep()==WeaponStep::Barrel && spawnPoints.empty())armMarker(2);
+        }
         const bool guided = weaponGuide.Active();
         bool consumed = false;
         bool guideViewport = !guided;
@@ -1161,7 +1305,7 @@ struct Preview:wi::RenderPath3D {
             if(wi::input::Press((wi::input::BUTTON)'R'))setTool(2);
             if(wi::input::Press((wi::input::BUTTON)'F'))frameCleanSelection();
             const bool ctrl=wi::input::Down(wi::input::KEYBOARD_BUTTON_LCONTROL)||wi::input::Down(wi::input::KEYBOARD_BUTTON_RCONTROL);
-            if(ctrl&&wi::input::Press((wi::input::BUTTON)'S')){try{setupFile(true,setupPath);}catch(const std::exception& e){status.SetText(e.what());}}
+            if(ctrl&&wi::input::Press((wi::input::BUTTON)'S')){try{if(!linkedItem.empty() && setupPath==linkedSetup)saveExistingWeapon();else setupFile(true,setupPath);}catch(const std::exception& e){status.SetText(e.what());}}
             if(ctrl&&wi::input::Press((wi::input::BUTTON)'Z'))undoFit();
             if(ctrl&&wi::input::Press((wi::input::BUTTON)'Y'))undoFit(true);
         }

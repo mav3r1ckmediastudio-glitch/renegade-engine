@@ -14,6 +14,7 @@
 #include "EditableExamplePreparation.h"
 #include "StudioProjectLoading.h"
 #include "WeaponEditor/WeaponWorkspace.h"
+#include "renegade/bridge/EquipmentAssetService.h"
 #include "renegade/bridge/MatchingRigAnimationService.h"
 #include "StudioTheme.h"
 #include "MarkerIconOverlay.h"
@@ -4032,15 +4033,15 @@ namespace renegade::studio
         CreateAssemblyEditor();
         CreateEquipmentEditor();
         weaponWorkspacePanel_.Create("Weapon Editor");
-        weaponWorkspacePanel_.SetSize({470,160});
-        weaponWorkspaceOptions_.Create("Preset or setup");
-        weaponWorkspaceOptions_.SetPos({132,22}); weaponWorkspaceOptions_.SetSize({310,29});
+        weaponWorkspacePanel_.SetSize({570,160});
+        weaponWorkspaceOptions_.Create("Start with");
+        weaponWorkspaceOptions_.SetPos({105,22}); weaponWorkspaceOptions_.SetSize({425,29});
         weaponWorkspacePanel_.AddWidget(&weaponWorkspaceOptions_);
         weaponWorkspaceOpen_.Create("OPEN"); weaponWorkspaceOpen_.SetText("OPEN");
-        weaponWorkspaceOpen_.SetPos({204,80}); weaponWorkspaceOpen_.SetSize({110,30});
+        weaponWorkspaceOpen_.SetPos({292,80}); weaponWorkspaceOpen_.SetSize({110,30});
         weaponWorkspacePanel_.AddWidget(&weaponWorkspaceOpen_);
         weaponWorkspaceCancel_.Create("CANCEL"); weaponWorkspaceCancel_.SetText("CANCEL");
-        weaponWorkspaceCancel_.SetPos({332,80}); weaponWorkspaceCancel_.SetSize({110,30});
+        weaponWorkspaceCancel_.SetPos({420,80}); weaponWorkspaceCancel_.SetSize({110,30});
         weaponWorkspacePanel_.AddWidget(&weaponWorkspaceCancel_);
         weaponWorkspaceCancel_.OnClick([this](const wi::gui::EventArgs&){ weaponWorkspacePanel_.SetVisible(false); });
         weaponWorkspaceOpen_.OnClick([this](const wi::gui::EventArgs&){
@@ -4599,6 +4600,67 @@ namespace renegade::studio
             wi::input::Down(wi::input::MOUSE_BUTTON_LEFT), wi::input::Down(wi::input::MOUSE_BUTTON_RIGHT));
         PollTestLevel();
         if (dialogueEditor_.TakeTestGameRequest()) StartTestLevel();
+        weapons::PlayerWeaponRequest weapon;
+        if (weapons::TakePlayerWeaponRequest(weapon))
+        {
+            // Consume once, after the weapon render path has returned to the level.
+            const auto equipAndTest = [&]() {
+                if (!session_ || !session_->Projects().HasProject() || testLevelRuntime_.IsActive()) return;
+                const auto& project = session_->Projects().CurrentProject();
+                if (project.projectId != weapon.projectId) return;
+                RefreshAssetBrowser();
+                auto& scene = session_->Scenes().GetScene();
+                auto player = bridge::ResolvePlayerStart(scene);
+                const bool create = player.resolution == bridge::PlayerStartResolution::Missing;
+                if (!create && player.resolution != bridge::PlayerStartResolution::Success) {
+                    ShowStudioMessageBox("Keep one valid Player Start in this level, then try again.", "Equip weapon");
+                    return;
+                }
+                const auto confirm = [&](const std::string& question) {
+                    if (wi::helper::messageBoxCustom(question, "Equip " + weapon.name, "YesNoCancel") ==
+                        wi::helper::MessageBoxResult::Yes) return true;
+                    studioChrome_.SetStatusText("Weapon saved to library. Player unchanged.");
+                    return false;
+                };
+                std::string error;
+                auto offHand = create ? std::string{} : player.start.settings.offHandEquipmentAssetId;
+                if (!bridge::ValidateStartingEquipment(project.rootPath, project.projectId, weapon.equipmentId, offHand, error)) {
+                    if (offHand.empty() || !bridge::ValidateStartingEquipment(project.rootPath, project.projectId,
+                            weapon.equipmentId, {}, error)) {
+                        ShowStudioMessageBox(error, "Equip weapon");
+                        return;
+                    }
+                    if (!confirm("This weapon needs both hands. Replace the current loadout and empty the off hand for this level?")) return;
+                    offHand.clear();
+                } else if (create) {
+                    if (!confirm("This level has no Player Start. Add one at the current view and test with this weapon?")) return;
+                    CreatePlayerStartFromView();
+                    player = bridge::ResolvePlayerStart(scene);
+                    if (player.resolution != bridge::PlayerStartResolution::Success) {
+                        ShowStudioMessageBox("Place a Player Start in this level and try again.", "Equip weapon");
+                        return;
+                    }
+                } else if (!player.start.settings.primaryEquipmentAssetId.empty() &&
+                    player.start.settings.primaryEquipmentAssetId != weapon.equipmentId &&
+                    !confirm("Replace the player's starting weapon for this level and test? Undo restores the previous choice.")) return;
+
+                auto settings = bridge::CapturePlayerControllerSettings(scene, player.start.entity);
+                if (settings.primaryEquipmentAssetId != weapon.equipmentId || settings.offHandEquipmentAssetId != offHand) {
+                    settings.primaryEquipmentAssetId = weapon.equipmentId;
+                    settings.offHandEquipmentAssetId = offHand;
+                    if (!session_->Commands().Execute(std::make_unique<bridge::SetPlayerControllerSettingsCommand>(
+                            scene, player.start.entity, settings))) {
+                        ShowStudioMessageBox("Could not change Starting Equipment. Your weapon is saved in the library.", "Equip weapon");
+                        return;
+                    }
+                    RefreshInspector();
+                    RefreshStatus();
+                    if (equipmentPanel_.IsVisible()) RefreshEquipmentEditor();
+                }
+                StartTestLevel();
+            };
+            equipAndTest();
+        }
         std::string displayId,displayPath;
         if(dialogueEditor_.TakeDisplayEditorRequest(displayId,displayPath) && dialogueDisplayEditor_)
             dialogueDisplayEditor_(displayId,displayPath);
@@ -13082,7 +13144,7 @@ bool StudioRenderPath::HandleCameraSceneIcons(
         for (const auto& choice:weapons::WorkspaceChoices(project.rootPath))
             weaponWorkspaceOptions_.AddItem(choice.second,choice.first);
         weaponWorkspaceOptions_.SetSelectedWithoutCallback(0);
-        weaponWorkspacePanel_.SetPos({std::max(4.f,(GetLogicalWidth()-470)*.5f),std::max(40.f,(GetLogicalHeight()-160)*.5f)});
+        weaponWorkspacePanel_.SetPos({std::max(4.f,(GetLogicalWidth()-570)*.5f),std::max(40.f,(GetLogicalHeight()-160)*.5f)});
         weaponWorkspacePanel_.SetVisible(true);
         weaponWorkspacePanel_.SetMinimized(false);
     }

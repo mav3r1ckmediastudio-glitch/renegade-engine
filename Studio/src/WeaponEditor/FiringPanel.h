@@ -4,14 +4,14 @@ bridge::FirearmSettings magazine;
 bool magazineEdited=false;
 enum class FirePage { Primary, Alternate, Magazine };
 FirePage firePage=FirePage::Primary;
-wi::gui::Button primaryTab, altTab, magazineTab, enableAlt, togglePartial, barrelOptions, triggerToggle;
+wi::gui::Button instantHit,primaryTab, altTab, magazineTab, enableAlt, togglePartial, barrelOptions, triggerToggle;
 wi::gui::Label fireHint, numberLabels[4], socketCaption;
 wi::gui::TextInputField shotNumbers[4];
 bool barrelsOpen=false;
 std::string altKey;
 bool editingAlt() const {return firePage==FirePage::Alternate;}
 std::string shotClip(bool aimed=false) const {
-    if(assembled)return assembledActions.value(aimed?"AimAttack":"Attack",std::string{});
+    if(mapClips)return assembledActions.value(aimed?"AimAttack":"Attack",std::string{});
     return aimed?"ADS Fire":"Fire";
 }
 json& activeDraft() {return editingAlt()?altDraft:firingDraft;}
@@ -151,7 +151,7 @@ void applyFiring(bridge::EquipmentDefinition& item)const{
             throw std::runtime_error(alt?"Choose an alt fire projectile.":"Choose a primary projectile.");
         if((!binding.launchSocketName.empty()&&!present(binding.launchSocketName))||
            (binding.socketPolicy&&(!present(binding.secondSocketName)||binding.secondSocketName==binding.launchSocketName)))
-            throw std::runtime_error("Choose a valid spawn point for each barrel.");
+            throw std::runtime_error("Choose a muzzle for each barrel under Firing.");
         if(it==item.projectiles.end())item.projectiles.push_back(binding);else *it=binding;
     }
     if(!item.actions.empty()&&!altDraft.is_null())ensureAltFireAction(item);
@@ -173,7 +173,7 @@ void syncFiring(){
     shotNumbers[1].SetValue(b.hitscanRangeMetres);
     shotNumbers[2].SetValue(magazine.capacity);
     shotNumbers[3].SetValue(magazine.minimumShotInterval);
-    firingMode.ClearItems();firingMode.AddItem("Travelling projectile");firingMode.AddItem("Hitscan");if(int(b.fireMode)>1)firingMode.AddItem(b.fireMode==bridge::EquipmentFireMode::Storm?"Storm (advanced)":"Channel (advanced)");if(!editingAlt()&&!originalFiring&&firingDraft.is_null()){
+    firingMode.ClearItems();firingMode.AddItem("Travelling projectile");firingMode.AddItem("Instant hit (hitscan)");if(int(b.fireMode)>1)firingMode.AddItem(b.fireMode==bridge::EquipmentFireMode::Storm?"Storm (advanced)":"Channel (advanced)");if(!editingAlt()&&!originalFiring&&firingDraft.is_null()){
         firingMode.AddItem("Choose shot type...");
         firingMode.SetSelectedWithoutCallback(firingMode.GetItemCount()-1);
     }else firingMode.SetSelectedWithoutCallback(std::min(2,int(b.fireMode)));
@@ -181,7 +181,7 @@ void syncFiring(){
     for(auto& p:projectileLibrary){projectileList.AddItem(p.name);if(p.assetId==b.projectileAssetId)pick=projectileList.GetItemCount()-1;}
     projectileList.SetSelectedWithoutCallback(pick);
     firstBarrel.ClearItems();otherBarrel.ClearItems();int first=-1,second=-1;
-    for(size_t i=0;i<spawnPoints.size();++i){auto& n=spawnPoints[i].name;firstBarrel.AddItem(n);otherBarrel.AddItem(n);if(n==b.launchSocketName)first=int(i);if(n==b.secondSocketName)second=int(i);}
+    for(size_t i=0;i<spawnPoints.size();++i){auto& n=spawnPoints[i].name;firstBarrel.AddItem(muzzleLabel(n));otherBarrel.AddItem(muzzleLabel(n));if(n==b.launchSocketName)first=int(i);if(n==b.secondSocketName)second=int(i);}
     firstBarrel.AddItem("Player camera");
     if(first<0){
         first=int(spawnPoints.size());
@@ -253,6 +253,10 @@ void createFiring(){
     cleanButton(saveExisting,"Save changes","Update this library weapon wherever it is equipped.",[this]{saveExistingWeapon();});
     cleanButton(exportCopy,"Export prefab...","Write a portable copy of this weapon for another project.",[this]{exportWeaponCopy();});
     auto combo=[this](auto& c,const char* name){c.Create(name);c.SetText("");c.SetTooltip(name);GetGUI().AddWidget(&c);};
+    cleanButton(instantHit,"Use instant hit","Give this firearm a basic shot. Damage, range and timing remain editable.",[this]{
+        firingDraft={{"mode",int(bridge::EquipmentFireMode::Hitscan)}};
+        syncFiring();
+    });
     cleanButton(primaryTab,"Primary","Edit the primary trigger.",[this]{changeFirePage(FirePage::Primary);});
     cleanButton(altTab,"Alt fire","Set up a second shot without replacing aim.",[this]{changeFirePage(FirePage::Alternate);});
     cleanButton(magazineTab,"Magazine","Settings shared by both shots.",[this]{changeFirePage(FirePage::Magazine);});
@@ -325,7 +329,7 @@ void createFiring(){
     });
 }
 void layoutFiring(float x,float span,float tx,float tw,float timelineY){
-    for(auto w:std::initializer_list<wi::gui::Widget*>{&firingButton,&saveExisting,&exportCopy,&firingMode,&firstBarrel,&otherBarrel,&barrelPolicy,&fireTime,&fireCaption,&shotPreview,&projectileList,&newName,&newPreset,&makeProjectile,&createProjectile,&cancelProjectile,&primaryTab,&altTab,&magazineTab,&enableAlt,&togglePartial,&triggerToggle,&barrelOptions,&fireHint,&socketCaption})
+    for(auto w:std::initializer_list<wi::gui::Widget*>{&instantHit,&firingButton,&saveExisting,&exportCopy,&firingMode,&firstBarrel,&otherBarrel,&barrelPolicy,&fireTime,&fireCaption,&shotPreview,&projectileList,&newName,&newPreset,&makeProjectile,&createProjectile,&cancelProjectile,&primaryTab,&altTab,&magazineTab,&enableAlt,&togglePartial,&triggerToggle,&barrelOptions,&fireHint,&socketCaption})
         cleanSetVisible(*w,false);
     for(auto& field:shotNumbers)cleanSetVisible(field,false);
     for(auto& label:numberLabels)cleanSetVisible(label,false);
@@ -335,7 +339,7 @@ void layoutFiring(float x,float span,float tx,float tw,float timelineY){
         cleanPlace(saveExisting,12,678,cleanLeft()-24,32);
         cleanPlace(exportCopy,12,715,cleanLeft()-24,32);
         publishWeapon.SetText("Save as new weapon...");
-    }else publishWeapon.SetText("Save Weapon to Library...");
+    }else publishWeapon.SetText("Save to library...");
     if(!firingOpen||melee||surfaceOpen||flashPanel||casingPanel)return;
     styleControl(firingButton,true);
     for(auto& entry:cleanVisibility)
@@ -392,8 +396,9 @@ void layoutFiring(float x,float span,float tx,float tw,float timelineY){
     }
     row(firingMode);
     if(!alt&&!originalFiring&&firingDraft.is_null()){
+        row(instantHit);styleControl(instantHit,true);
         cleanPlace(socketCaption,x,y,span,50);
-        socketCaption.SetText("Select Hitscan for an instant hit\nor choose a travelling projectile.");
+        socketCaption.SetText("Select Instant hit for a direct shot\nor choose a travelling projectile.");
         socketCaption.font.params.size=13;
         return;
     }
@@ -404,7 +409,7 @@ void layoutFiring(float x,float span,float tx,float tw,float timelineY){
         socketCaption.font.params.size=13;
         row(socketCaption);
     }else{
-        barrelOptions.SetText(barrelsOpen?"Hide barrel settings":"Barrel   /   "+(b.launchSocketName.empty()?std::string("Camera"):b.launchSocketName));
+        barrelOptions.SetText(barrelsOpen?"Hide barrel settings":"Barrel   /   "+(b.launchSocketName.empty()?std::string("Camera"):muzzleLabel(b.launchSocketName)));
         row(barrelOptions);
         if(barrelsOpen){
             row(firstBarrel);

@@ -12,7 +12,7 @@
     }
     void layoutEditorHelp(){
         float x=std::max(800.f,GetLogicalWidth()-262.f);
-        fullIKButton.SetPos({x,48});fullIKButton.SetText(fullIKEnabled()?"IK: ON":"IK: OFF");
+        fullIKButton.SetPos({x,48});fullIKButton.SetText(fullIKEnabled()?"Hand fit on":"Hand fit off");
         fullIKButton.SetColor(fullIKEnabled()?wi::Color(174,83,29):wi::Color(40,45,48));
         fullIKHint.SetPos({x,117});fullIKHint.SetText(fullIKEnabled()?"Fit the palm, then the fingers.\nChoose a grip preset to edit.":"IK is off: showing the source pose.\nTurn it on to apply your saved fitting.");
         applyIK.SetVisible(false);fingerEnabled.SetVisible(false);
@@ -23,7 +23,7 @@
         fingerReset.SetEnabled(fullIKEnabled());fingerResetHand.SetEnabled(fullIKEnabled());
     }
     void createEditorHelp(){
-        fullIKButton.Create("IK: ON");fullIKButton.SetSize({110,29});
+        fullIKButton.Create("Hand fit on");fullIKButton.SetSize({110,29});
         fullIKButton.OnClick([this](auto&){if(fullIKEnabled())setFullIK(false);else previewHandFit(false);});GetGUI().AddWidget(&fullIKButton);
         fullIKHint.Create("IK help");fullIKHint.SetSize({244,31});fullIKHint.SetColor(wi::Color(31,35,38));GetGUI().AddWidget(&fullIKHint);
         auto help=[](wi::gui::Widget& widget,const char* text){widget.SetTooltip(text);};
@@ -39,7 +39,7 @@
         help(timeline.valueInputField,"Type the exact animation time in seconds, then Enter.\nUse the frame buttons for small steps.");
         help(play,"Play or pause the animation.\nPlay returns finger grips to automatic reload switching.");
         help(view,"Switch between first-person and orbit views.\nOrbit: RMB rotates, MMB pans, wheel zooms. F frames the weapon.");
-        help(open,"Open a replacement glTF weapon model.\nThis starts a new weapon fit; save the current setup first.");
+        help(open,"Choose another weapon model.\nThis starts a new weapon fit; save the current setup first.");
         help(mainGrip,"Mark the weapon point that belongs in the main hand.\nClick the grip on the model, then preview it with the arms.");
         help(support,"Mark the support-hand contact on the weapon.\nThis helps initial alignment. Use hand IK for final palm fitting.");
         help(assemble,"Attach the weapon to the arms and preview the fit.\nThen select the weapon or a hand to refine its placement.");
@@ -47,7 +47,7 @@
         help(frameWeaponButton,"Centre and zoom the orbit view around the weapon.\nThis moves only the camera. Shortcut: F.");
         help(scaleInput,"Set the weapon's uniform scale.\nA value of 1 keeps its imported size.");
         help(matchSize,"Match the weapon's longest dimension to the preset's\nreference weapon, then inspect the fit.");
-        help(save,"Save weapon placement, grip poses, IK keys and reload\ncontacts to a .weapon setup. Ctrl+S updates the current file.");
+        help(save,"Save a separate editable .weapon draft.\nEquip & test saves a playable library weapon.");
         help(load,"Open a saved weapon setup and restore its fitting.\nSave your current edits before opening another setup.");
         help(magazineControl,"Choose magazine ownership: in the rifle, following the\nsupport hand, or switching automatically during Reload.");
         help(armSelect[0],"Move the whole support hand. Rotate sets its wrist angle.\nFit the palm first, then refine the fingers. IK must be on.");

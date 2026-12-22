@@ -3127,6 +3127,12 @@ The source opens into an isolated viewport before the creator chooses Static Mod
 
 The approved Edit Pose / IK design includes chain selection, target, pole, influence, original-pose comparison and reset/apply. Retargeting pairs the animation source with the imported character. Each rig has an independently editable reference pose. Suggested bone matches have visible status and manual overrides. Unmatched wings and tails require an explicit preserve-local/follow-parent choice before baking. The Character importer edits target reference poses in its private preview scene. Two-bone IK applies local joint rotations with world-space target and pole points and adjustable influence. A versioned .rpose file stores the stable bone hierarchy and edited local rotations separately from gameplay clips. The paired-rig Retargeting workspace remains pending.
 
+### Player weapon setup and level ownership
+
+The first-person workspace reuses the existing model importer, marker and pose editors, shot bindings and publication transaction. Starter hands come from the installed weapon packages. Choosing a rig stages its animated arms and preset in Content/Player/WeaponArms without installing the stock equipment. A private transfer carries the marker edit across a render-path swap. Unit and grip estimates apply to new starter fits. An authored transform is authoritative on reopen.
+
+Equip & test queues one project and equipment identity for Studio after the preview releases its render path. The level editor checks project identity and loadout compatibility, asks before replacement or creation and uses the regular Player Start commands. Test Game sees the in-memory level snapshot. The level stays under normal save and Undo control. The weapon remains a project asset even if the user cancels assignment. No runtime-only equipment override or new level schema is needed.
+
 ### Equipped-weapon ammo counter
 
 ScreenAmmoCounter constructs ordinary editable layers through ScreenAuthoringSession history, explicitly binding the possessed player's active firearm. RuntimeUiGameplaySnapshot and the host-backed Lua player.weapon_ammo query share CapturePlayerWeaponAmmo / PlayerWeaponAmmo. Existing 1–9 weapon-slot storage remains the ammunition authority. No new reserve or inventory owner exists. The stock parent is transparent, and native ammo availability hides the hierarchy for melee, spells and holstered presentations. Portable package adoption keeps its existing explicit gameplay reassignment policy. See UI_AMMO_COUNTER.md.
