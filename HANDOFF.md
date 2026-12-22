@@ -1,3 +1,44 @@
+# PR 216 terrain and offline help checks (22 December 2026)
+
+Studio Debug job `158042598257` at `18de77c50d0a0fb1d7a751b6480f6b7c4710c2c0`
+failed two maximum-terrain GPU checks and three assistant checks.
+
+- `1c2b4fe1302ecd268f8e338635044459c1931290` changes
+  `EngineBridge/src/VegetationService.cpp`, `Tests/GrassPaletteProof.h` and
+  `Tests/RiverTerrainFollowProof.cpp`. The stock grass scene embeds a DDS.
+  External-reference saves lost the image and retained a missing file path.
+  New stock grass uses the shipped PNG before copying materials. Older stock
+  references recover even when an empty handle survives. Tests cover missing
+  and resolved textures, project names and the initial on-disk texture.
+  The GPU check now prints the failed slot and path.
+- `644d5644088db805924d9f49463d0991e2b924d6` changes
+  `Tools/assistant_knowledge/{creator_topics,facts,grass_brush_guide,workflows}.json`
+  and `Tests/assistant_knowledge/{readiness_questions,readiness_answer_terms}.json`.
+  It adds eight creator answers and matching questions, updates grass selection
+  and river labels, and refreshes evidence against the Studio source.
+
+Local Windows x64 checks used incremental MSVC Release builds with existing
+engine objects, staged stock content, DX12 on an RTX 4070 Ti and
+`RENEGADE_HOSTED_HEADLESS_GRAPHICS=1`. The original loader failed the new
+grass check. Both earlier failing scenes reopened with the corrected loader.
+
+- `terrain-test.exe` (RenegadeTerrainTests) passed terrain and Jolt contact.
+- `cmake -DRENEGADE_RIVER_PROOF=<exe> -DRENEGADE_RIVER_OUTPUT_ROOT=<fresh-dir> -DRENEGADE_RIVER_MODE=<mode> [fixture options] -P Tests/RunRiverDefaultRecovery.cmake`
+  passed `grass-palette`, `maximum-expanded-first` and `maximum-linked-first`.
+  For each maximum mode, pass a separate `-DRENEGADE_MAXIMUM_FIXTURE=<file>`
+  and reuse it for `maximum-render` with `-DRENEGADE_TERRAIN_PREVIEW_CHECKPOINT=-2`
+  and `1` respectively. Both passed with 1,089 chunks and 4,356 bindings over
+  three preview rebuilds. The original scene and executable hash checks remain enabled.
+- `python Tests/AssistantRiverKnowledgeTests.py --repo . --db <scratch-db>`,
+  `python Tests/AssistantPackagedKnowledgeTests.py --repo . --output <scratch-dir>`
+  and `python Tests/AssistantWorkflowSuite.py --repo . --output <other-scratch-dir>`
+  passed, including 108 workflow suite tests.
+- `git diff --check` passed. No CI timeout or workflow changes.
+
+Next, confirm all four GitHub jobs on the pushed PR head, particularly both
+maximum GPU checks under hosted WARP. Full clean CI and independent release
+verification remain pending. This documentation commit only changes `HANDOFF.md`.
+
 # Studio workflow update for review (22 December 2026)
 
 Review candidate `8039633c51ea4a46320a058b3b2711c48da9b9f5` includes the complete
