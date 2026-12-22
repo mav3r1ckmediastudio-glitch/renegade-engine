@@ -733,7 +733,7 @@ namespace renegade::runtime
         const bool grounded = true,
         const bool chargeHeld = false,
         const bool releasePressed = false,
-        const bool offHandBlockHeld = false, const float meleeLookYaw = 0, const float meleeLookPitch = 0, const bool cancelMelee = false, const RuntimeReloadStageRequest* reloadStage = nullptr, bool triggerHeld = false) noexcept
+        const bool offHandBlockHeld = false, const float meleeLookYaw = 0, const float meleeLookPitch = 0, const bool cancelMelee = false, const RuntimeReloadStageRequest* reloadStage = nullptr, bool triggerHeld = false, bool alternateShot = false) noexcept
     {
         state.meleeContact=state.meleeStarted=false;
         state.shotAccepted = false;
@@ -793,11 +793,12 @@ namespace renegade::runtime
                 }
                 return arms && (state.integratedAssembly || weapon) && positive;
             };
-            const bool phasedFire = !state.meleeWeapon && state.integratedAssembly &&
+            // Alt fire is a single native Attack, never the held primary loop.
+            const bool phasedFire = !alternateShot && !state.meleeWeapon && state.integratedAssembly &&
                 !state.clips[PlayerViewActionIndex(PlayerViewAction::FireStart)].empty() &&
                 !state.clips[PlayerViewActionIndex(PlayerViewAction::Attack)].empty();
             const bool continuingFire = phasedFire && (state.activeAction==PlayerViewAction::FireStart ||
-                state.activeAction==PlayerViewAction::Attack);
+                (state.activeAction==PlayerViewAction::Attack && !state.oneShotPlaying));
             bool loopShot=false;
             bool stoppingFire=false;
             if (advancing && continuingFire && (!triggerHeld || state.loadedShells<=0 || reloadPressed || toggleEquipmentPressed)){

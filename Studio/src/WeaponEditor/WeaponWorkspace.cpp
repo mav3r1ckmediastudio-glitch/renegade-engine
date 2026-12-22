@@ -1,5 +1,7 @@
 #include "renegade/bridge/CharacterTextureArchive.h"
 #include "WeaponWorkspace.h"
+#include <cstdlib>
+#include "renegade/bridge/GameplayInputService.h"
 #include "renegade/bridge/CharacterPrefabService.h"
 #include "renegade/bridge/WeaponCombatService.h"
 #include "renegade/bridge/HumanoidRetargetService.h"
@@ -78,6 +80,26 @@ static void readModel(const fs::path& p, Scene& result){
     if(!imported.IsReady())throw std::runtime_error(imported.Error());
     result.Merge(*imported.PeekMutableScene());
 }
+// Existing sight actions must stay bound to AimIn. Guns without a
+// sight track still need an action for the secondary projectile binding.
+static void ensureAltFireAction(bridge::EquipmentDefinition& item) {
+    using Action = bridge::EquipmentAction;
+    if (std::none_of(item.projectiles.begin(),item.projectiles.end(),
+            [](const auto& b){return b.action==Action::AlternateUse;})) return;
+    const auto attack=std::find_if(item.actions.begin(),item.actions.end(),
+        [](const auto& a){return a.action==Action::PrimaryUse && a.animationAction=="Attack";});
+    if(attack==item.actions.end()) throw std::runtime_error("Assign a Fire animation before enabling alt fire.");
+    for(const auto& b:item.projectiles) {
+        if((b.action==Action::PrimaryUse || b.action==Action::AlternateUse) &&
+            b.releaseSeconds>0 && b.releaseSeconds>=attack->activeSeconds)
+            throw std::runtime_error("Move the shot release inside the Fire clip.");
+    }
+    for(const auto& a:item.actions) if(a.action==Action::AlternateUse) return;
+    auto other=*attack;
+    other.action=Action::AlternateUse;
+    item.actions.push_back(std::move(other));
+}
+
 struct Preview:wi::RenderPath3D {
     bool assembled=false;
     bool character=false;
@@ -452,16 +474,8 @@ struct Preview:wi::RenderPath3D {
         auto root=arms.transforms.GetComponent(instance);
         if(root && longest(sourceSize)>0){
             const auto world=XMLoadFloat4x4(&root->world);
-            XMStoreFloat3(&center,XMVector3TransformCoord(XMLoadFloat3(&sourceCenter),world));
-            // Frame visible geometry; skinned object culling bounds can be much larger.
-            const auto size=XMLoadFloat3(&sourceSize);
-            float diameter=0;
-            for(int i=0;i<8;++i){
-                const auto sign=XMVectorSet((i&1)?1.f:-1.f,(i&2)?1.f:-1.f,(i&4)?1.f:-1.f,0);
-                diameter=std::max(diameter,XMVectorGetX(XMVector3Length(XMVector3TransformNormal(size*sign,world))));
-            }
-            distance=std::max(.15f,1.45f*diameter);
-            first=false;
+            // Use the fitted model, excluding the arms and oversized skin bounds.
+            frameModelBounds(world,!character && !melee);
             return;
         }
         XMVECTOR lo=XMVectorReplicate(FLT_MAX),hi=XMVectorReplicate(-FLT_MAX);bool found=false;
@@ -573,8 +587,10 @@ struct Preview:wi::RenderPath3D {
     float orbitWheelSteps=0;
     struct MarkerView {XMFLOAT3 center;float distance,yaw,pitch;};
     std::optional<MarkerView> lastMarkerView;
-    void frameMarkerModel(){
-        center=sourceCenter; first=false;
+    void frameMarkerModel(){frameModelBounds(XMMatrixIdentity());}
+    void frameModelBounds(const XMMATRIX& world,bool allowRecoil=false){
+        XMStoreFloat3(&center,XMVector3TransformCoord(XMLoadFloat3(&sourceCenter),world));
+        first=false;
         const float h=std::max(1.f,GetLogicalHeight());
         const float tanY=tanf(camera->fov*.5f);
         const float halfVisibleX=std::max(.01f,tanY*(GetLogicalWidth()-cleanLeft()-cleanRight())/h*.79f);
@@ -585,8 +601,15 @@ struct Preview:wi::RenderPath3D {
         float fit=.05f;
         for(int i=0;i<8;++i){
             auto corner=XMLoadFloat3(&sourceSize)*XMVectorSet(i&1?.5f:-.5f,i&2?.5f:-.5f,i&4?.5f:-.5f,0);
+            corner=XMVector3TransformNormal(corner,world);
             auto extent=[&](XMVECTOR axis){return XMVectorGetX(XMVector3Dot(corner,axis));};
             fit=std::max(fit,extent(outward)+std::max({std::abs(extent(right))/halfVisibleX,std::abs(extent(up))/halfVisibleY,.025f}));
+        }
+        // Keep room above the muzzle for the firing clip, without moving a hand-edited camera.
+        if(allowRecoil){
+            fit*=1.11f;
+            const float headroom=.095f*fit*2*tanY*(viewportBottom()-viewportTop)/h;
+            XMStoreFloat3(&center,XMLoadFloat3(&center)+up*headroom);
         }
         distance=fit;
     }
@@ -642,6 +665,7 @@ struct Preview:wi::RenderPath3D {
     void selectClip(int i){
         if(i<0||i>=(int)arms.animations.GetCount())return;
         clearFlashPlayback();clearFlyingCasings();
+        if(firingOpen)clearShotObjects();
         for(size_t k=0;k<arms.animations.GetCount();k++)arms.animations[k].Stop();
         fingerOverrides.clear();anim=i;clips.SetSelectedByUserdataWithoutCallback((uint64_t)i);auto& a=arms.animations[i];a.timer=a.start;a.SetLooped();a.Play();
         timeline.SetRange(a.start,std::max(a.start+.001f,a.end));play.SetText("Pause");
@@ -693,7 +717,7 @@ struct Preview:wi::RenderPath3D {
         if(!candidate.objects.GetCount())throw std::runtime_error("The file has no mesh.");
         visitSurfaces([&](std::string key,auto& m){if(surfaceEdits.count(key)&&surfaceOriginal.count(key))renegade::bridge::SetWeaponSurface(m,surfaceOriginal.at(key));});
         disabledSurfaceMaps.clear();surfaceEdits.clear();applySurfaces();surfaceOriginal.clear();originalMaps.clear();surfaceOpen=false;
-        firingDraft=nullptr;linkedItem.clear();linkedSetup.clear();linkedHash.clear();originalFiring.reset();
+        resetFiring();linkedItem.clear();linkedSetup.clear();linkedHash.clear();
         clearFlashPlayback();setShotSound("");audioCues.clear();cueSounds.clear();listedClip.clear();resetFlashTexture({});automaticFire=false;loopShotSound=false;barrelEffects=json::object();flashTimes.clear();flashStyle=0;flashIndex=0;
         clearCasingAsset();casingTimes.clear();casingAsset.clear();casingScale=includedCasingScale;
         gripSocket=0;gripFit={};wristToBind.reset();gripCalibrated=false;gripDragKey.reset();
@@ -763,6 +787,8 @@ struct Preview:wi::RenderPath3D {
             }
             if(assembled){j["assembled"]=true;j["actions"]=assembledActions;}
             if(!firingDraft.is_null())j["primaryFiring"]=firingDraft;
+            if(!altDraft.is_null())j["altFiring"]=altDraft;
+            if(magazineEdited)j["magazine"]={magazine.capacity,magazine.minimumShotInterval,magazine.allowPartialReload};
             if(automaticFire)j["automaticFire"]=true;
             if(loopShotSound)j["loopShotSound"]=true;
             if(!shotSound.empty())j["shotSound"]=shotSound;
@@ -803,7 +829,7 @@ struct Preview:wi::RenderPath3D {
             for(auto p:points){if(p)j["markers"].push_back({p->x,p->y,p->z});else j["markers"].push_back(nullptr);}
             if(melee){
                 j["weaponType"]="melee";j["melee"]=meleeDocument();
-                for(auto k:{"primaryFiring","barrelEffects","automaticFire","shotSound","muzzleFlashPreview","casingPreview","launchSockets","casingEjectionMarker"})j.erase(k);
+                for(auto k:{"primaryFiring","altFiring","magazine","barrelEffects","automaticFire","shotSound","muzzleFlashPreview","casingPreview","launchSockets","casingEjectionMarker"})j.erase(k);
             }
             return j;
     }
@@ -905,6 +931,7 @@ struct Preview:wi::RenderPath3D {
                 for(float n:rot)if(!std::isfinite(n))throw std::runtime_error("Invalid fit rotation.");
                 for(float n:sc)if(!std::isfinite(n)||n<=0)throw std::runtime_error("Invalid fit scale.");
                 f.position={pos[0],pos[1],pos[2]};f.rotation={rot[0],rot[1],rot[2],rot[3]};f.scale={sc[0],sc[1],sc[2]};f.modelScale=modelScale;restoreFit(f);
+                if(!character && !assembled)frameWeapon();
             }
             characterCues=std::move(savedCharacterCues);
             characterEquipmentId=j.value("playerEquipmentId",std::string{});
@@ -931,7 +958,21 @@ struct Preview:wi::RenderPath3D {
             for(const auto& row:surfaceEdits)for(float v:row.second)if(!std::isfinite(v)||v<0||v>1)throw std::runtime_error("Invalid material setting.");
             applySurfaces();refreshSurfaceValues();
         }if(!writing && assembled){json saved;std::ifstream(file)>>saved;assembledActions=saved.value("actions",assembledActions);actionRole.SetSelected(0);setMode(false);}
-        if(!writing){linkEquipment(file);json stored;std::ifstream(file)>>stored;firingDraft=stored.value("primaryFiring",json(nullptr));readMelee(stored);if(melee)refreshMeleeClips();}setupPath=file;lastSaved=describeSetup(file);status.SetText(writing?"Setup saved.":"Setup opened. Click the weapon to select it.");
+        if(!writing){
+            resetFiring();
+            linkEquipment(file);
+            json stored;std::ifstream(file)>>stored;
+            firingDraft=stored.value("primaryFiring",json(nullptr));
+            altDraft=stored.value("altFiring",json(nullptr));
+            if(stored.contains("magazine")){
+                const auto& m=stored.at("magazine");
+                magazine={m.at(0).get<int>(),m.at(1).get<float>(),m.at(2).get<bool>()};
+                std::string reason;
+                if(!bridge::ValidateFirearmSettings(magazine,reason))throw std::runtime_error(reason);
+                magazineEdited=true;
+            }
+            readMelee(stored);if(melee)refreshMeleeClips();
+        }setupPath=file;lastSaved=describeSetup(file);status.SetText(writing?"Setup saved.":"Setup opened. Click the weapon to select it.");
         if (writing) acknowledgeWeaponSave(WeaponStep::Save);
     }
     void Load() override{
@@ -1004,7 +1045,9 @@ struct Preview:wi::RenderPath3D {
             }
         }timeline.Create(0,1,0,1000,"");timeline.SetPos({18,145});timeline.SetSize({160,18});GetGUI().AddWidget(&timeline);
         timeline.OnSlide([this](auto& a){if(!arms.animations.GetCount())return;auto& clip=arms.animations[anim];clip.Pause();clip.timer=a.fValue;clip.last_update_time=-1;fingerOverrides.clear();play.SetText("Play");});
-        btn(play,"Play",105,[this]{if(!arms.animations.GetCount())return;auto& a=arms.animations[anim];if(a.IsPlaying())a.Pause();else{fingerOverrides.clear();fingerPoseIndex=0;fingerPoseChoice.SetSelectedWithoutCallback(0);if(fitSelection>=6)selectWeapon(false);a.Play();}play.SetText(a.IsPlaying()?"Pause":"Play");});
+        btn(play,"Play",105,[this]{if(!arms.animations.GetCount())return;auto& a=arms.animations[anim];if(a.IsPlaying())a.Pause();else{fingerOverrides.clear();fingerPoseIndex=0;fingerPoseChoice.SetSelectedWithoutCallback(0);if(fitSelection>=6)selectWeapon(false);
+            if(a.timer>=a.end){a.timer=a.start;a.last_update_time=-1;}
+            a.Play();}play.SetText(a.IsPlaying()?"Pause":"Play");});
         btn(view,"First-person / Orbit",176,[this]{if(!editing)first=!first;});view.SetTooltip("Orbit view: RMB drag rotates, MMB drag pans, wheel zooms. F frames the weapon.");
         btn(backToStudio,"Back to importer",0,[]{leaveRequested=true;});
         backToStudio.SetTooltip("Return to Studio. This weapon session stays open until another setup is selected.");
@@ -1097,6 +1140,8 @@ struct Preview:wi::RenderPath3D {
                 const bool comboOpen = weaponKind.GetState() == wi::gui::ACTIVE || actionRole.GetState() == wi::gui::ACTIVE || actionSource.GetState() == wi::gui::ACTIVE ||
                     meleeGrip.GetState() == wi::gui::ACTIVE || clips.GetState() == wi::gui::ACTIVE ||
                     firingMode.GetState() == wi::gui::ACTIVE || projectileList.GetState() == wi::gui::ACTIVE ||
+                    firstBarrel.GetState() == wi::gui::ACTIVE || otherBarrel.GetState() == wi::gui::ACTIVE ||
+                    barrelPolicy.GetState() == wi::gui::ACTIVE || newPreset.GetState() == wi::gui::ACTIVE ||
                     meleeIdle.GetState() == wi::gui::ACTIVE || meleeAttack.GetState() == wi::gui::ACTIVE;
                 if (!comboOpen) consumed = weaponGuide.Consume(*this,weaponGuideSurface(),weaponStepReady());
                 if (weaponGuide.Active() && step != weaponStep()) {
@@ -1203,7 +1248,8 @@ struct Preview:wi::RenderPath3D {
         if(!editing&&viewport&&wi::input::Press(wi::input::MOUSE_BUTTON_LEFT)&&!draggingFit&&
            (gizmo.selected.empty()||!gizmo.IsInteracting())){
             auto hit=scene->Intersects(wi::renderer::GetPickRay((long)p.x,(long)p.y,*this,*camera));
-            int control=pickFingertip(p);if(!control)control=pickArmControl(p);
+            int control=firingOpen?0:pickFingertip(p);
+            if(!firingOpen&&!control)control=pickArmControl(p);
             if(control)selectFit(control);else selectHit(hit);
         }
         if(draggingFit&&fitSelection==2)armFit.solve(2);
@@ -1216,7 +1262,9 @@ struct Preview:wi::RenderPath3D {
         if(!editing){
             bool action=magazineActions();
             if(!action){float poseTime=arms.animations.GetCount()?arms.animations[anim].last_update_time:-1;updateMagazineAttachment(poseTime);}
-            boltActions();showReloadStage(posePhase());armFit.refreshSkin();fingerFit.cacheVisible();drawArmControls();drawFingerControls();refreshFingerUI();auditEndFrame();
+            boltActions();showReloadStage(posePhase());armFit.refreshSkin();fingerFit.cacheVisible();
+            if(!firingOpen){drawArmControls();drawFingerControls();}
+            refreshFingerUI();auditEndFrame();
             if(!wi::input::Down(wi::input::MOUSE_BUTTON_LEFT))fingerGesture=false;
         }
         if(!melee)updateCasingPreview(dt);

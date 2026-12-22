@@ -311,19 +311,25 @@ void Preview::makeWeaponPrefab(const fs::path& dest){
     auto equipmentId=linkedItem;
     if(equipmentId.empty()&&preset.contains("projectSetup"))
         equipmentId=equipmentForSetup(projectRoot/fs::u8path(preset.at("projectSetup").get<std::string>()));
-    if(!melee&&(!equipmentId.empty()||!firingDraft.is_null())){
+    if(!melee && magazineEdited)
+        package["firearm"]={magazine.capacity,magazine.minimumShotInterval,magazine.allowPartialReload};
+    if(!melee&&(!equipmentId.empty()||!firingDraft.is_null()||altEnabled())){
         std::string error,encoded;EquipmentAssetDocument doc;
         if(!equipmentId.empty()){
             requirePublish(ReadEquipmentAssetFile((projectRoot/"Content/Player/Equipment"/(equipmentId+".requipment")).u8string(),doc,error),error);
             FirstPersonAssemblySettings source;
             requirePublish(FirstPersonAssemblyService().ReadSettings(projectRoot.u8string(),doc.projectId,doc.equipment.presentationAssetId,source,error),error);
-            package["firearm"]={source.firearm.capacity,source.firearm.minimumShotInterval,source.firearm.allowPartialReload};
+            if(!magazineEdited)package["firearm"]={source.firearm.capacity,source.firearm.minimumShotInterval,source.firearm.allowPartialReload};
             applyFiring(doc.equipment);
             requirePublish(SerializeEquipmentAsset(doc,encoded,error),error);package["equipment"]=json::parse(encoded);
         }else{
             resolveFiringProject();doc.projectId=firingProject.projectId;applyFiring(doc.equipment);
-            const auto& v=doc.equipment.projectiles.front();
-            package["newBinding"]={{"mode",int(v.fireMode)},{"projectile",v.projectileAssetId},{"socket",v.launchSocketName},{"second",v.secondSocketName},{"policy",v.socketPolicy},{"time",v.releaseSeconds}};
+            for(const auto& v:doc.equipment.projectiles){
+                auto key=v.action==EquipmentAction::AlternateUse?"altBinding":"newBinding";
+                package[key]={{"mode",int(v.fireMode)},{"projectile",v.projectileAssetId},
+                    {"socket",v.launchSocketName},{"second",v.secondSocketName},{"policy",v.socketPolicy},
+                    {"time",v.releaseSeconds},{"damage",v.hitscanDamage},{"range",v.hitscanRangeMetres}};
+            }
         }
         for(auto& binding:doc.equipment.projectiles){
             auto id=binding.projectileAssetId;if(id.empty()||package["projectiles"].contains(id))continue;
@@ -523,7 +529,7 @@ StableId installWeaponPrefab(const fs::path& project,const fs::path& file,bool s
     std::string error;ProjectMetadata meta;
     for(auto& p:fs::directory_iterator(project))if(p.path().extension()==".renegade"&&ProjectService().InspectProject(p.path().u8string(),meta,error))break;
     requirePublish(!meta.projectId.empty(),"Open a Renegade project before publishing.");
-    auto setup=package.at("setup");setup.erase("primaryFiring");setup["model"]=setup.value("assembled",false)?"arms.wiscene":"weapon.wiscene";setup.erase("armsModel");setup.erase("armsPreset");setup["localArmsPreset"]="preset.json";
+    auto setup=package.at("setup");setup.erase("primaryFiring");setup.erase("altFiring");setup.erase("magazine");setup["model"]=setup.value("assembled",false)?"arms.wiscene":"weapon.wiscene";setup.erase("armsModel");setup.erase("armsPreset");setup["localArmsPreset"]="preset.json";
     auto preset=package.at("preset");preset["model"]="arms.wiscene";for(auto key:{"weapon","setup","projectSetup"})preset.erase(key);
     auto resource=[&](json& value,bool projectRelative){
         auto path=value.get<std::string>();requirePublish(leaf(path),"Missing prefab dependency: "+path);if(projectRelative)value=folder+path;
@@ -540,12 +546,25 @@ StableId installWeaponPrefab(const fs::path& project,const fs::path& file,bool s
     auto saved=ModelImportCommitService().CommitModel(request,candidate,{},true);requirePublish(saved.succeeded,saved.error);settings.armsAssetId=saved.assetId;
     FirstPersonAssemblyService service;StableId assembly;requirePublish(service.Save(stage.u8string(),meta.projectId,name,settings,{},assembly,error),error);
     EquipmentDefinition item;requirePublish(PrepareEquipmentFromAssembly(stage.u8string(),meta.projectId,assembly,name,EquipmentHandUse::PrimaryWithSupport,item,error),error);
-    if(package.contains("equipment")||package.contains("newBinding")){
+    if(package.contains("equipment")||package.contains("newBinding")||package.contains("altBinding")){
       if(package.contains("equipment")){
         EquipmentAssetDocument source;requirePublish(DeserializeEquipmentAsset(package.at("equipment").dump(),source,error),error);
         item.handUse=source.equipment.handUse;item.actions=source.equipment.actions;item.projectiles=source.equipment.projectiles;
       }else{
-        const auto& f=package.at("newBinding");EquipmentProjectileBinding v;v.fireMode=static_cast<EquipmentFireMode>(f.at("mode").get<int>());v.projectileAssetId=f.at("projectile");v.launchSocketName=f.at("socket");v.secondSocketName=f.at("second");v.socketPolicy=f.at("policy");v.releaseSeconds=f.at("time");item.projectiles.push_back(v);
+        for(bool alt:{false,true}){
+            const auto key=alt?"altBinding":"newBinding";
+            if(!package.contains(key))continue;
+            const auto& f=package.at(key);
+            EquipmentProjectileBinding v;
+            v.action=alt?EquipmentAction::AlternateUse:EquipmentAction::PrimaryUse;
+            v.fireMode=static_cast<EquipmentFireMode>(f.at("mode").get<int>());
+            v.projectileAssetId=f.at("projectile");v.launchSocketName=f.at("socket");
+            v.secondSocketName=f.at("second");v.socketPolicy=f.at("policy");v.releaseSeconds=f.at("time");
+            v.hitscanDamage=f.value("damage",v.hitscanDamage);
+            v.hitscanRangeMetres=f.value("range",v.hitscanRangeMetres);
+            item.projectiles.push_back(v);
+        }
+        ensureAltFireAction(item);
       }
         std::map<StableId,StableId> remap;
         for(auto& binding:item.projectiles){
@@ -593,7 +612,10 @@ void Preview::publishWeaponDialog(){
     try{
         PublishScratch scratch;auto temp=scratch.path/file.filename();makeWeaponPrefab(temp);
         // Install first; a rejected publication cannot overwrite a previous export.
-        auto id=installWeaponPrefab(projectRoot,temp);auto slots=ReadWeaponSlots(projectRoot,id);if(!slots.empty())linkEquipment(projectRoot/fs::u8path(slots.front().setup));
+        auto id=installWeaponPrefab(projectRoot,temp);auto slots=ReadWeaponSlots(projectRoot,id);if(!slots.empty()){
+            linkEquipment(projectRoot/fs::u8path(slots.front().setup));
+            firingDraft=altDraft=nullptr;
+        }
         fs::copy_file(temp,file,fs::copy_options::overwrite_existing);
         acknowledgeWeaponSave(WeaponStep::Publish);
         status.SetText("Published "+file.stem().u8string()+(assembled?

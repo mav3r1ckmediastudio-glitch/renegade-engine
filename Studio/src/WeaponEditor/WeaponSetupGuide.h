@@ -49,10 +49,10 @@
                     "Play the clip in the next preview to check the mapping.");
             if (!character && (!assembled || !melee)) {
                 add(WeaponStep::Actions, melee ? "Set up the swing" : "Set up firing",
-                    melee ? "Choose idle, attack and grip. Check reach and damage." : "Choose the firing mode and projectile for this item.",
+                    melee ? "Choose idle, attack and grip. Check reach and damage." : "Choose Primary, optional Alt fire or shared Magazine settings.",
                     melee ? "Play the swing to check the chosen attack." : "Preview the shot from the selected launch point.");
                 add(WeaponStep::Timing, melee ? "Time the contact" : "Time the shot",
-                    melee ? "Scrub to the point where the swing hits." : "Set the release time in the firing animation.",
+                    melee ? "Scrub to the point where the swing hits." : "Choose a shot type if needed, then set the release time in the firing animation.",
                     melee ? "The slider sets contact as a percentage of the swing." : "Release time is measured in seconds.");
             }
             add(WeaponStep::PreviewClip, "Choose an animation", "Select a source clip and use Play to preview it.",
@@ -107,7 +107,11 @@
                 surfaceOpen = false;
                 meleeOpen = true;
                 refreshMeleeClips();
-            } else if (!firingOpen) openFiring();
+            } else {
+                if(!firingOpen)openFiring();
+                if(weaponStep()==WeaponStep::Timing && (newProjectile || firePage==FirePage::Magazine ||
+                    (editingAlt()&&!altEnabled())))changeFirePage(FirePage::Primary);
+            }
             break;
         case WeaponStep::PreviewClip:
             if (editing && assembled) setMode(false);
@@ -158,7 +162,9 @@
             }
             break;
         case WeaponStep::Timing:
-            region = melee ? bounds(contactLabel,contactTime) : bounds(fireCaption,fireTime);
+            if(!melee && !editingAlt() && !originalFiring && firingDraft.is_null())
+                region = bounds(firingMode,firingMode);
+            else region = melee ? bounds(contactLabel,contactTime) : bounds(fireCaption,fireTime);
             break;
         case WeaponStep::Actions:
             region = {width-cleanRight()+8,85,cleanRight()-16,height-120}; break;

@@ -249,6 +249,7 @@ namespace renegade::bridge
         case GameplayAction::CancelEquipment: return "cancel_equipment";
         case GameplayAction::OffHandUse: return "off_hand_use";
         case GameplayAction::Map: return "map";
+        case GameplayAction::AltFire: return "alt_fire";
         case GameplayAction::Count: break;
         }
         return "unknown";
@@ -294,6 +295,7 @@ namespace renegade::bridge
             {GameplayAction::CancelEquipment, "C", "", ""},
             {GameplayAction::OffHandUse, "", "MOUSE_RIGHT", ""},
             {GameplayAction::Map, "M", "", ""},
+            {GameplayAction::AltFire, "V", "", ""},
         }};
         return map;
     }
@@ -512,6 +514,7 @@ namespace renegade::bridge
         seen[static_cast<std::size_t>(GameplayAction::CancelEquipment)] = true;
         seen[static_cast<std::size_t>(GameplayAction::OffHandUse)] = true;
         seen[static_cast<std::size_t>(GameplayAction::Map)] = true;
+        seen[static_cast<std::size_t>(GameplayAction::AltFire)] = true;
 
         if (!formatSeen || !versionSeen ||
             std::any_of(seen.begin(), seen.end(), [](const bool value) { return !value; }))
@@ -674,6 +677,7 @@ namespace renegade::bridge
         frame.mapPressed = Pressed(Binding(map, GameplayAction::Map));
         frame.resetPressed = Pressed(Binding(map, GameplayAction::Reset));
         frame.firePressed = Pressed(Binding(map, GameplayAction::Fire));
+        frame.altFirePressed = Pressed(Binding(map, GameplayAction::AltFire));
         frame.fireDown = Down(Binding(map, GameplayAction::Fire));
         frame.offHandUsePressed = Pressed(Binding(map, GameplayAction::OffHandUse));
         frame.offHandUseDown = Down(Binding(map, GameplayAction::OffHandUse));

@@ -24,7 +24,7 @@
         widget.SetColor(theme::Focus,wi::gui::DEACTIVATING);
         widget.SetShadowRadius(1);
         widget.SetShadowColor(highlighted?theme::Accent:theme::Border);
-        widget.font.params.bolden=.20f;
+        widget.font.params.bolden=.06f;
         widget.font.params.color=theme::Text;
         for(auto& sprite:widget.sprites){
             sprite.params.enableCornerRounding();
@@ -75,7 +75,7 @@
         cleanLabel(cleanTime,"Time");cleanLabel(cleanGripInfo,"Automatic follows the reload contacts.");
         cleanLabel(cleanAdvancedLabel,"Advanced tools");cleanLabel(cleanNote,"Click to select. Drag to edit.\nSave setup keeps the complete fit.");
         const char* items[]={"Weapon","Magazine","Charging handle","Left hand","Right hand"};
-        const char* hints[]={"Select the rifle. Move, rotate or scale it relative to the main hand.","Select the magazine without changing its current attachment. Drag to adjust its fit.","Inspect handle contact and release. Its movement follows the imported bolt rail.","Select the support palm. Fit the wrist, then its fingers. Selection keeps the current pose.","Select the main palm. The rifle follows this hand. Selection keeps the current pose."};
+        const char* hints[]={"Select the weapon. Move, rotate or scale it relative to the main hand.","Select the magazine without changing its current attachment. Drag to adjust its fit.","Inspect handle contact and release. Its movement follows the imported bolt rail.","Select the support palm. Fit the wrist, then its fingers. Selection keeps the current pose.","Select the main palm. The weapon follows this hand. Selection keeps the current pose."};
         for(int i=0;i<5;i++)cleanButton(cleanItems[i],items[i],hints[i],[this,i]{
             if(draggingFit)return;cleanAdvancedOpen=false;cleanHandleSelected=false;
             if(i==0)selectWeapon(true);else if(i==1)selectFit(5);else if(i==2){pauseForFit();selectWeapon(false);cleanHandleSelected=true;}else selectFit(i-2);
@@ -144,7 +144,7 @@
         cleanCameraHint.font.params.size=theme::CaptionSize;
         if(!wideHeader && hand)cleanSetVisible(cleanCameraHint,false);
         cleanPlace(cleanInspector,x,90,span,32);
-        std::string name="Nothing selected",desc="Click the rifle or choose an object.\nSelect a hand to reveal finger controls.",instruction="Selection keeps the pose.\nDrag a handle to edit.";
+        std::string name="Nothing selected",desc="Click the weapon or choose an object.\nSelect a hand to reveal finger controls.",instruction="Selection keeps the pose.\nDrag a handle to edit.";
         if(model.empty()){name="Original arms";desc="Import a weapon to begin a new setup.\nNo saved fitting is loaded.";instruction="The source animation is unchanged.\nIK is off until you choose to enable it.";}
         else if(editing){name="Weapon markers";desc="M / S grip markers. Green PSPs.\nPurple C marks casing ejection.";instruction="Drag a marker onto the model.\nRelease to place. Esc cancels.";}
         else if(flashPanel){name="Muzzle flash";desc="Choose the barrel and flash effect.";instruction="Scrub to the flash frame and set it.\nPlay to preview with casing ejection.";}
@@ -152,10 +152,10 @@
         else if(selectedWeapon){
             name=fullIKEnabled()?"Hand fit preview":"Position weapon";
             desc=fullIKEnabled()?"The support hand follows the grip.":"Move, rotate or scale the weapon\nagainst the original hands.";
-            instruction=fullIKEnabled()?"Choose Position weapon to keep\nboth hands still while placing it.":canBindVisibleGrip()?"Line up the rifle, then choose\nUse current grip to keep this pose.":"Preview the saved hand fitting.";
+            instruction=fullIKEnabled()?"Choose Position weapon to keep\nboth hands still while placing it.":canBindVisibleGrip()?"Line up the weapon, then choose\nUse current grip to keep this pose.":"Preview the saved hand fitting.";
         }
         else if(cleanHandleSelected){name="Charging handle";desc="The handle moves along its bolt rail.\nSet when the hand grabs and lets go.";instruction="Scrub to contact, fit the palm,\nthen capture the visible grip.";}
-        else if(fitSelection==5){name="Magazine";desc=magazineHeld?"Following the support hand.\nMove / Rotate adjusts its held fit.":"Seated in the rifle.\nMove / Rotate adjusts the seated fit.";instruction="Grab captures the current hand grip.\nSeat returns the magazine to the rifle.";}
+        else if(fitSelection==5){name="Magazine";desc=magazineHeld?"Following the support hand.\nMove / Rotate adjusts its held fit.":"Seated in the weapon.\nMove / Rotate adjusts the seated fit.";instruction="Grab captures the current hand grip.\nSeat returns the magazine to the weapon.";}
         else if(fitSelection>=1&&fitSelection<=4){name=std::string(fingerSide?"Right ":"Left ")+(fitSelection<3?"hand":"elbow");desc=fitSelection<3?"Move positions the palm.\nRotate changes the wrist angle.":"Move the pole to steer the elbow.\nArm lengths stay fixed.";instruction="Fit the palm first, then the fingers.\nChoose a finger below or click a ring.";}
         else if(fitSelection>=6){name=std::string(fingerSide?"Right ":"Left ")+FingerFit::name(fingerIndex);if(fitSelection<16){name+=" tip";desc="Move the tip target to place the pad.\nThe finger bends to reach it.";instruction="Selecting does not pin the tip.\nDragging starts fingertip IK.";}else{int j=(fitSelection-16)%3;name+=j==0?" / base":j==1?" / middle":" / end";desc="Rotate this joint to shape the finger.\nThe other joint angles stay fixed.";instruction="Dragging switches this finger to\njoint rotation for the current grip.";}}
         cleanInspector.SetText(name);cleanPlace(cleanDescription,x,134,span,48);cleanDescription.SetText(desc);
@@ -276,6 +276,27 @@
                 cleanDescription.SetText("Choose a gameplay action and assign its source animation.");
                 cleanInstruction.SetText("Preview the original clips using the animation menu.");
             }
+        }
+        // Keep save and export above the footer even on a 720p viewport.
+        if(!editing && !character && !weaponGuide.Active()){
+            if(!melee && firingOpen && !flashPanel && !casingPanel && !surfaceOpen){
+                cleanObjects.SetText("WEAPON PARTS");
+            }
+            float rowY=120;
+            const float step=std::min(41.f,(height-156)/15.f);
+            auto placeRow=[&](wi::gui::Widget& w){
+                if(!cleanVisibility[&w])return;
+                w.SetPos({12,rowY});w.SetSize({left-24,std::min(34.f,step-5)});
+                rowY+=step;
+            };
+            for(auto& w:cleanItems)placeRow(w);
+            if(assembled){placeRow(actionRole);placeRow(actionSource);}
+            rowY+=8;
+            placeRow(view);placeRow(cleanFrame);
+            rowY+=8;
+            for(auto w:std::initializer_list<wi::gui::Widget*>{&firingButton,&meleePanelButton,&markerSetup,&casingPanelButton,&flashPanelButton})placeRow(*w);
+            rowY+=8;
+            placeRow(saveExisting);placeRow(publishWeapon);placeRow(exportCopy);
         }
         layoutWeaponGuide();
         cleanDeferred=false;for(auto& entry:cleanVisibility)cleanSetVisible(*entry.first,entry.second);

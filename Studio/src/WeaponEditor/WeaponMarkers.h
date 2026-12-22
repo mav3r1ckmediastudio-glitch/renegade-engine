@@ -27,7 +27,7 @@ FlashTimes flashTimes;
 json barrelEffects=json::object();
 int flashStyle=0;
 struct MarkerEdit {
-    json firing;
+    json firing,alternate;
     json effects;
     FlashTimes flash;
     int style;
@@ -39,7 +39,7 @@ struct MarkerEdit {
     bool fit;
 };
 std::vector<MarkerEdit> markerUndo,markerRedo;
-MarkerEdit markerState() const {return {firingDraft,barrelEffects,flashTimes,flashStyle,flashTexture,points,spawnPoints,casingSocket,selectedSpawn,hasFit};}
+MarkerEdit markerState() const {return {firingDraft,altDraft,barrelEffects,flashTimes,flashStyle,flashTexture,points,spawnPoints,casingSocket,selectedSpawn,hasFit};}
 void rememberMarkers(){
     markerUndo.push_back(markerState());
     if(markerUndo.size()>100)markerUndo.erase(markerUndo.begin());
@@ -81,7 +81,7 @@ void undoMarker(bool redo){
     auto& from=redo?markerRedo:markerUndo;auto& to=redo?markerUndo:markerRedo;
     if(from.empty()||draggingFit)return;
     to.push_back(markerState());auto state=std::move(from.back());from.pop_back();
-    firingDraft=std::move(state.firing);barrelEffects=std::move(state.effects);resetFlashTexture(std::move(state.texture));flashTimes=std::move(state.flash);flashStyle=state.style;
+    firingDraft=std::move(state.firing);altDraft=std::move(state.alternate);barrelEffects=std::move(state.effects);resetFlashTexture(std::move(state.texture));flashTimes=std::move(state.flash);flashStyle=state.style;
     points=state.grips;spawnPoints=std::move(state.sockets);casingSocket=std::move(state.casing);hasFit=state.fit;selectSpawn(state.selected);refreshFlashChoices();
 }
 std::optional<MarkerPreview> previewMarker(const wi::primitive::Ray& ray,int kind){
@@ -237,7 +237,19 @@ void createMarkerControls(){
     cleanButton(replaceSpawn,"Place again","Click a surface to move the selected PSP.",[this]{armMarker(3);});
     cleanButton(removeSpawn,"Remove PSP","Remove the selected spawn point. Undo restores it.",[this]{
         if(!hasSelectedSpawn())return;
-        rememberMarkers();barrelEffects.erase(spawnPoints[selectedSpawn].name);flashTimes.erase(spawnPoints[selectedSpawn].name);spawnPoints.erase(spawnPoints.begin()+selectedSpawn);
+        rememberMarkers();
+        const auto removed=spawnPoints[selectedSpawn].name;
+        for(bool alt:{false,true}){
+            auto& draft=alt?altDraft:firingDraft;
+            if(draft.is_null() && !(alt?originalAlt:originalFiring))continue;
+            const auto binding=bindingFor(alt);
+            if(binding.launchSocketName!=removed && binding.secondSocketName!=removed)continue;
+            // Preserve the surviving barrel, falling back to the camera for a single socket.
+            if(binding.launchSocketName==removed)draft["socket"]=binding.secondSocketName;
+            draft["policy"]=0;
+            draft["second"]="";
+        }
+        barrelEffects.erase(removed);flashTimes.erase(removed);spawnPoints.erase(spawnPoints.begin()+selectedSpawn);
         selectSpawn(std::min(selectedSpawn,int(spawnPoints.size())-1));
     });
     cleanButton(casingButton,"Add casing marker","Place the optional casing ejection marker.",[this]{
@@ -257,7 +269,15 @@ void createMarkerControls(){
         if(!hasSelectedSpawn())return;
         auto candidate=spawnPoints;candidate[selectedSpawn].name=spawnName.GetText();std::string error;
         if(renegade::bridge::ValidateLaunchSockets(candidate,error)){rememberMarkers();
-            auto previous=spawnPoints[selectedSpawn].name;auto binding=firingBinding();if(binding.launchSocketName==previous&&(originalFiring||!firingDraft.is_null()))firingDraft["socket"]=candidate[selectedSpawn].name;if(binding.secondSocketName==previous)firingDraft["second"]=candidate[selectedSpawn].name;if(barrelEffects.contains(previous)){auto fx=barrelEffects.at(previous);barrelEffects.erase(previous);barrelEffects[candidate[selectedSpawn].name]=std::move(fx);}
+            const auto previous=spawnPoints[selectedSpawn].name;
+            for(bool alt:{false,true}){
+                auto& draft=alt?altDraft:firingDraft;
+                if(draft.is_null() && !(alt?originalAlt:originalFiring))continue;
+                const auto binding=bindingFor(alt);
+                if(binding.launchSocketName==previous)draft["socket"]=candidate[selectedSpawn].name;
+                if(binding.secondSocketName==previous)draft["second"]=candidate[selectedSpawn].name;
+            }
+            if(barrelEffects.contains(previous)){auto fx=barrelEffects.at(previous);barrelEffects.erase(previous);barrelEffects[candidate[selectedSpawn].name]=std::move(fx);}
             auto cue=flashTimes.extract(spawnPoints[selectedSpawn].name);
             if(!cue.empty()){cue.key()=candidate[selectedSpawn].name;flashTimes.insert(std::move(cue));}
             spawnPoints=std::move(candidate);}

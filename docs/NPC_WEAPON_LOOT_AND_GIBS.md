@@ -32,6 +32,25 @@ In the player Weapon Editor, select an arms preset or open a saved setup, then c
 
 For a character, launch **Open Weapon Setup** from its Combat inspector and choose **Wizard**. The source picker uses the published player weapon. Preview the attachment, select a clip and scrub to the action frame. **Action cues** adds events at that time. **Save...** can publish the fitted character or keep the editable character setup. **Back** revisits a step. **Exit guide** or **Escape** returns to free editing and keeps edits already made.
 
+### Setting up player fire
+
+Open a firearm in **Weapon Editor** and choose **Firing** on the left.
+
+1. In **Primary**, choose a single shot per press or automatic fire while held. Select **Hitscan** for instant hits and enter damage and range in metres. For a moving shot, select **Travelling projectile** and pick an asset or create one. Press Enter to apply each number.
+2. In **Alt fire**, choose **Enable alt fire** if you want a second shot. It uses one round per press from the same magazine. You can mix shot types. For example, use hitscan for primary fire and a travelling projectile for the second shot.
+3. On each shot tab, choose the barrel and set the release time in seconds inside the firing clip. Use **Preview shot** to check the timing. Add a projectile spawn point in **Weapon markers** to see a path. A camera launch has no barrel path in this preview.
+4. In **Magazine**, enter the capacity and minimum seconds between shots. The clip can limit the actual rate. With **Partial reload** off you have to empty the magazine before reloading.
+5. Use **Save changes** to update a linked weapon in existing player loadouts. **Save setup** keeps an editable draft. **Export prefab** makes a portable copy including the selected projectile assets.
+
+In game, press **V** for alt fire. Right mouse still aims on weapons with a sight animation. The project input map at `Content/Data/GameplayInput.renegade-input` controls the key. To use Z, edit the existing section below or add it once before `[settings]` if missing. Use an unused uppercase key. Reopen the project to reload the map.
+
+```ini
+[action.alt_fire]
+keyboard = Z
+mouse =
+gamepad =
+```
+
 ## In game
 
 The fitted SG553 uses its NPC attachment while the soldier holds it. On death the rifle detaches and lands under physics. Walk up and press **E** to collect it. Select its numbered slot or choose **Equip** in the inventory. The player gets the published first-person arms, animations, effects and ammo state for that equipment item. The fit on a particular skeleton belongs to the character prefab.

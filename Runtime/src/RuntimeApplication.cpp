@@ -1044,7 +1044,8 @@ namespace renegade::runtime
                         gameplayInput.firePressed,gameplayInput.fireDown,preparedWeapons_[activeWeaponSlot_].shotProfile,playerViewAnimation_.loadedShells);
                     // A sight pose may be a long idle loop. The trigger can interrupt sight entry.
                     if(!paused_ && collisionReady)
-                        InterruptSightEntryForShot(playerViewAnimation_,triggerInput.aimDown,triggerInput.firePressed);
+                        InterruptSightEntryForShot(playerViewAnimation_,triggerInput.aimDown,
+                            triggerInput.firePressed || playerEquipment_.WantsAlternateShot(triggerInput));
                     const bool presentationBusy = playerViewAnimation_.oneShotPlaying ||
                         (playerViewAnimation_.equipped && (playerViewAnimation_.jumpCycleActive ||
                             playerViewAnimation_.takeoffPending || playerViewAnimation_.landingPending ||
@@ -1090,7 +1091,8 @@ namespace renegade::runtime
                         !paused_ && equipmentInput.toggleEquipmentPressed,
                         grounded, stormAnimation.chargeHeld, stormAnimation.releasePressed,
                         playerEquipment_.offHandBlockPresentation, gameplayInput.player.lookYaw, gameplayInput.player.lookPitch, equipmentInput.cancelEquipmentPressed,
-                        &playerEquipment_.reloadStageRequest, !paused_ && gameplayInput.fireDown);
+                        &playerEquipment_.reloadStageRequest, !paused_ && gameplayInput.fireDown,
+                        !paused_ && playerEquipment_.authored && equipmentInput.firePressed && equipmentInput.altFirePressed);
                     // Re-arm only on a real mouse-up edge, after the native
                     // animation has consumed this frame's input.
                     if(!paused_ && !gameplayInput.fireDown && naturalStormEquipped)
@@ -1104,7 +1106,9 @@ namespace renegade::runtime
                     for (auto& request : playerEquipment_.TakeProjectileRequests()) {
                         // Native firearm acceptance includes ammunition, cooldown,
                         // equipped state and successfully resolved paired clips.
-                        const bool accepted = request.action == bridge::EquipmentAction::PrimaryUse
+                        const bool firearmShot = request.action == bridge::EquipmentAction::PrimaryUse ||
+                            request.action == bridge::EquipmentAction::AlternateUse;
+                        const bool accepted = firearmShot
                             ? playerViewAnimation_.shotAccepted
                             : request.action == bridge::EquipmentAction::Release &&
                               (playerViewAnimation_.spellReleaseAccepted || (playerViewAnimation_.pairedAssembly && playerViewAnimation_.oneShotPlaying)) &&

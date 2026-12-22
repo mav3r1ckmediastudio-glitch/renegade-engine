@@ -1,5 +1,12 @@
 # Architecture
 
+## Player firearm controls (22 December 2026)
+
+- The input service appends the optional `alt_fire` press action to the existing input map. A missing entry resolves to V in memory. Aim and off-hand bindings retain their existing semantics.
+- PrimaryUse reserves the firing animation and hands for either trigger. Runtime latches the requested shot when the action begins. A later press during windup cannot change it. The alternate shot uses the AlternateUse **projectile binding** while existing AimIn actions still drive sights. A gun without AimIn can have an alternate Attack binding without gaining a sight animation. One native acceptance debits the common magazine. The existing release queue follows the actual clip and per-shot marker.
+- Studio keeps unsaved shot and magazine overrides in the editable setup. Publication resolves both bindings into the equipment asset and stores the magazine in the first-person assembly. The setup retains the primary trigger mode. Unchanged poses can reuse existing models. The staged transaction includes both previous and replacement projectile dependencies so that validation of the old revision can run before replacement. Prefab installation remaps both shot dependencies to the destination project.
+- Player firearm settings do not author new NPC behaviours, additional animations or separate ammunition pools.
+
 ## Mixed stock vegetation (22 December 2026)
 
 - Studio has a stock brush selection and a separate edit target within it.

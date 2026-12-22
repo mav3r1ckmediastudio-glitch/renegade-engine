@@ -111,7 +111,7 @@ bool emitPreviewCasing(bool manual){
         status.SetText("Place the casing marker on the mounted weapon first.");return false;
     }
     if(casingParts.empty()){
-        if(casingAssetFailed&&!manual)return false;
+        if(!manual && (casingAssetFailed||casingAsset.empty()))return false;
         try{if(casingAsset.empty())throw std::runtime_error("Choose a casing model to preview ejection.");loadCasingMesh(casingAsset);}
         catch(const std::exception& e){status.SetText(e.what());casingAssetFailed=true;return false;}
     }
