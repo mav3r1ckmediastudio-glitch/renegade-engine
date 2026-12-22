@@ -1,3 +1,37 @@
+# Terrain regression check and Studio Audio (21 December 2026)
+
+Local branch `feature/studio-ui-refresh-20261220`, starting from `8a9dd69948e309696d2ebd1477de1e8a43b9fe30`. No push, packaged build, changes to examples or Wicked changes.
+
+- `b055c557ccda0840a89e335b4a53200ea7089616` corrects the stale JP01 check for per-slot terrain repair. The terrain executable now exercises both clean and edited material states while keeping existing maps and UVs. No terrain production change.
+- `2fc0af39d6212369bd46da636f589e4728d03617` updates the Audio dock, scene selection and history feedback. Global and 3D sources share a picker. The temporary 2D player shows a sampled waveform and progress when available. Advanced and Scene mix start closed. No runtime change or new scene fields.
+
+## Changed files
+
+- `EngineBridge/include/renegade/bridge/AudioClipOverview.h`
+- `Studio/src/RenegadeAudioWorkspace.cpp`
+- `Studio/src/StudioApplication.cpp`
+- `Tests/JP01PhysicsLabSourceContract.cmake`
+- `Tests/Phase6Gate3AudioTests.cpp`
+- `Tests/Phase6Gate3SourceContract.cmake`
+- `Tests/TerrainTests.cpp`
+- `docs/ARCHITECTURE.md`
+- `docs/FEATURE_MATRIX.csv`
+- `docs/PHASE6_GATE3_SPATIAL_AUDIO.md`
+
+## Local verification
+
+Windows x64 Release, DX12. The local incremental Ninja workspace uses a Studio source mirror and cached dependencies. Checked changed Studio sources and the bridge header against the worktree. The instrumented AudioCheck host uses a separate entry point and disposable sample project copies. Local QA scripts, fixtures, profiles and captures remain under the build workspace. The production binary has no QA driver.
+
+- For each `Tests/*SourceContract.cmake` ran `cmake -DRENEGADE_SOURCE_DIR=<source> -P <contract>`. 60/60 passed directly. NightSky and MoonlitCloud both passed in a temporary source mirror with the missing Wicked shader files from the local checkout at pin `82557d439a41d104f559b0d3134d160b7bf6154e`. Total 62/62.
+- In `GenreQA` ran `.\make.cmd audit GenreQA\TerrainTests.exe GenreQA\Phase6Gate3AudioTests.exe` then `.\TerrainTests.exe` and `.\Phase6Gate3AudioTests.exe`. Both passed. Audio includes PCM widths, channel peaks, duration, incomplete frames and format detection.
+- Ran `.\build.cmd` at the build root for Studio, UI policy tests and Runtime. Exit 0. `Studio\RenegadeStudioUiPolicyTests.exe` and `..\RGNinja\Tests\RenegadeEditorPointLookupFocusedTests.exe` passed. From Studio with an isolated profile, `.\RenegadeStudio.exe dx12 startup-smoke` exited 0. Studio SHA256 `2838573FC4A16CDF144DD19774687FC613B0E6199213D8DF5C4D18B4E164BDF2`.
+- In `AudioQA` ran `python qa.py PointerD`, `python qa.py FinalD` and `.\make.cmd qa Studio\AudioCheck.exe`. Used `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\run.ps1` with `audPenD PointerD 190 1296 759`, `audioDone FinalD 190 1296 759 save` and `audReDone FinalD 190 1616 939`. All exited 0. The pointer test used Wicked pen events for source creation, Preview, Advanced, Loop, Voice output, volume drag (0.475), scene mix and switching sources. It supplied the clip path in place of interacting with the native file picker. Verified immediate hierarchy, gizmo and undo feedback. Reviewed 1280x720 and 1600x900 captures. The 720p mix and routing controls now fit the dock.
+- The 4.48 s stereo 48 kHz WAV survived save/reopen. Ran `python qa.py TestOGG` and the same PowerShell invocation with `.\ogg.ps1 audioOGG TestOGG 190 1296 759 save` and `.\ogg.ps1 audReOGG TestOGG 190 1296 759`. Both exited 0 with the 1.50 s mono 44.1 kHz Vorbis fixture. Verified advancing preview samples, two sources, loop on, start off, volume 0.72, Ambience routing, Cave reverb and Music 0.45 after reopening. Mix undo restored 1 and redo restored 0.45.
+
+## Limits and next task
+
+The playhead test was muted. The waveform uses bounded sampling and may miss short transients. A playable clip with unsupported or inaccessible format metadata falls back to a plain clip card. This is an authoring pass. No claim of packaged playback or independent release acceptance. Follow `docs/VERIFICATION_CHECKLIST.md` on the exact implementation commit, including the native file picker and cancellation, audible 2D and 3D Test Game checks, and a clean packaged run before release.
+
 # UI Designer theme packs (21 December 2026)
 
 Local implementation `8425ef7a6e43d2ac877045f0ef55f3466eecec78` on `19e35b0a179e050a9539d2c20dbe0d2a970e5ed2` on `feature/studio-ui-refresh-20261220`. No push, tester release, example edit or upstream change. See docs/ARCHITECTURE.md for the workflow.
