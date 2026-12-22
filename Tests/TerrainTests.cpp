@@ -2,6 +2,7 @@
 #include <iostream>
 #include <memory>
 #include "../Studio/src/TerrainInspectorEntity.h"
+#include "../Studio/src/TerrainBrushGuidance.h"
 
 #include "renegade/bridge/CollisionService.h"
 #include "renegade/bridge/TerrainService.h"
@@ -46,6 +47,32 @@ namespace
 
 int main()
 {
+    using renegade::studio::InspectorRiver;
+    {
+        auto test = std::make_unique<wi::scene::Scene>();
+        const auto root = wi::ecs::CreateEntity(), point = wi::ecs::CreateEntity();
+        test->splines.Create(root);
+        test->hierarchy.Create(point).parentID = root;
+        if (InspectorRiver(*test, point) != wi::ecs::INVALID_ENTITY)
+            return Fail("A non-water spline must not expose river authoring.");
+        test->materials.Create(root).shaderType = wi::scene::MaterialComponent::SHADERTYPE_WATER;
+        if (InspectorRiver(*test, root) != root || InspectorRiver(*test, point) != root)
+            return Fail("River root and control point must resolve to the same channel.");
+        test->hierarchy.GetComponent(point)->parentID = point;
+        if (InspectorRiver(*test, point) != wi::ecs::INVALID_ENTITY)
+            return Fail("A broken parent chain cannot retain the previous river.");
+    }
+    using renegade::studio::GuideRiverBank;
+    const auto normal = GuideRiverBank(1.f, 4.f, 1.35f, 2.f);
+    const auto narrow = GuideRiverBank(1.f, 1.f, 1.f, 2.f);
+    if (!normal.canSoften || normal.narrow || !NearlyEqual(normal.width, 3.65f) ||
+        !narrow.narrow || narrow.canSoften || !NearlyEqual(narrow.width, 2.f) ||
+        GuideRiverBank(1.f, 4.f, 1.35f, normal.width).canSoften ||
+        !NearlyEqual(GuideRiverBank(0.5f, 9.f, 3.f, 2.f).width, 6.f) ||
+        !NearlyEqual(GuideRiverBank(4.f, 20.f, 1.f, 2.f).width, 15.f) ||
+        GuideRiverBank(0.f, 4.f, 1.f, 2.f).canSoften)
+        return Fail("Riverbank suggestion must respect the grid, ribbon and existing bank.");
+
     // An imported level can own a texture with the stock basename. Repair
     // only the missing normal and leave the authored atlas and UVs intact.
     // Clean materials must not trigger a restart. Pending edits must stay dirty.

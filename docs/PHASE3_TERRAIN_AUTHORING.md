@@ -12,6 +12,27 @@ The project owner has verified in the packaged DX12 editor that a sculpted
 update without changing shape. Windows Debug and Release CI are green at the
 cleanup base commit `0a1d0b6`.
 
+## Smoother hills and riverbanks
+
+**Terrain > Sculpt** uses a rounded brush for new Raise and Lower strokes.
+Start with a radius several times the grid spacing shown under **Size & height
+range**. Use Smooth to work over existing peaks. Opening a level leaves its
+heights and grid unchanged.
+
+To soften a carved river, select its spline or a control point. Open **Rivers >
+Riverbed & banks** in Terrain. Link the bed first if needed. **Soften banks**
+shows the proposed slope width and applies it in one Undo step. The width is
+measured inwards from each bank. Increasing it spreads the descent over more
+ground and can narrow the flat bottom. Committing either bed slider also links
+or updates the bed.
+
+A narrow ribbon leaves less room for a slope. If the button is disabled, try
+widening the river or reducing depth. Check points with local width overrides
+individually. They can still have a steeper bank. The tool adds no vertices.
+Use **Vegetation > Terrain props > Advanced > Refit to ground** if props need
+to follow a height change. **Grass > Paint grass > Import plant texture** holds
+the PNG sheet settings for custom grass.
+
 ## Delivered
 
 - `TerrainState`, `SetTerrainCommand`, and `CreateTerrainCommand` provide

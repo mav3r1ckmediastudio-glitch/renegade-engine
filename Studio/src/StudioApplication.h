@@ -813,7 +813,7 @@ namespace renegade::studio
             XMFLOAT2& screen) const noexcept;
         bool HandleTerrainSculpt(const XMFLOAT4& pointer);
         bool HandleTerrainRiver(const XMFLOAT4& pointer);
-        void QueueSelectedRiverLayer(bool enabled, bool mountainFit = false);
+        void QueueSelectedRiverLayer(bool enabled, bool mountainFit = false, float suggestedBank = 0);
         void QueueSelectedRiverFlow(int operation, float requestedSpeed = 0.0f);
         void InitializeRiverFlowV2();
         void SyncRiverFlowV2(wi::ecs::Entity);
@@ -1301,7 +1301,7 @@ namespace renegade::studio
         void TickTerrainPropProof();
         void DisableTerrainPropBrush();
         void RefreshTerrainPropControls();
-        std::vector<wi::gui::Widget*> TerrainPropWidgets();
+        std::vector<wi::gui::Widget*> TerrainPropWidgets(std::vector<std::size_t>* pairedRows = nullptr);
         bool HandleTerrainProps(const XMFLOAT4& pointer);
         bool IsTerrainPropBrushActive() const;
 
@@ -1464,6 +1464,7 @@ namespace renegade::studio
         SceneInspectorButton terrainRiverReflectionAlignButton_;
         SceneInspectorButton terrainRiverRockyBedButton_;
         SceneInspectorButton terrainRiverCarveButton_;
+        SceneInspectorButton terrainRiverSoftenButton_;
         SceneInspectorButton terrainRiverUnlinkButton_;
         SceneInspectorButton terrainRiverFlowSlowerButton_;
         SceneInspectorButton terrainRiverFlowFasterButton_;

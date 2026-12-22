@@ -1928,8 +1928,13 @@ namespace renegade::bridge
                 1.0f - distance / radius,
                 0.0f,
                 1.0f);
+            // A linear radial profile leaves a cusp under every brush dab.
+            // Ease both ends for new height strokes. Smooth and Flatten
+            // retain their original weighting and saved heights are untouched.
+            const bool round = mode == TerrainSculptMode::Raise || mode == TerrainSculptMode::Lower;
+            const float profile = round ? edge * edge * (3.0f - 2.0f * edge) : edge;
             const float weight = strength * std::pow(
-                edge,
+                profile,
                 1.0f + std::clamp(falloff, 0.0f, 1.0f) * 3.0f);
             float next = vertex.height;
             switch (mode)

@@ -61,7 +61,8 @@ namespace
         renegade::studio::SceneInspectorButton paint;
         renegade::studio::SceneInspectorButton erase;
         wi::gui::Label status;
-        renegade::studio::SceneInspectorButton importSheet, testInteraction;
+        renegade::studio::SceneInspectorButton importSheet, testInteraction, importSettings;
+        bool importOpen=false;
         renegade::studio::SceneInspectorSlider importColumns, importRows;
         unsigned columns=1, rows=1;
         std::string project;
@@ -253,7 +254,7 @@ namespace renegade::studio
 
         state.brushSize.Create(
             1.0f, 100.0f, state.brushRadius, 990.0f,
-            "WD01 Grass Brush Size", "BRUSH SIZE");
+            "WD01 Grass Brush Size", "Radius (m)");
         state.brushSize.SetTooltip(
             "World-space radius. A single stroke can cross any number of terrain chunks.");
         const auto updateBrush = [](const float value)
@@ -272,10 +273,20 @@ namespace renegade::studio
             slider.OnValueCommitted([&value](float v){value=static_cast<unsigned>(std::lround(v));});
             inspectorPanel_.AddWidget(&slider);
         };
-        gridSize(state.importColumns,"Grass sheet columns","SHEET COLUMNS",state.columns);
-        gridSize(state.importRows,"Grass sheet rows","SHEET ROWS",state.rows);
+        gridSize(state.importColumns,"Grass sheet columns","Columns",state.columns);
+        gridSize(state.importRows,"Grass sheet rows","Rows",state.rows);
+        state.importSettings.Create("Grass import settings");
+        state.importSettings.SetText("+  Import plant texture");
+        state.importSettings.SetTooltip("Add your own PNG. Leave the grid at 1 by 1 for a single plant.");
+        state.importSettings.OnClick([this](const wi::gui::EventArgs&){
+            auto& s=Controls();
+            s.importOpen=!s.importOpen;
+            s.importSettings.SetText(s.importOpen?"-  Import plant texture":"+  Import plant texture");
+            QueueInspectorRefresh();
+        });
+        inspectorPanel_.AddWidget(&state.importSettings);
         state.importSheet.Create("Import grass PNG");
-        state.importSheet.SetText("IMPORT PLANT TEXTURE");
+        state.importSheet.SetText("Choose PNG...");
         state.importSheet.SetTooltip("Add a transparent PNG to Custom. Each occupied sheet cell becomes a selectable plant.");
         state.importSheet.OnClick([this](const wi::gui::EventArgs&)
         {
@@ -308,7 +319,7 @@ namespace renegade::studio
         });
         inspectorPanel_.AddWidget(&state.importSheet);
         state.testInteraction.Create("Test grass interaction");
-        state.testInteraction.SetText("TEST INTERACTION");
+        state.testInteraction.SetText("Test interaction");
         state.testInteraction.SetTooltip("Hold the left mouse button over the terrain to bend grass.");
         state.testInteraction.OnClick([this](const wi::gui::EventArgs&)
         {
@@ -320,7 +331,7 @@ namespace renegade::studio
         });
         inspectorPanel_.AddWidget(&state.testInteraction);
         state.paint.Create("WD01 Paint Grass");
-        state.paint.SetText("PAINT");
+        state.paint.SetText("Paint");
         state.paint.SetTooltip(
             "Paint Wicked grass using native per-chunk HairParticle masks.");
         state.paint.OnClick([this](const wi::gui::EventArgs&)
@@ -335,15 +346,14 @@ namespace renegade::studio
             DisableTerrainPropBrush();
             value.brushActive = true;
             value.mode = bridge::VegetationBrushMode::Paint;
-            value.paint.SetText("PAINT [ACTIVE]");
-            value.erase.SetText("DELETE");
-            value.status.SetText("VEGETATION // PAINT ACTIVE");
+            value.paint.SetAccentOutlineStyle(true);
+            value.status.SetText("Drag on the ground to paint");
             RefreshStatus();
         });
         inspectorPanel_.AddWidget(&state.paint);
 
         state.erase.Create("WD01 Delete Grass");
-        state.erase.SetText("DELETE");
+        state.erase.SetText("Erase");
         state.erase.SetTooltip(
             "Remove native Wicked grass with the same cross-chunk brush.");
         state.erase.OnClick([this](const wi::gui::EventArgs&)
@@ -358,15 +368,14 @@ namespace renegade::studio
             DisableTerrainPropBrush();
             value.brushActive = true;
             value.mode = bridge::VegetationBrushMode::Delete;
-            value.paint.SetText("PAINT");
-            value.erase.SetText("DELETE [ACTIVE]");
-            value.status.SetText("VEGETATION // DELETE ACTIVE");
+            value.erase.SetAccentOutlineStyle(true);
+            value.status.SetText("Drag on the ground to erase");
             RefreshStatus();
         });
         inspectorPanel_.AddWidget(&state.erase);
 
         state.status.Create("WD01 Wicked Vegetation Status");
-        state.status.SetText("VEGETATION // READY");
+        state.status.SetText("Choose a preset or mix plants");
         state.status.SetWrapEnabled(true);
         StyleLabel(state.status);
         inspectorPanel_.AddWidget(&state.status);
@@ -621,8 +630,14 @@ namespace renegade::studio
                 if (s.group == PlantGroup::All || thumb.group == s.group) rows.push_back(&thumb);
                 else thumb.SetVisible(false);
             }
-            rows.insert(rows.end(),{&s.brushSize,&s.paint,&s.erase,&s.testInteraction,
-                &s.importColumns,&s.importRows,&s.importSheet});
+            rows.insert(rows.end(),{&s.brushSize,&s.paint,&s.erase,&s.testInteraction,&s.importSettings});
+            if(s.importOpen)rows.insert(rows.end(),{&s.importColumns,&s.importRows,&s.importSheet});
+            else
+            {
+                s.importColumns.SetVisible(false);
+                s.importRows.SetVisible(false);
+                s.importSheet.SetVisible(false);
+            }
             return rows;}
         if(group==3)return {&s.status};
         if(group==1)return {&s.density,&s.length,&s.width,&s.randomness,&s.randomSeed,&s.uniformity};
@@ -643,7 +658,13 @@ namespace renegade::studio
             std::vector<std::filesystem::path> selected;
             for (const auto& thumbnail:state.thumbnails)
                 if (state.project==project && thumbnail->selected) selected.push_back(thumbnail->path);
-            if(state.project!=project){state.stockPreset=0;state.stockPresets.SetSelectedWithoutCallback(0);}
+            if(state.project!=project)
+            {
+                state.importOpen=false;
+                state.importSettings.SetText("+  Import plant texture");
+                state.stockPreset=0;
+                state.stockPresets.SetSelectedWithoutCallback(0);
+            }
             state.refreshPalette=false; state.project=project; state.rebuildAtlas=true;
             const auto root = std::filesystem::u8path(project);
             // Older projects acquire the drop folder when the palette is first opened.
@@ -687,7 +708,7 @@ namespace renegade::studio
             &state.header,
             &state.source,
             &state.stockPresets,
-            &state.importSheet,&state.importRows,&state.importColumns,&state.testInteraction,
+            &state.importSettings,&state.importSheet,&state.importRows,&state.importColumns,&state.testInteraction,
             &state.brushSize,
             &state.paint,
             &state.erase,
@@ -722,7 +743,7 @@ namespace renegade::studio
             return;
         }
         if (state.status.GetText() == missingTerrain)
-            state.status.SetText("Select plants to mix in the brush.");
+            state.status.SetText("Choose a preset or mix plants");
         auto* terrain = CurrentTerrain(session_);
         if (terrain == nullptr || state.settingsDragging)
             return;
@@ -812,9 +833,9 @@ namespace renegade::studio
         state.strokeBefore = {};
         if (!state.created)
             return;
-        state.paint.SetText("PAINT");
-        state.erase.SetText("DELETE");
-        state.status.SetText("VEGETATION // READY");
+        state.paint.SetAccentOutlineStyle(false);
+        state.erase.SetAccentOutlineStyle(false);
+        state.status.SetText("Choose a preset or mix plants");
     }
 
     bool StudioRenderPath::HandleWd01Vegetation(

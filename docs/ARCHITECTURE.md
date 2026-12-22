@@ -1,5 +1,25 @@
 # Architecture
 
+## Dialogue and landscape authoring (22 December 2026)
+
+- Dialogue keeps one conversation outline and the native embedded player
+  preview. Search follows outline order and reveals ancestors. The example is
+  a clean starting snapshot until edited. The footer compares encoded content
+  once per edit revision. Close and replacement still check the live document.
+- Raise and Lower apply cubic smoothstep to the radial brush before the existing
+  falloff exponent. Smooth and Flatten keep the original profile. No change to
+  chunk topology, existing samples, terrain streaming or the WISCENE format.
+- The river inspector resolves a selected spline via its parent chain. Studio
+  suggests a nominal inward bank width using the greater of four grid intervals
+  and twice the depth, limited by the channel margin and 15 m editor maximum.
+  It never reduces a wider authored value. Only explicit acceptance submits
+  the existing linked bed command. The bridge still handles per-point taper,
+  base heights, composition and history. Match the guide to any future change
+  of the bridge's channel margin.
+- Prop totals come from the document already read on revision changes. Opening
+  Saved mixes, model settings or Advanced changes the layout only. Placement,
+  collision, draw distance and generation use the existing edit service.
+
 ## Cloth, navigation and Lua authoring (22 December 2026)
 
 - Physics Lab > Cloth uses the same Wicked soft body and vertex weights as

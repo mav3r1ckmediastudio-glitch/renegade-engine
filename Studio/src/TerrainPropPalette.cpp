@@ -1,4 +1,5 @@
 #include "StudioApplication.h"
+#include "StudioTheme.h"
 #include "CreatorAssetFrameBoundary.h"
 #include "renegade/bridge/TerrainPropAuthoring.h"
 #include "renegade/bridge/TerrainPropEditService.h"
@@ -25,9 +26,9 @@ namespace
     using namespace bridge;
     void StyleLabel(wi::gui::Label& label)
     {
-        label.SetColor(wi::Color(24,28,29,255));label.SetShadowRadius(0);
-        label.font.params.size=12;label.font.params.bolden=.18f;
-        label.font.params.color=wi::Color(236,238,239,255);label.font.params.h_align=wi::font::WIFALIGN_LEFT;
+        label.SetColor(renegade::studio::theme::Idle);label.SetShadowRadius(0);
+        label.font.params.size=12;label.font.params.bolden=.05f;
+        label.font.params.color=renegade::studio::theme::Text;label.font.params.h_align=wi::font::WIFALIGN_LEFT;
         label.font.params.shadowColor=wi::Color::Transparent();
     }
     struct PropEntryControls
@@ -48,6 +49,10 @@ namespace
     struct PropPalette
     {
         SceneInspectorComboBox picker, mixes;
+        SceneInspectorButton saved, advanced;
+        wi::gui::Label summary;
+        bool savedOpen=false, advancedOpen=false;
+        std::size_t placed=0;
         SceneInspectorButton refresh, add, saveMix, generate, paint, erase, reproject, cancel;
         SceneInspectorTextInputField mixName;
         SceneInspectorSlider seed, radius, spacing;
@@ -167,19 +172,40 @@ void StudioRenderPath::CreateTerrainPropControls()
     auto button=[this](SceneInspectorButton& b,const char* name,const char* text,const char* tip,auto callback){
         b.Create(name);b.SetText(text);b.SetTooltip(tip);b.OnClick(callback);inspectorPanel_.AddWidget(&b);
     };
-    p.picker.Create("Terrain prop model");p.picker.SetTooltip("Choose a registered model from the project's governed asset picker.");
+    p.summary.Create("Terrain props summary");
+    p.summary.SetText("Import a static model to begin");
+    StyleLabel(p.summary);
+    inspectorPanel_.AddWidget(&p.summary);
+    button(p.saved,"Terrain prop saved mixes","+  Saved mixes","Load a recipe or save this mix with the level.",
+        [this](const wi::gui::EventArgs&){
+            auto& s=Props();
+            s.savedOpen=!s.savedOpen;
+            s.saved.SetText(s.savedOpen?"-  Saved mixes":"+  Saved mixes");
+            QueueInspectorRefresh();
+        });
+    button(p.advanced,"Terrain prop advanced","+  Advanced","Control spacing and random seed, or refit props to sculpted ground.",
+        [this](const wi::gui::EventArgs&){
+            auto& s=Props();
+            s.advancedOpen=!s.advancedOpen;
+            s.advanced.SetText(s.advancedOpen?"-  Advanced":"+  Advanced");
+            QueueInspectorRefresh();
+        });
+    p.picker.Create("Terrain prop model");p.picker.SetTooltip("Choose an imported static model. Refresh after importing more models.");
     inspectorPanel_.AddWidget(&p.picker);
-    button(p.refresh,"Refresh terrain prop models","REFRESH MODELS","Reload the project model picker after import.",[](const wi::gui::EventArgs&){Props().reload=true;});
-    button(p.add,"Add terrain prop model","ADD MODEL TO MIX","Add the selected static model. Existing placements stay unchanged until Apply.",[](const wi::gui::EventArgs&){Props().addPending=true;});
-    p.mixes.Create("Saved terrain prop mixes");p.mixes.SetTooltip("Choose a saved layer mix, then Generate Apply or paint.");
+    button(p.refresh,"Refresh terrain prop models","Refresh","Reload the project model picker after import.",[](const wi::gui::EventArgs&){Props().reload=true;});
+    button(p.add,"Add terrain prop model","Add to mix","Add the selected static model. Use Generate all to replace the generated layout.",[](const wi::gui::EventArgs&){Props().addPending=true;});
+    p.mixes.Create("Saved terrain prop mixes");p.mixes.SetTooltip("Choose a saved mix, then generate or paint.");
     p.mixes.OnSelect([this](const wi::gui::EventArgs& a){
         auto& s=Props();if(a.iValue<=0 || size_t(a.iValue)>s.draft.authoring.savedMixes.size())return;
-        s.draft.authoring.recipe.mix=s.draft.authoring.savedMixes[a.iValue-1];s.rebuild=true;
+        s.draft.authoring.recipe.mix=s.draft.authoring.savedMixes[a.iValue-1];
+        s.mixName.SetText(s.draft.authoring.recipe.mix.name);
+        s.collisionEntry=-1;
+        s.rebuild=true;
     });inspectorPanel_.AddWidget(&p.mixes);
     p.mixName.Create("Terrain prop mix name");p.mixName.SetText("Woodland");
     p.mixName.SetTooltip("Name for Save Mix. Mixes are saved with this layer and participate in Undo.");
     inspectorPanel_.AddWidget(&p.mixName);
-    button(p.saveMix,"Save terrain prop mix","SAVE MIX","Persist this named mix as one Undo operation.",[](const wi::gui::EventArgs&){
+    button(p.saveMix,"Save terrain prop mix","Save mix","Persist this named mix as one Undo operation.",[](const wi::gui::EventArgs&){
         auto& s=Props();auto mix=s.draft.authoring.recipe.mix;mix.name=s.mixName.GetText();
         if(mix.name.empty() || mix.name.size()>128){s.status.SetText("Enter a mix name (1-128 characters).");return;}
         auto& mixes=s.draft.authoring.savedMixes;
@@ -190,24 +216,23 @@ void StudioRenderPath::CreateTerrainPropControls()
     auto slider=[this](SceneInspectorSlider& s,float min,float max,float value,const char* name,const char* text,auto changed){
         s.Create(min,max,value,10000,name,text);s.OnValuePreview(changed);s.OnValueCommitted(changed);inspectorPanel_.AddWidget(&s);
     };
-    slider(p.seed,1,1000000,1,"Terrain prop seed","SEED",CommitSeed);
-    slider(p.radius,1,100,8,"Terrain prop brush radius","BRUSH RADIUS",CommitRadius);
-    slider(p.spacing,.25f,20,2,"Terrain prop minimum spacing","MINIMUM SPACING",CommitSpacing);
-    button(p.generate,"Generate terrain props","GENERATE APPLY","Deterministically fill current finite terrain. Preserves clearings, overrides and retained IDs.",[](const wi::gui::EventArgs&){Props().pending=int(TerrainPropEditOperation::Generate);});
+    slider(p.seed,1,1000000,1,"Terrain prop seed","Seed",CommitSeed);
+    slider(p.radius,1,100,8,"Terrain prop brush radius","Radius (m)",CommitRadius);
+    slider(p.spacing,.25f,20,2,"Terrain prop minimum spacing","Spacing (m)",CommitSpacing);
+    button(p.generate,"Generate terrain props","Generate all","Fill the whole terrain using this mix. Keeps clearings and manual overrides. Undo restores the previous layout.",[](const wi::gui::EventArgs&){Props().pending=int(TerrainPropEditOperation::Generate);});
     auto arm=[this](TerrainPropEditOperation mode){
         auto& s=Props();s.armed=true;s.mode=mode;
         DisableWd01VegetationBrush();
-        terrainRiverBrushActive_=false;terrainSculptMode_.SetSelectedWithoutCallback(0);
-        s.paint.SetText(mode==TerrainPropEditOperation::Paint?"PAINT [ACTIVE]":"PAINT");
-        s.erase.SetText(mode==TerrainPropEditOperation::Erase?"ERASE [ACTIVE]":"ERASE");
+        terrainRiverBrushActive_=false;
+
         s.status.SetText("Drag on terrain. One release is one Undo. Escape cancels.");
     };
-    button(p.paint,"Paint terrain props","PAINT","Paint by travelled distance, independent of frame rate.",[arm](const wi::gui::EventArgs&){arm(TerrainPropEditOperation::Paint);});
-    button(p.erase,"Erase terrain props","ERASE","Create persistent clearings which survive regeneration.",[arm](const wi::gui::EventArgs&){arm(TerrainPropEditOperation::Erase);});
-    button(p.reproject,"Reproject terrain props","REPROJECT TO TERRAIN","Reposition retained placements after sculpting or terrain expansion.",[](const wi::gui::EventArgs&){Props().pending=int(TerrainPropEditOperation::Reproject);});
-    button(p.cancel,"Cancel terrain props","CANCEL / STOP BRUSH","Discard staging or the current stroke without changing the scene.",[](const wi::gui::EventArgs&){
+    button(p.paint,"Paint terrain props","Paint","Paint by travelled distance, independent of frame rate.",[arm](const wi::gui::EventArgs&){arm(TerrainPropEditOperation::Paint);});
+    button(p.erase,"Erase terrain props","Erase","Create persistent clearings which survive regeneration.",[arm](const wi::gui::EventArgs&){arm(TerrainPropEditOperation::Erase);});
+    button(p.reproject,"Reproject terrain props","Refit to ground","Reposition retained placements after sculpting or terrain expansion.",[](const wi::gui::EventArgs&){Props().pending=int(TerrainPropEditOperation::Reproject);});
+    button(p.cancel,"Cancel terrain props","Stop","Discard staging or the current stroke without changing the scene.",[](const wi::gui::EventArgs&){
         auto& s=Props();if(s.staging)s.staging->cancelled=true;s.mutation.Cancel();s.armed=s.stroke=false;s.path.clear();s.pending=-2;
-        s.paint.SetText("PAINT");s.erase.SetText("ERASE");s.status.SetText("Cancelled. Previous display retained.");
+        s.status.SetText("Stopped. Completed edits are kept.");
     });
     p.collisionShape.Create("Terrain prop collision shape");
     p.collisionShape.AddItem("NONE // BUSHES / PEBBLES");
@@ -304,7 +329,7 @@ void StudioRenderPath::CreateTerrainPropControls()
     button(p.collisionClose,"Close terrain prop collision","CLOSE PROP SETTINGS","Close these advanced settings. Draft settings remain staged until an Apply.",
         [](const wi::gui::EventArgs&){Props().collisionEntry=-1;Props().rebuild=true;});
     for(auto* widget:CollisionWidgets())widget->SetVisible(false);
-    p.status.Create("Terrain props progress");p.status.SetText("Add models, set density, then Generate Apply or Paint.");
+    p.status.Create("Terrain props progress");p.status.SetText("Add a model to paint locally or generate across the terrain.");
     p.status.SetWrapEnabled(true);StyleLabel(p.status);inspectorPanel_.AddWidget(&p.status);
 }
 void StudioRenderPath::RebuildTerrainPropRows()
@@ -313,6 +338,13 @@ void StudioRenderPath::RebuildTerrainPropRows()
     for(auto& row:p.rows){inspectorPanel_.RemoveWidget(&row->label);inspectorPanel_.RemoveWidget(&row->density);inspectorPanel_.RemoveWidget(&row->remove);inspectorPanel_.RemoveWidget(&row->collision);}
     p.rows.clear();
     const auto& entries=p.draft.authoring.recipe.mix.entries;
+    if(entries.empty() && p.mode==TerrainPropEditOperation::Paint){
+        p.armed=p.stroke=false;
+        p.path.clear();
+    }
+    const auto total=std::to_string(entries.size())+(entries.size()==1?" model":" models");
+    p.summary.SetText(entries.empty() && p.choices.empty() && !p.placed
+        ? "Import a static model to begin" : total+" in mix    /    "+std::to_string(p.placed)+" placed");
     for(size_t i=0;i<entries.size();++i)
     {
         auto row=std::make_unique<PropEntryControls>();
@@ -322,24 +354,24 @@ void StudioRenderPath::RebuildTerrainPropRows()
         row->label.Create("Terrain prop entry "+std::to_string(i));row->label.SetText(name);StyleLabel(row->label);
         const float step=p.draft.authoring.recipe.candidateStep;
         const float maximum=1.f/(step*step);
-        row->density.Create(0,maximum,entries[i].densityPerSquareMetre,10000,"Terrain prop density "+std::to_string(i),"DENSITY / m2");
+        row->density.Create(0,maximum,entries[i].densityPerSquareMetre,10000,"Terrain prop density "+std::to_string(i),"Density / m2");
         row->density.SetTooltip("Linked slider and numeric entry. Density is independent for each model.");
         auto density=[i,maximum](float v){CommitDensity(i,maximum,v);};
         row->density.OnValuePreview(density);row->density.OnValueCommitted(density);
         row->collision.Create("Terrain prop collision settings "+std::to_string(i));
-        row->collision.SetText(p.collisionEntry==int(i)?"PROP SETTINGS [OPEN]":"PROP SETTINGS...");
+        row->collision.SetText(p.collisionEntry==int(i)?"-  Settings":"+  Settings");
         row->collision.SetTooltip("Advanced per-model collision profile and uniform scale range.");
         row->collision.OnClick([i](const wi::gui::EventArgs&){
             auto& p=Props();p.collisionEntry=p.collisionEntry==int(i)?-1:int(i);p.rebuild=true;
         });
-        row->remove.Create("Remove terrain prop entry "+std::to_string(i));row->remove.SetText("REMOVE FROM MIX");
+        row->remove.Create("Remove terrain prop entry "+std::to_string(i));row->remove.SetText("Remove");
         row->remove.OnClick([i](const wi::gui::EventArgs&){
             auto& s=Props();auto& e=s.draft.authoring.recipe.mix.entries;if(i<e.size()){e.erase(e.begin()+i);s.collisionEntry=-1;s.rebuild=true;}
         });
         inspectorPanel_.AddWidget(&row->label);inspectorPanel_.AddWidget(&row->density);inspectorPanel_.AddWidget(&row->remove);inspectorPanel_.AddWidget(&row->collision);
         p.rows.push_back(std::move(row));
     }
-    p.mixes.ClearItems();p.mixes.AddItem("SAVED MIX...");
+    p.mixes.ClearItems();p.mixes.AddItem("Load a saved mix...");
     for(const auto& mix:p.draft.authoring.savedMixes)p.mixes.AddItem(mix.name);
     p.mixes.SetSelectedWithoutCallback(0);
     p.seed.SetValue(float(p.draft.authoring.recipe.seed));
@@ -358,16 +390,41 @@ void StudioRenderPath::RebuildTerrainPropRows()
     SyncCollisionControls();
     p.rebuild=false;QueueInspectorRefresh();
 }
-std::vector<wi::gui::Widget*> StudioRenderPath::TerrainPropWidgets()
+std::vector<wi::gui::Widget*> StudioRenderPath::TerrainPropWidgets(std::vector<std::size_t>* pairedRows)
 {
     auto& p=Props();if(!p.created)return {};
-    std::vector<wi::gui::Widget*> rows{&p.picker,&p.refresh,&p.add,&p.mixes,&p.mixName,&p.saveMix,&p.seed,&p.spacing};
-    for(auto& e:p.rows)rows.insert(rows.end(),{&e->label,&e->density,&e->collision,&e->remove});
-    if(SelectedCollision())
+    std::vector<wi::gui::Widget*> rows{&p.summary,&p.picker};
+    auto pair=[&](wi::gui::Widget& a,wi::gui::Widget& b){
+        if(pairedRows)pairedRows->push_back(rows.size());
+        rows.insert(rows.end(),{&a,&b});
+    };
+    auto group=[&](SceneInspectorButton& header,bool open,std::initializer_list<wi::gui::Widget*> controls){
+        rows.push_back(&header);
+        for(auto* control:controls)
+        {
+            if(open)rows.push_back(control);
+            else control->SetVisible(false);
+        }
+    };
+    pair(p.add,p.refresh);
+    rows.push_back(&p.radius);
+    pair(p.paint,p.erase);
+    pair(p.generate,p.cancel);
+    for(size_t i=0;i<p.rows.size();++i)
     {
-        const auto widgets=CollisionWidgets();rows.insert(rows.end(),widgets.begin(),widgets.end());
+        auto& e=*p.rows[i];
+        rows.insert(rows.end(),{&e.label,&e.density});
+        pair(e.collision,e.remove);
+        if(p.collisionEntry==int(i) && SelectedCollision())
+        {
+            const auto controls=CollisionWidgets();
+            rows.insert(rows.end(),controls.begin(),controls.end());
+        }
     }
-    rows.insert(rows.end(),{&p.radius,&p.generate,&p.paint,&p.erase,&p.reproject,&p.cancel,&p.status});return rows;
+    group(p.saved,p.savedOpen,{&p.mixes,&p.mixName,&p.saveMix});
+    group(p.advanced,p.advancedOpen,{&p.seed,&p.spacing,&p.reproject});
+    rows.push_back(&p.status);
+    return rows;
 }
 void StudioRenderPath::RefreshTerrainPropControls()
 {
@@ -377,7 +434,23 @@ void StudioRenderPath::RefreshTerrainPropControls()
     const bool busy=p.staging || p.mutation.IsPending();
     if(!SelectedCollision())for(auto* widget:CollisionWidgets())widget->SetVisible(false);
     for(auto* w:TerrainPropWidgets())w->SetEnabled(enabled&&!busy);
-    p.status.SetEnabled(true);p.cancel.SetEnabled(enabled);
+    const bool ready=enabled && !busy;
+    const bool hasMix=!p.draft.authoring.recipe.mix.entries.empty();
+    p.summary.SetEnabled(true);
+    p.status.SetEnabled(true);
+    p.picker.SetEnabled(ready && !p.choices.empty());
+    p.add.SetEnabled(ready && !p.choices.empty());
+    p.mixes.SetEnabled(ready && !p.draft.authoring.savedMixes.empty());
+    p.saveMix.SetEnabled(ready && hasMix);
+    p.paint.SetEnabled(ready && hasMix);
+    p.generate.SetEnabled(ready && hasMix);
+    p.reproject.SetEnabled(ready && p.placed>0);
+    p.cancel.SetEnabled(enabled && (busy || p.armed || p.pending!=-2));
+    p.cancel.SetText(busy ? "Cancel" : "Stop brush");
+    p.add.SetAccentOutlineStyle(ready && !hasMix && !p.choices.empty());
+    p.paint.SetAccentOutlineStyle(p.armed && p.mode==TerrainPropEditOperation::Paint);
+    p.erase.SetAccentOutlineStyle(p.armed && p.mode==TerrainPropEditOperation::Erase);
+    StyleLabel(p.summary);
     p.refresh.SetEnabled(session_ && session_->Projects().HasProject() && session_->Scenes().GetScene().terrains.GetCount()==1 && !busy);
     // Native AddWidget/global theme can repaint stock labels. Reassert the
     // owned Inspector treatment after those passes, including dynamic rows.
@@ -391,6 +464,10 @@ void StudioRenderPath::SyncTerrainPropPalette(bool force)
         p.lifecycleRevision==session_->Scenes().Revision();
     if(!sameDocument && (p.service || !p.services.empty())){
         if(p.staging)p.staging->cancelled=true;p.mutation.Cancel();p.armed=p.stroke=false;p.pending=-2;p.path.clear();
+        p.advancedOpen=p.savedOpen=false;
+        p.advanced.SetText("+  Advanced");
+        p.saved.SetText("+  Saved mixes");
+        p.placed=0;
         p.service.reset();p.services.clear();p.owner=wi::ecs::INVALID_ENTITY;p.revision.clear();p.collisionEntry=-1;p.reconcileRevision=UINT64_MAX;p.ownerPresentLast=true;
     }
     if(!hasProject)return;
@@ -441,6 +518,8 @@ void StudioRenderPath::SyncTerrainPropPalette(bool force)
         TerrainPropDocument document;std::string error;
         if(!p.service->Read(document,error)){p.status.SetText(error);return;}
         p.draft=std::move(document);p.revision=revision;p.rebuild=true;
+        p.placed=0;
+        for(const auto& page:p.draft.pages)p.placed+=page.placements.size();
         if(p.revision.empty() && p.draft.pages.empty())p.draft.authoring.recipe.candidateStep=4;
     }
     if(p.reload){
@@ -453,7 +532,14 @@ void StudioRenderPath::SyncTerrainPropPalette(bool force)
                     const auto label=std::filesystem::u8path(r.projectRelativePath).stem().u8string();
                     p.choices.emplace_back(r.assetId,label);p.picker.AddItem(label);
                 }
-        if(!p.choices.empty())p.picker.SetSelectedWithoutCallback(0);
+        p.status.SetText(p.choices.empty()
+            ? "Import a static model, then choose Refresh."
+            : p.draft.authoring.recipe.mix.entries.empty()
+                ? "Add a model to paint locally or generate across the terrain."
+                : "Paint locally or generate across the terrain.");
+        if(p.choices.empty())p.picker.AddItem("No models imported");
+        p.picker.SetSelectedWithoutCallback(0);
+        p.rebuild=true;
     }
     reconcile();
 }
@@ -531,7 +617,7 @@ void StudioRenderPath::TickTerrainProps()
                     auto command=service->MakeCommand(job->document,job->expectedRevision);
                     if(command && session_->Commands().Execute(std::move(command))){
                         Props().revision="__refresh__";SyncTerrainPropPalette();RefreshStatus();RefreshHierarchy();
-                        Props().status.SetText("TERRAIN PROPS // APPLIED // One Undo operation");
+                        Props().status.SetText("APPLIED   /   Undo available");
                     }else Props().status.SetText(service->LastError());
                 });
             }
@@ -554,7 +640,9 @@ void StudioRenderPath::TickTerrainProps()
                     profile.collision.shape=TerrainPropShape::None;p.draft.profiles.push_back(profile);
                 }
                 TerrainPropMixEntry entry;entry.profileId=id;entry.minSpacing=p.spacing.GetValue();entries.push_back(entry);p.rebuild=true;
+                p.status.SetText("Paint a patch or generate across the terrain.");
             }
+            else p.status.SetText("Already in the mix. Adjust its density below.");
         } else p.status.SetText("Import a static model, then Refresh Models.");
     }
     if(p.rebuild)RebuildTerrainPropRows();
@@ -596,8 +684,7 @@ bool StudioRenderPath::HandleTerrainProps(const XMFLOAT4& pointer)
     auto& p=Props();
     if(wi::input::Press(wi::input::KEYBOARD_BUTTON_ESCAPE)){
         if(p.staging)p.staging->cancelled=true;p.mutation.Cancel();p.stroke=p.armed=false;p.pending=-2;p.path.clear();
-        p.paint.SetText("PAINT");p.erase.SetText("ERASE");
-        p.status.SetText("TERRAIN PROPS // CANCELLED");
+        p.status.SetText("Brush stopped. Completed strokes are kept.");
     }
     if(!session_ || !p.armed || !terrainWorkspaceActive_ || !vegetationWorkspace_)return false;
     if(p.stroke && wi::input::Release(wi::input::MOUSE_BUTTON_LEFT)){
@@ -631,7 +718,6 @@ namespace renegade::studio
 void StudioRenderPath::DisableTerrainPropBrush()
 {
     if(!palette)return;palette->armed=palette->stroke=false;palette->path.clear();
-    palette->paint.SetText("PAINT");palette->erase.SetText("ERASE");
 }
 // Explicit disposable-project controller proof. No effect without both opt-ins.
 // It exercises the ordinary palette staging, command and document boundaries;

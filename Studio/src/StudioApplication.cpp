@@ -25,6 +25,7 @@
 #include <future>
 #include "PlayerStartFrameCache.h"
 #include "TerrainInspectorEntity.h"
+#include "TerrainBrushGuidance.h"
 #include "../../Tools/night_sky/CloudStudioReplay.h"
 #include "RiverNodeWidthGizmoAxis.h"
 #include "renegade/bridge/CompoundColliderService.h"
@@ -2782,7 +2783,7 @@ namespace renegade::studio
         inspectorPanel_.AddWidget(&createTerrainButton_);
 
         terrainSizeReadout_.Create("Current Terrain Size");
-        terrainSizeReadout_.SetText("CURRENT TERRAIN // 1.25 KM x 1.25 KM");
+        terrainSizeReadout_.SetText("Select terrain to see its size");
         terrainSizeReadout_.SetTooltip(
             "Authored finite terrain size. Expansion preserves every existing chunk.");
         inspectorPanel_.AddWidget(&terrainSizeReadout_);
@@ -2790,7 +2791,7 @@ namespace renegade::studio
         expandTerrainButton_.Create("Expand Terrain");
         expandTerrainButton_.SetText("EXPAND TERRAIN // +1 RING");
         expandTerrainButton_.SetTooltip(
-            "Add one 66 m chunk ring on every side without restarting or erasing sculpting.");
+            "Add one chunk ring on every side without restarting or erasing sculpting.");
         expandTerrainButton_.OnClick([this](const wi::gui::EventArgs&)
         {
             RequestDiagnosticAction(EditorAction::ExpandTerrain);
@@ -2824,27 +2825,27 @@ namespace renegade::studio
             inspectorPanel_.AddWidget(&input);
         };
         createTerrainSlider(terrainChunkScale_, "Terrain Resolution",
-            "VERTEX SPACING (M)",
+            "Grid spacing (m)",
             "Distance between sculptable terrain samples. 1 m is standard; "
             "larger spacing trades local detail for world coverage.",
             TerrainField::ChunkScale, 0.25f, 16.0f, 1575.0f);
         createTerrainSlider(terrainMinimumHeight_, "Terrain Minimum Height",
-            "MIN HEIGHT", "Lowest generated terrain elevation.",
+            "Minimum height (m)", "Lowest generated terrain elevation.",
             TerrainField::MinimumHeight, -2000.0f, 1999.0f, 3999.0f);
         createTerrainSlider(terrainMaximumHeight_, "Terrain Maximum Height",
-            "MAX HEIGHT", "Highest generated terrain elevation.",
+            "Maximum height (m)", "Highest generated terrain elevation.",
             TerrainField::MaximumHeight, -1999.0f, 2000.0f, 3999.0f);
         createTerrainSlider(terrainLowAltitudeBlend_, "Terrain Rock Slope",
-            "ROCK ON SLOPES", "Steepness required before rock appears; lower values put rock on gentler slopes.",
+            "Rock on slopes", "Steepness required before rock appears; lower values put rock on gentler slopes.",
             TerrainField::LowAltitudeBlend, 0.0f, 1.0f, 1000.0f);
         createTerrainSlider(terrainBaseBlend_, "Terrain Low Height",
-            "LOW-GROUND MATERIAL", "How far the low-ground material reaches up from minimum height.",
+            "Low ground", "How far the low-ground material reaches up from minimum height.",
             TerrainField::BaseBlend, 0.0f, 1.0f, 1000.0f);
         createTerrainSlider(terrainSlopeBlend_, "Terrain High Height",
-            "HIGH-GROUND MATERIAL", "How far the high-ground material reaches down from maximum height.",
+            "High ground", "How far the high-ground material reaches down from maximum height.",
             TerrainField::SlopeBlend, 0.0f, 1.0f, 1000.0f);
         createTerrainSlider(terrainLodBias_, "Terrain LOD Bias",
-            "LOD BIAS", "Terrain detail bias; zero is the safe default.",
+            "LOD bias", "Terrain detail bias; zero is the safe default.",
             TerrainField::LodBias, -4.0f, 4.0f, 800.0f);
 
         createSectionLabel(
@@ -2927,10 +2928,10 @@ namespace renegade::studio
 
         createSectionLabel(terrainSculptLabel_, "Terrain Sculpt Section", "SCULPT // VIEWPORT BRUSH");
         terrainSculptMode_.Create("Terrain Sculpt Mode");
-        terrainSculptMode_.AddItem("RAISE", static_cast<std::uint64_t>(bridge::TerrainSculptMode::Raise));
-        terrainSculptMode_.AddItem("LOWER", static_cast<std::uint64_t>(bridge::TerrainSculptMode::Lower));
-        terrainSculptMode_.AddItem("SMOOTH", static_cast<std::uint64_t>(bridge::TerrainSculptMode::Smooth));
-        terrainSculptMode_.AddItem("FLATTEN", static_cast<std::uint64_t>(bridge::TerrainSculptMode::Flatten));
+        terrainSculptMode_.AddItem("Raise", static_cast<std::uint64_t>(bridge::TerrainSculptMode::Raise));
+        terrainSculptMode_.AddItem("Lower", static_cast<std::uint64_t>(bridge::TerrainSculptMode::Lower));
+        terrainSculptMode_.AddItem("Smooth", static_cast<std::uint64_t>(bridge::TerrainSculptMode::Smooth));
+        terrainSculptMode_.AddItem("Flatten", static_cast<std::uint64_t>(bridge::TerrainSculptMode::Flatten));
         terrainSculptMode_.SetTooltip("Choose how dragging the left mouse button changes terrain.");
         terrainSculptMode_.OnSelect([this](const wi::gui::EventArgs& args)
         {
@@ -2955,9 +2956,9 @@ namespace renegade::studio
             {
                 *target = value;
                 std::ostringstream brush;
-                brush << "BRUSH // SIZE " << std::fixed
+                brush << "Radius " << std::fixed
                       << std::setprecision(0) << terrainBrushRadiusValue_
-                      << " // STRENGTH " << std::setprecision(2)
+                      << " m   /   Strength " << std::setprecision(2)
                       << terrainBrushStrengthValue_;
                 terrainBrushReadout_.SetText(brush.str());
             };
@@ -2965,18 +2966,18 @@ namespace renegade::studio
             slider.OnValueCommitted(update);
             inspectorPanel_.AddWidget(&slider);
         };
-        createBrushSlider(terrainBrushRadius_, "Terrain Brush Radius", "BRUSH SIZE",
+        createBrushSlider(terrainBrushRadius_, "Terrain Brush Radius", "Radius (m)",
             "Radius of the brush in world units.", 1.0f, 100.0f, 12.0f, 990.0f, &terrainBrushRadiusValue_);
-        createBrushSlider(terrainBrushStrength_, "Terrain Brush Strength", "STRENGTH",
+        createBrushSlider(terrainBrushStrength_, "Terrain Brush Strength", "Strength",
             "Height change applied while dragging.", 0.05f, 5.0f, 1.0f, 990.0f, &terrainBrushStrengthValue_);
-        createBrushSlider(terrainBrushFalloff_, "Terrain Brush Falloff", "FALLOFF",
+        createBrushSlider(terrainBrushFalloff_, "Terrain Brush Falloff", "Falloff",
             "Zero is soft; one concentrates the effect at the centre.", 0.0f, 1.0f, 0.55f, 1000.0f, &terrainBrushFalloffValue_);
 
         terrainBrushReadout_.Create("Terrain Brush Readout");
         terrainBrushReadout_.SetText("BRUSH // SIZE 12 // STRENGTH 1.00");
         inspectorPanel_.AddWidget(&terrainBrushReadout_);
         terrainStrokeDiagnostic_.Create("Terrain Stroke Diagnostic");
-        terrainStrokeDiagnostic_.SetText("LAST STROKE // READY");
+        terrainStrokeDiagnostic_.SetText("Drag on the ground to sculpt");
         inspectorPanel_.AddWidget(&terrainStrokeDiagnostic_);
 
         CreateZoneControls();
@@ -3008,7 +3009,7 @@ namespace renegade::studio
         });
         inspectorPanel_.AddWidget(&terrainRiverBrushButton_);
         terrainRiverWidth_.Create(1.0f, 50.0f, 8.0f, 490.0f,
-            "River Width", "RIVER WIDTH");
+            "River Width", "River width (m)");
         terrainRiverWidth_.SetTooltip(
             "Total generated river ribbon width in world metres.");
         terrainRiverWidth_.OnValuePreview([this](float value)
@@ -3021,7 +3022,7 @@ namespace renegade::studio
         });
         inspectorPanel_.AddWidget(&terrainRiverWidth_);
         terrainRiverCarveDepth_.Create(0.1f, 3.0f, bridge::DefaultRiverBedDepthMeters, 490.0f,
-            "Riverbed Depth", "BED DEPTH");
+            "Riverbed Depth", "Depth (m)");
         terrainRiverCarveDepth_.SetTooltip(
             "Depth in metres below the river surface. This cannot extend "
             "below the authored terrain's heightmap minimum.");
@@ -3036,10 +3037,10 @@ namespace renegade::studio
         });
         inspectorPanel_.AddWidget(&terrainRiverCarveDepth_);
         terrainRiverCarveBank_.Create(0.5f, 15.0f, bridge::DefaultRiverBankWidthMeters, 490.0f,
-            "Riverbank Width", "BANK WIDTH");
+            "Riverbank Width", "Bank slope width (m)");
         terrainRiverCarveBank_.SetTooltip(
-            "Extra metres beyond the water's edge to blend the riverbed "
-            "back into the existing sculpted terrain.");
+            "Metres of slope inside each bank. Increase to ease sharp edges. "
+            "Narrow sections limit this distance. Committing links or updates the bed.");
         terrainRiverCarveBank_.OnValuePreview([this](float value)
         {
             terrainRiverCarveBankValue_ = value;
@@ -3051,7 +3052,7 @@ namespace renegade::studio
         });
         inspectorPanel_.AddWidget(&terrainRiverCarveBank_);
         terrainRiverFitButton_.Create("Fit Mountain Stream");
-        terrainRiverFitButton_.SetText("FIT MOUNTAIN STREAM + BED");
+        terrainRiverFitButton_.SetText("Fit mountain stream");
         terrainRiverFitButton_.SetTooltip(
             "Explicitly fit a downhill water surface below both banks and link the channel. "
             "Adds editable points; Undo restores the previous river and sculpt. "
@@ -3061,7 +3062,7 @@ namespace renegade::studio
         { QueueSelectedRiverLayer(true, true); });
         inspectorPanel_.AddWidget(&terrainRiverFitButton_);
         terrainRiverReflectionAlignButton_.Create("Align Native Water Reflection");
-        terrainRiverReflectionAlignButton_.SetText("ALIGN WATER REFLECTION (TEST)");
+        terrainRiverReflectionAlignButton_.SetText("Align reflection (test)");
         terrainRiverReflectionAlignButton_.SetTooltip(
             "Optional native-Wicked WATER correction for a near-planar downhill river. "
             "Aligns the root reflection orientation while preserving its existing "
@@ -3073,7 +3074,7 @@ namespace renegade::studio
         { QueueSelectedRiverReflectionAlignment(); });
         inspectorPanel_.AddWidget(&terrainRiverReflectionAlignButton_);
         terrainRiverRockyBedButton_.Create("Paint Rocky Riverbed");
-        terrainRiverRockyBedButton_.SetText("PAINT ROCKY BED (TEST)");
+        terrainRiverRockyBedButton_.SetText("Paint rocky bed (test)");
         terrainRiverRockyBedButton_.SetTooltip(
             "Apply your supplied 2K Rocky Rugged Terrain PBR as a new FIFTH "
             "material layer on the actual carved terrain. This does not "
@@ -3094,8 +3095,25 @@ namespace renegade::studio
         terrainRiverCarveButton_.OnClick([this](const wi::gui::EventArgs&)
         { QueueSelectedRiverLayer(true); });
         inspectorPanel_.AddWidget(&terrainRiverCarveButton_);
+        terrainRiverSoftenButton_.Create("Soften river banks");
+        terrainRiverSoftenButton_.SetText("Soften banks");
+        terrainRiverSoftenButton_.SetTooltip(
+            "Widen the slope of this linked river using the existing terrain grid. "
+            "Tapered sections may need wider river points. Undo restores the previous bed.");
+        terrainRiverSoftenButton_.OnClick([this](const wi::gui::EventArgs&)
+        {
+            if (!session_ || !terrainRiverInspectorLinked_) return;
+            const auto& scene = session_->Scenes().GetScene();
+            const auto* spline = scene.splines.GetComponent(terrainRiverInspectorEntity_);
+            const auto* terrain = scene.terrains.GetComponent(terrainRiverInspectorTerrain_);
+            if (!spline || !terrain || scene.terrains.GetCount() != 1) return;
+            const auto guide = GuideRiverBank(terrain->chunk_scale, spline->width,
+                terrainRiverCarveDepthValue_, terrainRiverCarveBankValue_);
+            if (guide.canSoften) QueueSelectedRiverLayer(true, false, guide.width);
+        });
+        inspectorPanel_.AddWidget(&terrainRiverSoftenButton_);
         terrainRiverUnlinkButton_.Create("Remove Riverbed");
-        terrainRiverUnlinkButton_.SetText("REMOVE BED");
+        terrainRiverUnlinkButton_.SetText("Unlink riverbed");
         terrainRiverUnlinkButton_.SetTooltip(
             "Remove this river's channel and restore the sculpted base beneath it. "
             "The water and other linked channels remain. Undo restores the channel.");
@@ -6725,6 +6743,7 @@ namespace renegade::studio
         setTerrainVisible(terrainRiverCarveDepth_);
         setTerrainVisible(terrainRiverCarveBank_);
         setTerrainVisible(terrainRiverCarveButton_);
+        setTerrainVisible(terrainRiverSoftenButton_);
         setTerrainVisible(terrainRiverRockyBedButton_);
         setTerrainVisible(terrainRiverUnlinkButton_);
         setTerrainVisible(terrainRiverExtendFloorButton_);
@@ -6904,7 +6923,7 @@ namespace renegade::studio
             const auto* name =
                 session_->Scenes().GetScene().names.GetComponent(entity);
             SetInspectorHeading(
-                (terrainWorkspaceActive_ && vegetationWorkspace_ ? "VEGETATION // " : "TERRAIN // ") +
+                (terrainWorkspaceActive_ && vegetationWorkspace_ ? "Vegetation   /   " : "Terrain   /   ") +
                 (multiple ? std::to_string(session_->Selection().Entities().size())+" OBJECTS" :
                     name != nullptr && !name->name.empty()
                     ? name->name
@@ -6914,10 +6933,12 @@ namespace renegade::studio
                 state.visibleChunkRadius,
                 state.chunkScale) / 1000.0f;
             std::ostringstream terrainSize;
-            terrainSize << "CURRENT TERRAIN // " << std::fixed
+            terrainSize << std::fixed
                         << std::setprecision(2) << terrainWidthKm
-                        << " KM x " << terrainWidthKm << " KM";
+                        << " km wide   /   " << state.chunkScale << " m grid";
             terrainSizeReadout_.SetText(terrainSize.str());
+            terrainSizeReadout_.SetTooltip("CURRENT TERRAIN // " + terrainSize.str() +
+                ". Expansion preserves existing chunks.");
             expandTerrainButton_.SetEnabled(
                 !state.centerToCamera && !state.removeDistantChunks &&
                 state.visibleChunkRadius < bridge::MaximumTerrainChunkRadius);
@@ -6947,8 +6968,8 @@ namespace renegade::studio
             }
             terrainMaterialPreset_.SetSelectedWithoutCallback(materialPreset);
             std::ostringstream brush;
-            brush << "BRUSH // SIZE " << std::fixed << std::setprecision(0)
-                  << terrainBrushRadiusValue_ << " // STRENGTH "
+            brush << "Radius " << std::fixed << std::setprecision(0)
+                  << terrainBrushRadiusValue_ << " m   /   Strength "
                   << std::setprecision(2) << terrainBrushStrengthValue_;
             terrainBrushReadout_.SetText(brush.str());
             SyncGizmoSelection();
@@ -7005,7 +7026,7 @@ namespace renegade::studio
             if (!hasLight)
             {
                 SetInspectorHeading(terrainWorkspaceActive_
-                    ? "TERRAIN // CREATE OR EDIT LANDSCAPE"
+                    ? "Terrain"
                     : "TRANSFORM // SELECT AN ENTITY");
             }
             translationX_.SetValue(0.0f);
@@ -9219,26 +9240,23 @@ void StudioRenderPath::QueueSelectedRiverFlow(const int operation, const float r
     });
 }
 
-void StudioRenderPath::QueueSelectedRiverLayer(const bool enabled, const bool mountainFit)
+void StudioRenderPath::QueueSelectedRiverLayer(const bool enabled, const bool mountainFit, const float suggestedBank)
 {
     if (!session_ || testLevelRuntime_.IsActive() || projectHubVisible_ ||
         environmentWorkspaceActive_ || renderWorkspaceActive_) return;
     auto& scene=session_->Scenes().GetScene();
-    auto river=session_->Selection().SelectedEntity();
-    if (!scene.splines.Contains(river))
-        for (std::size_t i=0;i<scene.splines.GetCount();++i)
-            if (scene.Entity_IsDescendant(river,scene.splines.GetEntity(i)))
-            { river=scene.splines.GetEntity(i);break; }
-    const auto* water=scene.materials.GetComponent(river);
-    if (!scene.splines.Contains(river) || !water || water->shaderType !=
-        wi::scene::MaterialComponent::SHADERTYPE_WATER || scene.terrains.GetCount()!=1)
+    const auto river=InspectorRiver(scene,session_->Selection().SelectedEntity());
+    if (river==wi::ecs::INVALID_ENTITY || scene.terrains.GetCount()!=1)
     {
         studioChrome_.SetStatusText("CHANNEL // Select a river or one of its points; one terrain is required");
         return;
     }
     const auto terrainID=scene.terrains.GetEntity(0);
     const auto revision=session_->Scenes().Revision();
-    const float depth=terrainRiverCarveDepthValue_,bank=terrainRiverCarveBankValue_;
+    if (suggestedBank > 0 && (river != terrainRiverInspectorEntity_ ||
+        terrainID != terrainRiverInspectorTerrain_)) return;
+    const float depth=terrainRiverCarveDepthValue_;
+    const float bank=suggestedBank > 0 ? suggestedBank : terrainRiverCarveBankValue_;
     wi::eventhandler::Subscribe_Once(wi::eventhandler::EVENT_THREAD_SAFE_POINT,
         [this,river,terrainID,revision,depth,bank,enabled,mountainFit](std::uint64_t)
     {
@@ -9286,6 +9304,7 @@ void StudioRenderPath::QueueSelectedRiverLayer(const bool enabled, const bool mo
             return;
         }
         terrainRiverStatus_.SetText(enabled ? "CHANNEL // LINKED // UNDO READY" : "CHANNEL // REMOVED // UNDO READY");
+        QueueInspectorRefresh();
         RefreshStatus();
         studioChrome_.SetStatusText(enabled
             ? "CHANNEL LINKED // Move spline points to reshape it; manual sculpting preserves the base"
@@ -10365,11 +10384,11 @@ bool StudioRenderPath::HandleCameraSceneIcons(
                         std::chrono::milliseconds>(
                             std::chrono::steady_clock::now() - finishStarted);
                     terrainStrokeDiagnostic_.SetText(
-                        "LAST STROKE // " +
+                        "Last stroke    " +
                         std::to_string(affectedChunks) +
-                        " TILES // " +
+                        " tiles    /    " +
                         std::to_string(elapsed.count()) +
-                        " MS");
+                        " ms");
                     RefreshStatus();
                 }
                 return;

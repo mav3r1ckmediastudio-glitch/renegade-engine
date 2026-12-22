@@ -1,37 +1,38 @@
-# Dialogue editor candidate — 15 November 2026
+# Dialogue Editor
 
-Base: main `7093cf4`. Isolated branch: `feature/dialogue-editor-20261115`.
-This is an unmerged implementation candidate. Windows Release, native editor,
-Test Game dialogue and standalone save/load evidence is recorded for code
-`4122820` in [the native review receipt](evidence/dialogue-editor/README.md).
-Independent acceptance remains open. The Test Game save issue was fixed and
-verified separately at `63cc73d`; the receipt preserves both revisions.
+The 22 December Studio update keeps conversation data, display assignments and
+the in-game renderer compatible. For the original November review, see the
+[native review receipt](evidence/dialogue-editor/README.md).
 
 ## Creator workflow
 
-Open **Add > Dialogue Editor**. Three numbered sections show the complete workflow:
+Open **Add > Dialogue Editor**. The outline and the selected line share the top
+of the editor. The player preview sits below them. Save and NPC assignment stay
+in the footer.
 
-1. **Write the conversation**: select a line to edit it, add player replies, then
-   select a reply and **Add response** to write and connect the NPC's answer.
-   Reply rows show their destination or explicitly say that they end the conversation.
-   New creates a single text-only opening line; the existing Gate Guard is an example.
-   An unused NPC line is connected by selecting a reply and choosing that line in
-   **Continue to**. The basic example's choices have fixed responses: no hidden
-   permit flag changes the route of another sample reply.
-2. **Try the replies**: click choices in the preview. An ended or stopped branch
-   keeps a visible end card and Restart button instead of leaving an empty panel.
-3. **Attach to an NPC**: choose an NPC or scene object in the editor's object list.
-   **Save & attach** saves the conversation, assigns it and saves the current level.
-   **Test in game** performs those same saves and starts the normal Test Game.
-   Approach the chosen NPC within three metres and press Interact (E by default).
-   The level must have been saved once before this launch action is enabled.
+1. **Write a conversation.** In an empty project try the Gate Guard example or
+   press **New** for a blank conversation. You can replace the untouched example
+   immediately. Save or discard your own changes before switching. Choose a
+   spoken line and add a player reply. Select the reply and use **Add response**
+   to create the next NPC line, or pick an existing line in **Continue to**.
+2. **Find a line.** Enter a speaker name or part of a line or reply in **Find**.
+   Enter or **Next** moves to a match, opening any folded parents. Repeat to
+   cycle through the outline. Open Advanced to search the extra rule rows.
+3. **Try the replies.** Choose a reply in **Live preview**. When a branch ends,
+   choose **Restart** to take a different route. The voice controls belong to
+   the selected NPC line. Leave a line unvoiced for text-only dialogue.
+4. **Attach to an NPC.** Pick an NPC or scene object beside **Save**.
+   **Save & attach** saves the conversation, assigns it and saves this level.
+   **Test in game** performs the same saves and launches Test Game. Save the
+   level once to enable this action. Approach within three metres of the NPC
+   and press Interact (E by default).
 
 Tools and fields provide hover tooltips. Buttons have distinct hover, pressed
 and disabled appearance; activation follows one mouse-release gesture. No script
 is needed for ordinary lines and replies. Assignment uses normal scene Undo/Redo.
 Conversation edits use their own bounded Undo/Redo and explicit Save/Discard.
 
-**Advanced** reveals outcomes, conditions, actions and one-time replies in the
+**Advanced** starts closed on each fresh visit. It reveals outcomes, conditions, actions and one-time replies in the
 same script workspace. Enabling it expands the reply branches and, when an NPC
 line with replies is selected, selects its first reply so the actual rule controls
 appear immediately. Select an outcome to edit its actions. A line with no replies

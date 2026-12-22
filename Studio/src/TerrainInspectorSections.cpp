@@ -1,4 +1,9 @@
 #include "StudioApplication.h"
+#include "TerrainBrushGuidance.h"
+#include "TerrainInspectorEntity.h"
+#include "StudioTheme.h"
+#include <iomanip>
+#include <sstream>
 #include "InspectorSectionFramework.h"
 #include "renegade/bridge/RiverTerrainLayerService.h"
 #include "renegade/bridge/RiverWaterwayService.h"
@@ -10,9 +15,9 @@ namespace renegade::studio
 namespace
 {
     constexpr int TerrainParents[16]={-1,0,0,-1,-1,4,4,4,4,4,4,-1,11,11,11,-1};
-    constexpr const char* TerrainTitles[16]={"TERRAIN","SIZE & HEIGHT RANGE","SCULPTING","TERRAIN PAINTING",
-        "RIVERS","PAINTING","RIVERBED & BANKS","FLOW & DIRECTION","WATER COLOUR & CLARITY","WATERFALLS","ADVANCED",
-        "GRASS","PAINTING","APPEARANCE","SIMULATION & DETAIL","TERRAIN PROPS"};
+    constexpr const char* TerrainTitles[16]={"Terrain","Size & height range","Sculpt","Ground painting",
+        "Rivers","Draw river","Riverbed & banks","Flow & direction","Water colour & clarity","Waterfalls","Advanced",
+        "Grass","Paint grass","Appearance","Simulation & detail","Terrain props"};
     void Place(wi::gui::Widget& widget,float x,float y,float width,float height=28)
     {widget.SetPos(XMFLOAT2(x,y));widget.SetSize(XMFLOAT2(std::max(1.f,width),height));}
 }
@@ -20,26 +25,25 @@ void StudioRenderPath::LayoutTerrainSections()
 {
     const bool active=session_ && terrainWorkspaceActive_ && !renderWorkspaceActive_ && !projectHubVisible_;
     const bool hasTerrain=active && session_->Scenes().GetScene().terrains.GetCount()>0;
-    wi::ecs::Entity selectedRiver = wi::ecs::INVALID_ENTITY;
-    if(session_)
-    {
-        const auto& scene=session_->Scenes().GetScene();
-        const auto selected=session_->Selection().SelectedEntity();
-        for(std::size_t i=0;i<scene.splines.GetCount();++i)
-        {
-            const auto root=scene.splines.GetEntity(i);
-            const auto* water=scene.materials.GetComponent(root);
-            if(water && water->shaderType==wi::scene::MaterialComponent::SHADERTYPE_WATER &&
-                (root==selected || scene.Entity_IsDescendant(selected,root)))
-            { selectedRiver=root; break; }
-        }
-    }
+    const auto selectedRiver = session_ ? InspectorRiver(session_->Scenes().GetScene(),
+        session_->Selection().SelectedEntity()) : wi::ecs::INVALID_ENTITY;
     // SELECT exposes the properties of the selected river directly. Terrain
     // continues to show all creation/painting tools and retains its own folds.
     const bool selectedMode=session_ && selectedRiver!=wi::ecs::INVALID_ENTITY &&
         !terrainWorkspaceActive_ && !environmentWorkspaceActive_ &&
         !renderWorkspaceActive_ && !projectHubVisible_;
     selectedRiverInspectorActive_=selectedMode;
+    if(active || selectedMode)
+    {
+        for(auto* label:{&terrainRiverStatus_,&terrainSizeReadout_,&terrainBrushReadout_,&terrainStrokeDiagnostic_})
+        {
+            label->font.params.size=12;
+            label->font.params.bolden=.05f;
+            label->font.params.color=theme::Muted;
+            label->SetWrapEnabled(true);
+            label->SetColor(theme::Idle);
+        }
+    }
     const float width=ui::InspectorContentWidth(inspectorPanel_.GetSize().x,inspectorPanel_.GetControlSize());
     std::array<std::vector<wi::gui::Widget*>,16> rows;
     rows[1]={&terrainSizeReadout_,&expandTerrainButton_,&terrainChunkScale_,&terrainMinimumHeight_,&terrainMaximumHeight_,&terrainLodBias_};
@@ -48,7 +52,9 @@ void StudioRenderPath::LayoutTerrainSections()
     auto ground=GroundPaintWidgets();rows[3].insert(rows[3].begin(),ground.begin(),ground.end());
     rows[4]={&terrainRiverStatus_};
     rows[5]={&terrainRiverBrushButton_,&terrainRiverWidth_};
-    rows[6]={&terrainRiverFitButton_,&terrainRiverReflectionAlignButton_,&terrainRiverRockyBedButton_,&terrainRiverCarveDepth_,&terrainRiverCarveBank_,&terrainRiverCarveButton_,&terrainRiverUnlinkButton_};
+    rows[6]={&terrainRiverCarveDepth_, &terrainRiverCarveBank_, &terrainRiverCarveButton_,
+        &terrainRiverSoftenButton_, &terrainRiverUnlinkButton_, &terrainRiverFitButton_,
+        &terrainRiverRockyBedButton_, &terrainRiverReflectionAlignButton_};
     if(selectedMode) rows[6].insert(rows[6].begin(),&terrainRiverStatus_);
     rows[7]={&terrainRiverFlowDirection_,&terrainRiverFlowSpeed_,&terrainRiverFlowSlowerButton_,&terrainRiverFlowFasterButton_,&terrainRiverFlowReverseButton_};
     SyncRiverFlowV2(selectedRiver);
@@ -72,7 +78,8 @@ void StudioRenderPath::LayoutTerrainSections()
     rows[8]={&terrainRiverAppearance_[0],&terrainRiverAppearance_[1],&terrainRiverAppearance_[2],&terrainRiverAppearance_[3],&terrainRiverFogDensity_,&terrainRiverAppearance_[4]};
     rows[9]={&addWaterfallButton_};
     rows[10]={&terrainRiverExtendFloorButton_};
-    rows[15]=TerrainPropWidgets();
+    std::vector<std::size_t> pairedRows;
+    rows[15]=TerrainPropWidgets(&pairedRows);
     rows[11]=TerrainVegetationWidgets(3);rows[12]=TerrainVegetationWidgets(0);rows[13]=TerrainVegetationWidgets(1);rows[14]=TerrainVegetationWidgets(2);
     // Keep the per-river material controls synchronized with whichever water
     // spline or child control point is selected. Do not fight an active drag.
@@ -93,10 +100,7 @@ void StudioRenderPath::LayoutTerrainSections()
         const bool syncWater=selectedRiver!=terrainRiverInspectorEntity_ ||
             terrainEntity!=terrainRiverInspectorTerrain_ ||
             undoCount!=terrainRiverInspectorUndoCount_ || redoCount!=terrainRiverInspectorRedoCount_;
-        if(selectedRiver!=terrainRiverInspectorEntity_ ||
-            terrainEntity!=terrainRiverInspectorTerrain_ ||
-            undoCount!=terrainRiverInspectorUndoCount_ ||
-            redoCount!=terrainRiverInspectorRedoCount_)
+        if(syncWater)
         {
             terrainRiverInspectorEntity_=selectedRiver;
             terrainRiverInspectorTerrain_=terrainEntity;
@@ -124,13 +128,32 @@ void StudioRenderPath::LayoutTerrainSections()
                     terrainRiverCarveBank_.SetValue(settings.bankWidthMeters);
                 }
             }
-            terrainRiverStatus_.SetText(!isRiver ? "CHANNEL // SELECT A RIVER"
-                : terrainEntity==wi::ecs::INVALID_ENTITY ? "CHANNEL // REQUIRE ONE TERRAIN"
-                : !valid ? "CHANNEL // INVALID LAYER METADATA"
-                : settings.linked ? "CHANNEL // LINKED TO TERRAIN"
-                : "CHANNEL // NOT LINKED // BASE SCULPT SAFE");
+            terrainRiverStatus_.SetText(!isRiver ? "Select a river to edit its banks"
+                : terrainEntity==wi::ecs::INVALID_ENTITY ? "One terrain is required"
+                : !valid ? "Could not read the riverbed"
+                : settings.linked ? "Riverbed linked   /   Undo ready"
+                : "Link a bed to carve the terrain");
+            terrainRiverStatus_.SetTooltip(error);
         }
         const bool editableBed=isRiver && terrainRiverInspectorMetadataValid_;
+        BankGuide guide;
+        if (editableBed && terrainRiverInspectorLinked_)
+        {
+            if (const auto* spline = scene.splines.GetComponent(selectedRiver))
+                guide = GuideRiverBank(scene.terrains[0].chunk_scale, spline->width,
+                    terrainRiverCarveDepthValue_, terrainRiverCarveBankValue_);
+        }
+        terrainRiverSoftenButton_.SetEnabled(guide.canSoften);
+        terrainRiverSoftenButton_.SetAccentOutlineStyle(guide.canSoften);
+        if (guide.canSoften)
+        {
+            std::ostringstream caption;
+            caption << "Soften banks to " << std::fixed << std::setprecision(2) << guide.width << " m";
+            terrainRiverSoftenButton_.SetText(caption.str());
+        }
+        else
+            terrainRiverSoftenButton_.SetText(guide.narrow ? "Widen river for softer banks" :
+                terrainRiverInspectorLinked_ ? "Banks at suggested width" : "Link bed to soften banks");
         terrainRiverCarveDepth_.SetEnabled(editableBed);
         terrainRiverCarveBank_.SetEnabled(editableBed);
         terrainRiverCarveButton_.SetEnabled(editableBed);
@@ -138,9 +161,9 @@ void StudioRenderPath::LayoutTerrainSections()
         terrainRiverReflectionAlignButton_.SetEnabled(isRiver);
         terrainRiverRockyBedButton_.SetEnabled(editableBed && terrainRiverInspectorLinked_);
         terrainRiverRockyBedButton_.SetText(terrainRiverInspectorLinked_
-            ? "PAINT ROCKY BED (TEST)" : "LINK RIVERBED BEFORE PAINTING");
+            ? "Paint rocky bed (test)" : "Link bed to paint rocks");
         terrainRiverUnlinkButton_.SetEnabled(editableBed && terrainRiverInspectorLinked_);
-        terrainRiverCarveButton_.SetText(terrainRiverInspectorLinked_ ? "UPDATE LINKED BED" : "LINK RIVERBED");
+        terrainRiverCarveButton_.SetText(terrainRiverInspectorLinked_ ? "Update linked bed" : "Link riverbed");
         for(auto& slider:terrainRiverAppearance_)slider.SetEnabled(isRiver);
         terrainRiverFogDensity_.SetEnabled(isRiver);
         for(auto* button:{&terrainRiverFlowSlowerButton_,&terrainRiverFlowFasterButton_,&terrainRiverFlowReverseButton_})
@@ -260,10 +283,19 @@ void StudioRenderPath::LayoutTerrainSections()
             y+=8;
             continue;
         }
-        size_t tile=0;
-        for(auto* widget:rows[i])
+        size_t tile=0, pair=0;
+        for(std::size_t row=0;row<rows[i].size();++row)
         {
-            widget->SetVisible(true);
+            auto* widget=rows[i][row];
+            if (i==15 && pair<pairedRows.size() && row==pairedRows[pair])
+            {
+                const float half=(width-30)/2;
+                Place(*widget,36,y,half);
+                Place(*rows[i][++row],42+half,y,half);
+                ++pair;
+                y+=34;
+                continue;
+            }
             if (std::string_view(widget->GetWidgetTypeName())=="GrassThumbnail" || std::string_view(widget->GetWidgetTypeName())=="GroundThumbnail")
             {
                 const float tileWidth=(width-24-18)/4;
@@ -276,6 +308,7 @@ void StudioRenderPath::LayoutTerrainSections()
             const float height=(widget==&riverFlowStatus_||widget==&terrainRiverStatus_||widget==&terrainStrokeDiagnostic_||i==11)?40.f:(i==15 && widget==rows[15].back()?54.f:28.f);
             Place(*widget,36,y,width-24,height);y+=height+6;
         }
+        if(tile%4)y+=64;
         if(!rows[i].empty())y+=4;
     }
     if(active || selectedMode)
