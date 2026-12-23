@@ -1,5 +1,5 @@
 #include "renegade/bridge/GroundPaint.h"
-#include "renegade/bridge/VegetationService.h"
+#include "renegade/bridge/StockGrassBrush.h"
 
 #include <algorithm>
 #include <cmath>
@@ -33,6 +33,17 @@ namespace
         return (fs::u8path(wi::helper::GetCurrentPath()) /
                 "Content" / "terrain")
             .lexically_normal();
+    }
+
+    void BindBundledGrassTexture(wi::scene::MaterialComponent& material, const std::string& path)
+    {
+        constexpr auto map = wi::scene::MaterialComponent::BASECOLORMAP;
+        auto& slot = material.textures[map];
+        slot.name = path;
+        slot.resource = {};
+        if (wi::graphics::GetDevice() != nullptr)
+            slot.resource = wi::resourcemanager::Load(path, material.GetTextureSlotResourceFlags(map));
+        material.SetDirty();
     }
 
     struct StockGrassStyle
@@ -529,6 +540,17 @@ namespace
 
 namespace renegade::bridge
 {
+    StockGrassPreview GetStockGrassPreview(StockGrassPreset preset)
+    {
+        const auto index = static_cast<unsigned>(preset);
+        if (index >= StockPlantStyles.size()) return {};
+        const auto& style = StockPlantStyles[index];
+        // Full and Very Full share artwork. Show different tufts from the sheet.
+        const auto& rect = style.crops[preset == StockGrassPreset::MeadowVeryFull ? 1 : 0];
+        return {(BundledGrassRoot() / "foliage" / "Presets" / style.source).generic_u8string(),
+            {float(rect[0]), float(rect[1]), float(rect[2]-rect[0]), float(rect[3]-rect[1])}};
+    }
+
     bool BuildStockGrassAtlas(const fs::path& project, StockGrassPreset preset,
         GrassAtlas& atlas, std::string& error)
     {
@@ -625,10 +647,18 @@ namespace renegade::bridge
         {
             auto& slot = material.textures[
                 wi::scene::MaterialComponent::BASECOLORMAP];
-            slot.name = texturePath;
-            slot.resource = wi::resourcemanager::Load(texturePath);
-            material.SetDirty();
-            material.CreateRenderData();
+            // The bundled image is a fallback. Replacing a resolved grass
+            // atlas here also removes its last reference on the next save.
+            // A failed DDS load can leave a resource handle with no GPU texture.
+            if (slot.resource.IsValid() &&
+                (wi::graphics::GetDevice() == nullptr || slot.resource.GetTexture().IsValid()))
+                return;
+            const auto path = fs::u8path(slot.name);
+            const bool legacyStock = path.filename() == "grassparticle.dds" &&
+                (!path.has_parent_path() || (path.parent_path().filename() == "terrain" &&
+                    path.parent_path().parent_path().filename() == "Content"));
+            if (slot.name.empty() || path.filename() == "grassparticle.png" || legacyStock)
+                BindBundledGrassTexture(material, texturePath);
         };
 
         for (std::size_t index = 0;
@@ -721,6 +751,9 @@ namespace renegade::bridge
         terrain.grass_properties.indices.clear();
         terrain.grass_properties.strandCount = 0;
         terrain.grass_material = *sourceMaterial;
+        // grass.wiscene embeds a DDS, but external-reference scene saves do
+        // not copy it. Bind the deployed PNG before cloning any chunk materials.
+        BindBundledGrassTexture(terrain.grass_material, texturePath.generic_u8string());
 
         if (terrain.grassEntity == wi::ecs::INVALID_ENTITY)
             terrain.grassEntity = wi::ecs::CreateEntity();
@@ -802,15 +835,16 @@ namespace renegade::bridge
         entity = wi::ecs::INVALID_ENTITY;
     }
 
-    VegetationPaintResult PaintWickedVegetation(
+    static VegetationPaintResult PaintBrush(
         wi::scene::Scene& scene,
         wi::terrain::Terrain& terrain,
         const XMFLOAT3& center,
         const float radius,
         const VegetationBrushMode mode,
         VegetationStrokeState* beforeState,
-        const GrassAtlas& atlas)
+        const GrassAtlas* plants, std::size_t plantCount)
     {
+        const auto& atlas = plants[0];
         VegetationStrokeState local;
         auto& stroke = beforeState ? *beforeState : local;
         VegetationPaintResult result;
@@ -820,10 +854,23 @@ namespace renegade::bridge
             return result;
         }
 
-        if (!stroke.indexed && mode == VegetationBrushMode::Paint &&
-            (atlas.frames > 64 || (atlas.frames && (atlas.path.empty() || !wi::helper::FileExists(atlas.path)))))
-        { result.error="Invalid grass palette atlas."; return result; }
-        const bool independent=mode==VegetationBrushMode::Paint && atlas.frames==6 && IndependentStockStyle(atlas.path);
+        const bool independent = mode == VegetationBrushMode::Paint &&
+            atlas.frames == 6 && IndependentStockStyle(atlas.path);
+        // Validate the whole selection before changing the first mask. Custom
+        // mixes remain one atlas and keep their existing replacement semantics.
+        if (!stroke.indexed && mode == VegetationBrushMode::Paint)
+        {
+            for (std::size_t i = 0; i < plantCount; ++i)
+            {
+                const auto& plant = plants[i];
+                if (plant.frames > 64 || (plant.frames &&
+                    (plant.path.empty() || !wi::helper::FileExists(plant.path))))
+                {
+                    result.error = "Invalid grass palette atlas.";
+                    return result;
+                }
+            }
+        }
         IndexLayers(scene,stroke);
         SynchronizeWickedVegetation(scene, terrain);
         const float brushRadius = std::clamp(radius, 0.5f, 250.0f);
@@ -894,26 +941,39 @@ namespace renegade::bridge
 
             if (footprint.empty()) continue;
             auto& layers = stroke.layers[chunk.entity];
-            wi::ecs::Entity selected = wi::ecs::INVALID_ENTITY;
-            if (mode == VegetationBrushMode::Paint && atlas.frames)
+            const auto previous = result.affectedVertices;
+            // StrokeSamples advances lastCenter. Compute it and the chunk
+            // footprint only once so every plant bridges fast cursor motion.
+            auto findOrCreate = [&](const GrassAtlas& plant)
             {
-                for (auto entity: layers)
+                const auto file = fs::u8path(plant.path).filename();
+                for (auto entity : layers)
                 {
-                    auto existing = LayerAtlas(scene,entity);
-                    if (existing.frames == atlas.frames &&
-                        fs::u8path(existing.path).filename() == fs::u8path(atlas.path).filename())
-                    { selected=entity; break; }
+                    const auto existing = LayerAtlas(scene, entity);
+                    if (existing.frames == plant.frames && fs::u8path(existing.path).filename() == file)
+                        return entity;
                 }
-                if (selected==wi::ecs::INVALID_ENTITY)
+                const auto entity = wi::ecs::CreateEntity();
+                CreateLayer(scene, terrain, chunk.entity, entity, plant, mesh->vertex_positions.size());
+                layers.push_back(entity);
+                return entity;
+            };
+            if (independent)
+            {
+                for (std::size_t i = 0; i < plantCount; ++i)
                 {
-                    selected=wi::ecs::CreateEntity();
-                    CreateLayer(scene,terrain,chunk.entity,selected,atlas,mesh->vertex_positions.size());
-                    layers.push_back(selected);
+                    const auto layer = findOrCreate(plants[i]);
+                    PaintLayer(scene, terrain, chunk, *mesh, stroke, layer, footprint, 1.f, result);
                 }
             }
-            const auto previous = result.affectedVertices;
-            for (auto entity: layers)
-                if(!independent || entity==selected) PaintLayer(scene,terrain,chunk,*mesh,stroke,entity,footprint,entity==selected ? 1.f : 0.f,result);
+            else
+            {
+                const auto selected = mode == VegetationBrushMode::Paint && atlas.frames
+                    ? findOrCreate(atlas) : wi::ecs::INVALID_ENTITY;
+                for (auto entity : layers)
+                    PaintLayer(scene, terrain, chunk, *mesh, stroke, entity,
+                        footprint, entity == selected ? 1.f : 0.f, result);
+            }
             if (changedVertices.empty() && result.affectedVertices!=previous) ++result.affectedChunks;
             if (changedVertices.empty())
                 continue;
@@ -930,6 +990,35 @@ namespace renegade::bridge
             result.affectedVertices += changedVertices.size();
         }
         return result;
+    }
+
+    VegetationPaintResult PaintWickedVegetation(
+        wi::scene::Scene& scene, wi::terrain::Terrain& terrain,
+        const XMFLOAT3& center, float radius, VegetationBrushMode mode,
+        VegetationStrokeState* beforeState, const GrassAtlas& atlas)
+    {
+        return PaintBrush(scene, terrain, center, radius, mode, beforeState, &atlas, 1);
+    }
+
+    VegetationPaintResult PaintWickedVegetationMix(
+        wi::scene::Scene& scene, wi::terrain::Terrain& terrain,
+        const XMFLOAT3& center, float radius, VegetationStrokeState& stroke,
+        const std::vector<GrassAtlas>& plants)
+    {
+        VegetationPaintResult invalid;
+        invalid.error = "Choose one or more distinct stock plants.";
+        if (plants.empty() || plants.size() > StockPlantStyles.size()) return invalid;
+        std::array<bool, StockGrassPresetCount> seen{};
+        for (const auto& plant : plants)
+        {
+            const auto* style = plant.frames == 6 ? IndependentStockStyle(plant.path) : nullptr;
+            if (!style) return invalid;
+            const auto index = static_cast<std::size_t>(style - StockPlantStyles.data());
+            if (seen[index]) return invalid;
+            seen[index] = true;
+        }
+        return PaintBrush(scene, terrain, center, radius, VegetationBrushMode::Paint,
+            &stroke, plants.data(), plants.size());
     }
 
     void FinalizeWickedVegetationStroke(

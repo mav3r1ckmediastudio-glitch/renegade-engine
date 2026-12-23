@@ -37,16 +37,19 @@ endforeach()
 
 # Keep the empty provider refresh callback explicitly typed. Bare {} is
 # ambiguous to MSVC when passed through std::make_shared's parameter pack.
-# S1B now uses SetExpanded through the Studio disclosure policy rather than
-# requiring ToggleExpanded; the framework still owns section state and layout.
+# S1B uses the registry without loading or updating saved section defaults.
+string(FIND "${migration_text}" "SetPreferenceStore(" store)
+if(NOT store EQUAL -1)
+    message(FATAL_ERROR "Inspector selection must use transient disclosure")
+endif()
 foreach(token IN ITEMS
     "MakeSection(\"transform\""
     "MakeSection(\"rendering\""
     "MakeSection(\"materials\""
-    "ProjectInspectorSectionPreferenceStore"
+    "SetAllExpanded(expanded)"
     "LayoutVisibleSections"
     "RefreshVisibleSections"
-    "SetExpanded"
+    "ToggleExpanded(sectionId)"
     "LayoutMaterialInspector"
     "InspectObjectParticipation"
     "CallbackInspectorSectionProvider::RefreshFn{}")

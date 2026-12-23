@@ -26,8 +26,13 @@ using FlashTimes=std::map<std::string,std::map<std::string,float>>;
 FlashTimes flashTimes;
 json barrelEffects=json::object();
 int flashStyle=0;
+// A missing preference preserves legacy multi-cue weapons until a new shot is authored.
+std::optional<bool> onlyFiredBarrels;
+void defaultFlashRouting(){
+    if(!onlyFiredBarrels.has_value())onlyFiredBarrels=flashTimes.size()<=1;
+}
 struct MarkerEdit {
-    json firing;
+    json firing,alternate;
     json effects;
     FlashTimes flash;
     int style;
@@ -37,9 +42,15 @@ struct MarkerEdit {
     std::optional<SpawnPoint> casing;
     int selected;
     bool fit;
+    std::string sound;
+    std::map<std::string,std::vector<std::pair<float,std::string>>> audio;
+    bool automatic,loop;
+    bridge::FirearmSettings ammo;
+    bool editedAmmo;
+    std::optional<bool> flashRouting;
 };
 std::vector<MarkerEdit> markerUndo,markerRedo;
-MarkerEdit markerState() const {return {firingDraft,barrelEffects,flashTimes,flashStyle,flashTexture,points,spawnPoints,casingSocket,selectedSpawn,hasFit};}
+MarkerEdit markerState() const {return {firingDraft,altDraft,barrelEffects,flashTimes,flashStyle,flashTexture,points,spawnPoints,casingSocket,selectedSpawn,hasFit,shotSound,audioCues,automaticFire,loopShotSound,magazine,magazineEdited,onlyFiredBarrels};}
 void rememberMarkers(){
     markerUndo.push_back(markerState());
     if(markerUndo.size()>100)markerUndo.erase(markerUndo.begin());
@@ -50,9 +61,14 @@ SpawnPoint* selectedSocket(){
     if(selectedSpawn==casingSelection && casingSocket)return &*casingSocket;
     return hasSelectedSpawn()?&spawnPoints[selectedSpawn]:nullptr;
 }
+static std::string muzzleLabel(const std::string& name){
+    if(name.rfind("PSP ",0)==0 && name.size()>4 && name.find_first_not_of("0123456789",4)==std::string::npos)
+        return "Muzzle "+name.substr(4);
+    return name;
+}
 void refreshMarkerList(){
     spawnList.ClearItems();
-    for(const auto& s:spawnPoints)spawnList.AddItem(s.name);
+    for(const auto& s:spawnPoints)spawnList.AddItem(muzzleLabel(s.name));
     if(hasSelectedSpawn()){
         spawnList.SetSelectedWithoutCallback(selectedSpawn);
         spawnName.SetValue(spawnPoints[selectedSpawn].name);
@@ -81,8 +97,11 @@ void undoMarker(bool redo){
     auto& from=redo?markerRedo:markerUndo;auto& to=redo?markerUndo:markerRedo;
     if(from.empty()||draggingFit)return;
     to.push_back(markerState());auto state=std::move(from.back());from.pop_back();
-    firingDraft=std::move(state.firing);barrelEffects=std::move(state.effects);resetFlashTexture(std::move(state.texture));flashTimes=std::move(state.flash);flashStyle=state.style;
+    firingDraft=std::move(state.firing);altDraft=std::move(state.alternate);barrelEffects=std::move(state.effects);flashStyle=state.style;resetFlashTexture(std::move(state.texture));flashTimes=std::move(state.flash);
+    setShotSound(std::move(state.sound));audioCues=std::move(state.audio);listedClip.clear();
+    automaticFire=state.automatic;loopShotSound=state.loop;magazine=state.ammo;magazineEdited=state.editedAmmo;onlyFiredBarrels=state.flashRouting;
     points=state.grips;spawnPoints=std::move(state.sockets);casingSocket=std::move(state.casing);hasFit=state.fit;selectSpawn(state.selected);refreshFlashChoices();
+    if(firingOpen)syncFiring();
 }
 std::optional<MarkerPreview> previewMarker(const wi::primitive::Ray& ray,int kind){
     if(kind<0||kind>placeCasing)return {};
@@ -100,8 +119,8 @@ std::optional<MarkerPreview> previewMarker(const wi::primitive::Ray& ray,int kin
         if(casing)s.name="Casing ejection";
         else{
             int n=1;
-            do{s.name="PSP "+std::to_string(n++);}
-            while(std::any_of(spawnPoints.begin(),spawnPoints.end(),[&](const auto& other){return other.name==s.name;}));
+            do{s.name="Muzzle "+std::to_string(n++);}
+            while(std::any_of(spawnPoints.begin(),spawnPoints.end(),[&](const auto& other){return muzzleLabel(other.name)==s.name;}));
         }
         if(!renegade::bridge::ResolveLaunchSocketParent(prop,"")){
             for(auto& p:renegade::bridge::CollectLaunchSocketParents(prop))
@@ -114,9 +133,27 @@ std::optional<MarkerPreview> previewMarker(const wi::primitive::Ray& ray,int kin
     auto inverse=XMMatrixInverse(&determinant,XMLoadFloat4x4(&parent->world));
     if(std::abs(XMVectorGetX(determinant))<1.e-7f)return {};
     s.position=ArmFit::f3(XMVector3TransformCoord(XMLoadFloat3(&hit.position),inverse));
-    if(add){
-        auto n=XMVector3Normalize(XMVector3TransformNormal(XMLoadFloat3(&hit.normal),inverse));
-        s.rotationDegrees={-XMConvertToDegrees(asinf(std::clamp(XMVectorGetY(n),-1.f,1.f))),XMConvertToDegrees(atan2f(XMVectorGetX(n),XMVectorGetZ(n))),0};
+    const bool guidedTip=weaponGuide.Active()&&weaponStep()==WeaponStep::Barrel&&!starterFit.is_null();
+    const bool singleTip=placingPoint&&(spawnPoints.empty()||(!add&&spawnPoints.size()==1));
+    if(add || singleTip){
+        auto direction=hit.normal;
+        if(!casing && points[0] && !assembled && (singleTip || guidedTip)){
+            // The guide shows a side view. A surface normal here would fire
+            // sideways. Project the first marker onto the barrel centre line.
+            const bool alongX=sourceSize.x>sourceSize.z;
+            const float travel=alongX?hit.position.x-points[0]->x:hit.position.z-points[0]->z;
+            if(std::abs(travel)>longest(sourceSize)*.15f){
+                const float sign=travel>0?1.f:-1.f;
+                direction=alongX?XMFLOAT3{sign,0,0}:XMFLOAT3{0,0,sign};
+                auto tip=hit.position;
+                if(alongX)tip.z=sourceCenter.z;else tip.x=sourceCenter.x;
+                s.position=ArmFit::f3(XMVector3TransformCoord(XMLoadFloat3(&tip),inverse));
+            }
+        }
+        if(add){
+            auto n=XMVector3Normalize(XMVector3TransformNormal(XMLoadFloat3(&direction),inverse));
+            s.rotationDegrees={-XMConvertToDegrees(asinf(std::clamp(XMVectorGetY(n),-1.f,1.f))),XMConvertToDegrees(atan2f(XMVectorGetX(n),XMVectorGetZ(n))),0};
+        }
     }
     std::string error;
     if(!renegade::bridge::ValidateLaunchSockets({s},error)||
@@ -139,7 +176,8 @@ void dropMarker(){
         auto s=*ghost->socket;
         if(marker==2){spawnPoints.push_back(s);selectSpawn(int(spawnPoints.size())-1);}
         else{spawnPoints[selectedSpawn]=s;selectSpawn(selectedSpawn);}
-        status.SetText("PSP placed. W moves it. E rotates the direction arrow.");
+        if(placingPoint){finishPlacement(true);return;}
+        status.SetText("Firepoint placed. W moves it. E rotates the direction arrow.");
     }
 }
 void armMarker(int kind){
@@ -180,6 +218,11 @@ int markerAt(XMFLOAT4 pointer) const{
 void updateMarkerPlacement(XMFLOAT4 pointer,bool viewport){
     if(!editing||draggingFit){ghost.reset();return;}
     if(GetForegroundWindow()!=editorWindow||wi::input::Press(wi::input::KEYBOARD_BUTTON_ESCAPE)){
+        if(placingPoint){
+            if(wi::input::Press(wi::input::KEYBOARD_BUTTON_ESCAPE))finishPlacement(false);
+            else clearMarkerPreview();
+            return;
+        }
         if(markerPressed||ghost||marker>=0)selectSpawn(selectedSpawn);
         return;
     }
@@ -203,7 +246,10 @@ void updateMarkerPlacement(XMFLOAT4 pointer,bool viewport){
     }
     if(markerPressed&&!down){
         if(ghost)dropMarker();
-        else{selectSpawn(selectedSpawn);status.SetText("Marker placement cancelled.");}
+        else if(placingPoint||weaponGuide.Active()){
+            clearMarkerPreview();
+            status.SetText("Missed the model. Click a solid surface to try again.");
+        }else{selectSpawn(selectedSpawn);status.SetText("Marker placement cancelled.");}
     }
 }
 void updateSpawnHandle(XMFLOAT4 pointer,bool viewport){
@@ -233,11 +279,23 @@ void updateSpawnHandle(XMFLOAT4 pointer,bool viewport){
 }
 void createMarkerControls(){
     cleanButton(markerSetup,"Weapon markers","Place grips, projectile spawn points and the casing ejection marker.",[this]{if(!editing){pauseForFit();setMode(true);}marker=-1;cleanAdvancedOpen=false;selectSpawn(-1);});
-    cleanButton(addSpawn,"Add PSP","Click on the model to add a Projectile Spawn Point.",[this]{armMarker(2);});
-    cleanButton(replaceSpawn,"Place again","Click a surface to move the selected PSP.",[this]{armMarker(3);});
-    cleanButton(removeSpawn,"Remove PSP","Remove the selected spawn point. Undo restores it.",[this]{
+    cleanButton(addSpawn,"Add firepoint","Click the muzzle to place a projectile spawn point (PSP).",[this]{armMarker(2);});
+    cleanButton(replaceSpawn,"Place again","Click a surface to move the selected muzzle.",[this]{armMarker(3);});
+    cleanButton(removeSpawn,"Remove firepoint","Remove the selected spawn point. Undo restores it.",[this]{
         if(!hasSelectedSpawn())return;
-        rememberMarkers();barrelEffects.erase(spawnPoints[selectedSpawn].name);flashTimes.erase(spawnPoints[selectedSpawn].name);spawnPoints.erase(spawnPoints.begin()+selectedSpawn);
+        rememberMarkers();
+        const auto removed=spawnPoints[selectedSpawn].name;
+        for(bool alt:{false,true}){
+            auto& draft=alt?altDraft:firingDraft;
+            if(draft.is_null() && !(alt?originalAlt:originalFiring))continue;
+            const auto binding=bindingFor(alt);
+            if(binding.launchSocketName!=removed && binding.secondSocketName!=removed)continue;
+            // Preserve the surviving barrel, falling back to the camera for a single socket.
+            if(binding.launchSocketName==removed)draft["socket"]=binding.secondSocketName;
+            draft["policy"]=0;
+            draft["second"]="";
+        }
+        barrelEffects.erase(removed);flashTimes.erase(removed);spawnPoints.erase(spawnPoints.begin()+selectedSpawn);
         selectSpawn(std::min(selectedSpawn,int(spawnPoints.size())-1));
     });
     cleanButton(casingButton,"Add casing marker","Place the optional casing ejection marker.",[this]{
@@ -252,12 +310,20 @@ void createMarkerControls(){
     });
     paletteMarker(mainGrip,0);paletteMarker(support,1);paletteMarker(addSpawn,2);paletteMarker(replaceSpawn,3);
     spawnList.Create("Projectile Spawn Points");spawnList.SetText("");spawnList.SetMaxVisibleItemCount(6);
-    spawnList.SetTooltip("Select a PSP to move or rotate it.");spawnList.OnSelect([this](auto& a){selectSpawn(a.iValue);});GetGUI().AddWidget(&spawnList);
-    spawnName.Create("PSP name");spawnName.SetTooltip("Type a unique PSP name and press Enter.");spawnName.OnInputAccepted([this](auto&){
+    spawnList.SetTooltip("Select a muzzle to move or rotate it.");spawnList.OnSelect([this](auto& a){selectSpawn(a.iValue);});GetGUI().AddWidget(&spawnList);
+    spawnName.Create("muzzle name");spawnName.SetTooltip("Type a unique muzzle name and press Enter.");spawnName.OnInputAccepted([this](auto&){
         if(!hasSelectedSpawn())return;
         auto candidate=spawnPoints;candidate[selectedSpawn].name=spawnName.GetText();std::string error;
         if(renegade::bridge::ValidateLaunchSockets(candidate,error)){rememberMarkers();
-            auto previous=spawnPoints[selectedSpawn].name;auto binding=firingBinding();if(binding.launchSocketName==previous&&(originalFiring||!firingDraft.is_null()))firingDraft["socket"]=candidate[selectedSpawn].name;if(binding.secondSocketName==previous)firingDraft["second"]=candidate[selectedSpawn].name;if(barrelEffects.contains(previous)){auto fx=barrelEffects.at(previous);barrelEffects.erase(previous);barrelEffects[candidate[selectedSpawn].name]=std::move(fx);}
+            const auto previous=spawnPoints[selectedSpawn].name;
+            for(bool alt:{false,true}){
+                auto& draft=alt?altDraft:firingDraft;
+                if(draft.is_null() && !(alt?originalAlt:originalFiring))continue;
+                const auto binding=bindingFor(alt);
+                if(binding.launchSocketName==previous)draft["socket"]=candidate[selectedSpawn].name;
+                if(binding.secondSocketName==previous)draft["second"]=candidate[selectedSpawn].name;
+            }
+            if(barrelEffects.contains(previous)){auto fx=barrelEffects.at(previous);barrelEffects.erase(previous);barrelEffects[candidate[selectedSpawn].name]=std::move(fx);}
             auto cue=flashTimes.extract(spawnPoints[selectedSpawn].name);
             if(!cue.empty()){cue.key()=candidate[selectedSpawn].name;flashTimes.insert(std::move(cue));}
             spawnPoints=std::move(candidate);}
@@ -301,9 +367,14 @@ void drawMarkerDisc(const XMFLOAT3& point,XMFLOAT4 colour,const std::string& lab
     wi::font::Params font;font.posX=p.x;font.posY=p.y;font.size=12;font.h_align=wi::font::WIFALIGN_CENTER;font.v_align=wi::font::WIFALIGN_CENTER;font.color=wi::Color(15,20,22);
     wi::font::Draw(label,font,cmd);
 }
+std::optional<std::pair<int,XMFLOAT3>> fittedPoint;
 void drawWeaponMarkers(wi::graphics::CommandList cmd) const{
-    if(!editing)return;
+    if(!editing&&!fittedPoint)return;
     wi::image::SetCanvas(*this);wi::font::SetCanvas(*this);
+    if(!editing){
+        drawMarkerDisc(fittedPoint->second,{.57f,1,.32f,1},std::to_string(fittedPoint->first+1),false,cmd);
+        return;
+    }
     if(points[0])drawMarkerDisc(*points[0],{1,.48f,.12f,1},"M",false,cmd);
     if(points[1])drawMarkerDisc(*points[1],{.1f,.85f,1,1},"S",false,cmd);
     for(size_t i=0;i<spawnPoints.size();i++){

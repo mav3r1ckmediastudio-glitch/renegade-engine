@@ -35,11 +35,11 @@ namespace renegade::studio
             const char* text)
         {
             label.Create(name);
-            label.SetText(text);
+            label.SetText(std::string("  ")+text);
             label.font.params.size = theme::CaptionSize;
-            label.font.params.color = theme::Muted;
+            label.font.params.color = theme::AccentHover;
             label.font.params.h_align = wi::font::WIFALIGN_LEFT;
-            label.SetColor(wi::Color::Transparent());
+            label.SetColor(theme::Panel);
             renderWorkspacePanel_.AddWidget(&label);
         };
 
@@ -397,11 +397,53 @@ namespace renegade::studio
         // after the Window became visible again. Attach everything first, then
         // hide the completed workspace. Reassert enabled state defensively before
         // the initial scene refresh applies intentional dependent-control disables.
+        expandRender_.Create("Expand all");
+        collapseRender_.Create("Collapse all");
+        expandRender_.OnClick([this](const auto&){ SetRenderSectionsExpanded(true); });
+        collapseRender_.OnClick([this](const auto&){ SetRenderSectionsExpanded(false); });
+        renderWorkspacePanel_.AddWidget(&expandRender_);
+        renderWorkspacePanel_.AddWidget(&collapseRender_);
+        for (size_t i = 0; i < renderHeaders_.size(); ++i)
+        {
+            auto& header = renderHeaders_[i];
+            header.Create("Render group " + std::to_string(i));
+            header.OnClick([this, i](const auto&)
+            {
+                renderExpanded_[i] = !renderExpanded_[i];
+                LayoutRenderWorkspace();
+            });
+            renderWorkspacePanel_.AddWidget(&header);
+        }
         renderWorkspacePanel_.SetEnabled(true);
         renderWorkspacePanel_.SetVisible(false);
 
         RefreshRenderWorkspace();
         LayoutRenderWorkspace();
+    }
+
+    void StudioRenderPath::SetRenderSectionsExpanded(bool expanded)
+    {
+        renderExpanded_.fill(expanded);
+        renderWorkspacePanel_.scrollbar_vertical.SetOffset(0);
+        LayoutRenderWorkspace();
+    }
+
+    bool StudioRenderPath::LayoutRenderSection(
+        size_t index, const std::string& title, float width, float& top)
+    {
+        auto& header = renderHeaders_.at(index);
+        const bool open = renderExpanded_[index];
+        const auto start = title.find_first_not_of(' ');
+        std::string caption = start == std::string::npos ? title : title.substr(start);
+        header.SetTooltip(caption);
+        const auto detail = caption.find(" // ");
+        if (caption.size() > 24 && detail != std::string::npos && caption.substr(0, detail) != "DIAGNOSTICS")
+            caption.resize(detail);
+        header.SetText(std::string(open ? "-  " : "+  ") + caption);
+        header.SetPos({12.f, top});
+        header.SetSize({width, 28.f});
+        top += 34.f;
+        return open;
     }
 
     void StudioRenderPath::LayoutRenderWorkspace()
@@ -420,20 +462,25 @@ namespace renegade::studio
             widget.SetSize(XMFLOAT2(fieldWidth, 24.0f));
             y += 30.0f;
         };
-        const auto section = [fieldWidth, &y](wi::gui::Widget& widget)
+        bool open = true;
+        const auto section = [this, fieldWidth, &y, &open](size_t index, wi::gui::Label& label)
         {
-            widget.SetPos(XMFLOAT2(12.0f, y));
-            widget.SetSize(XMFLOAT2(fieldWidth, 20.0f));
-            y += 24.0f;
+            label.SetVisible(false);
+            open = LayoutRenderSection(index, label.GetText(), fieldWidth, y);
         };
-        const auto full = [fieldWidth, &y](wi::gui::Widget& widget)
+        const auto full = [fieldWidth, &y, &open](wi::gui::Widget& widget)
         {
+            widget.SetVisible(open);
+            if (!open) return;
             widget.SetPos(XMFLOAT2(12.0f, y));
             widget.SetSize(XMFLOAT2(fieldWidth, 28.0f));
             y += 32.0f;
         };
-        const auto two = [fieldWidth, &y](wi::gui::Widget& left, wi::gui::Widget& right)
+        const auto two = [fieldWidth, &y, &open](wi::gui::Widget& left, wi::gui::Widget& right)
         {
+            left.SetVisible(open);
+            right.SetVisible(open);
+            if (!open) return;
             constexpr float gap = 6.0f;
             const float width = (fieldWidth - gap) * 0.5f;
             left.SetPos(XMFLOAT2(12.0f, y));
@@ -444,10 +491,12 @@ namespace renegade::studio
         };
 
         title(renderWorkspaceTitle_);
+        two(expandRender_, collapseRender_);
+        open = LayoutRenderSection(0, "GENERAL", fieldWidth, y);
         full(renderVerticalSync_);
         full(renderParallelRendering_);
         full(detectStaticObjects_);
-        section(renderImageLabel_);
+        section(1, renderImageLabel_);
         full(renderTonemap_);
         full(renderExposure_);
         full(renderBrightness_);
@@ -455,22 +504,22 @@ namespace renegade::studio
         full(renderSaturation_);
         full(renderHdrCalibration_);
 
-        section(renderColorGradingLabel_);
+        section(2, renderColorGradingLabel_);
         full(renderColorGradingEnabled_);
         full(renderLutLibrary_);
         two(renderLutImport_, renderLutClear_);
 
-        section(renderBloomLabel_);
+        section(3, renderBloomLabel_);
         full(renderBloomEnabled_);
         full(renderBloomThreshold_);
         full(renderEyeAdaptationEnabled_);
         full(renderEyeAdaptationKey_);
         full(renderEyeAdaptationRate_);
 
-        section(renderAntiAliasingLabel_);
+        section(4, renderAntiAliasingLabel_);
         full(renderAntiAliasing_);
 
-        section(renderPostFxLabel_);
+        section(5, renderPostFxLabel_);
         full(renderDepthOfFieldEnabled_);
         full(renderDepthOfFieldStrength_);
         full(renderMotionBlurEnabled_);
@@ -481,18 +530,18 @@ namespace renegade::studio
         full(renderChromaticAberrationAmount_);
         full(renderDitherEnabled_);
 
-        section(renderAmbientOcclusionLabel_);
+        section(6, renderAmbientOcclusionLabel_);
         full(renderAmbientOcclusion_);
         full(renderAmbientOcclusionPower_);
         full(renderAmbientOcclusionRange_);
         full(renderAmbientOcclusionSampleCount_);
 
-        section(renderGlobalIlluminationLabel_);
+        section(7, renderGlobalIlluminationLabel_);
         full(renderSsgiEnabled_);
         full(renderSsgiDepthRejection_);
         full(renderGiBoost_);
 
-        section(renderReflectionsLabel_);
+        section(8, renderReflectionsLabel_);
         full(renderPlanarReflectionsEnabled_);
         full(renderPlanarReflectionResolutionScale_);
         full(renderPlanarReflectionMsaa_);
@@ -757,6 +806,9 @@ namespace renegade::studio
             studioChrome_.SetRenderWorkspaceActive(true);
             inspectorPanel_.SetVisible(false);
             renderWorkspacePanel_.SetVisible(!projectHubVisible_);
+            renderExpanded_.fill(false);
+            renderWorkspacePanel_.scrollbar_vertical.SetOffset(0);
+            SyncInspectorDisclosure();
             ClearSelectionOutline();
             RefreshRenderWorkspace();
             LayoutRenderWorkspace();

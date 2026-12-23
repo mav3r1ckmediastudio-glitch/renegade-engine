@@ -1385,7 +1385,7 @@
       "grass brush",
       "terrain vegetation"
     ],
-    "answer": "Open Terrain > Vegetation, select a grass preset, then Paint on the terrain. Stock choices add to the existing vegetation. Delete removes vegetation under the brush. Undo restores the affected species.",
+    "answer": "Open Vegetation > Grass > Paint grass > Stock, select one or more thumbnails, then choose Paint and drag on the terrain. Erase clears all species under the brush. Undo restores the whole stroke.",
     "sources": [
       "docs/MEADOW_GRASS_PRESETS.md"
     ]
@@ -1421,7 +1421,7 @@
       "which meadow",
       "open grass"
     ],
-    "answer": "In Terrain > Vegetation start with Meadow - Open for the open meadow appearance. Compare Meadow - Full and Meadow - Very Full for other coverage. Paint a small patch first. Each stock choice has its own settings.",
+    "answer": "In Vegetation > Grass > Paint grass > Stock, start with Meadow - Open for the open meadow appearance. Compare Meadow - Full and Meadow - Very Full for other coverage. Paint a small patch first. Each stock choice has its own settings.",
     "sources": [
       "docs/MEADOW_GRASS_PRESETS.md"
     ]
@@ -1437,7 +1437,7 @@
       "combine flowers and grass",
       "stock meadow layers"
     ],
-    "answer": "Paint Low clover and Small wildflowers in separate stock strokes on the same ground. Stock strokes add their species alongside existing plants and each species retains its settings. Custom mix strokes replace vegetation within their footprint.",
+    "answer": "Select Low clover and Small wildflowers together in Stock and paint them in one stroke. Use Edit to adjust each selected plant independently. Stock strokes add their species alongside existing plants and each species retains its settings. Custom mix strokes replace vegetation within their footprint.",
     "sources": [
       "docs/MEADOW_GRASS_PRESETS.md"
     ],
@@ -2151,6 +2151,109 @@
       "Studio/src/UnifiedImportWorkspace.inc",
       "Studio/src/Phase5Gate5RenderWorkspace.cpp",
       "EngineBridge/include/renegade/bridge/StaticObjectService.h"
+    ]
+  },
+  {
+    "id": "REN-UI-PACKS-001",
+    "topics": [
+      "UI Designer theme packs",
+      "change the theme on a screen",
+      "preview a theme across the project"
+    ],
+    "answer": "In UI Designer, open Themes from UI Library or Elements. Pick a theme and preview it on the selection or current screen. Save pending edits before previewing the whole project. Review the button states and artwork before applying the change.",
+    "sources": [
+      "Studio/src/ScreenPackBrowser.inl",
+      "EngineBridge/src/ScreenPackLibrary.cpp"
+    ]
+  },
+  {
+    "id": "REN-MAT-UI-001",
+    "topics": [
+      "change a material texture",
+      "replace a normal map",
+      "edit base colour on a material"
+    ],
+    "answer": "Select the surface and open Materials in the Inspector. Click the map tile you want to replace, then pick a project texture or import one. Click the base colour swatch to adjust the tint. Expand Advanced for additional maps and controls.",
+    "sources": [
+      "Studio/src/Phase5Gate4MaterialInspector.cpp",
+      "Studio/src/RenegadeStudioChromeAssets.cpp"
+    ]
+  },
+  {
+    "id": "REN-MAT-UI-002",
+    "topics": [
+      "drag a material sphere onto a surface",
+      "scene material gallery",
+      "reuse a material from the scene"
+    ],
+    "answer": "Open the Materials drawer beside Asset Browser. Drag a shaded sphere over a static surface in the viewport. Check the highlight and release to assign the material. Undo restores the previous assignment. Several faces can share the selected material slot.",
+    "sources": [
+      "Studio/src/StudioMaterialGallery.h",
+      "Studio/src/StudioApplication.cpp"
+    ]
+  },
+  {
+    "id": "REN-MAT-UI-003",
+    "topics": [
+      "rotate a texture on a wall",
+      "move or scale texture mapping",
+      "edit mapping on a surface"
+    ],
+    "answer": "Select a static surface, open Materials and choose Edit Mapping. Press W to move, E to rotate or R to scale, then drag on the surface. Use the arrow keys for small adjustments. Enter applies the edit and Esc cancels it. Other faces using the same slot on that object can change together.",
+    "sources": [
+      "Studio/src/StudioApplication.cpp",
+      "Studio/src/StudioTextureDrag.h"
+    ]
+  },
+  {
+    "id": "REN-ENV-UI-004",
+    "topics": [
+      "edit cloud height profiles",
+      "change the fog colour",
+      "change the ocean colour"
+    ],
+    "answer": "Open Environment and expand Clouds to edit Cloud height profiles. For fog or ocean colour, open the corresponding section and click its colour swatch. Preview the result in the viewport and apply the colour when satisfied.",
+    "sources": [
+      "Studio/src/Phase5Gate5RenderWorkspace.cpp",
+      "Studio/src/HeightProfile.h"
+    ]
+  },
+  {
+    "id": "REN-MAT-UI-004",
+    "topics": [
+      "make a shared material unique",
+      "save a material to the project library",
+      "apply a finish preset"
+    ],
+    "answer": "Select the surface and open Materials. Use Make unique before editing if other objects should keep their current appearance. Choose a finish preset to change the surface response while keeping the maps. Open Library, give the material a name and choose Save to library to reuse it in another scene in this project.",
+    "sources": [
+      "Studio/src/StudioSurfaceTools.inl"
+    ]
+  },
+  {
+    "id": "REN-ASSET-UI-005",
+    "topics": [
+      "filter textures in the asset browser",
+      "find model files in the asset browser",
+      "texture thumbnails"
+    ],
+    "answer": "Open Asset Browser and use Format to show Textures or Models. Narrow the results with the search field. If a file seems to be missing, clear the search and reset the format filter. Texture previews depend on support for the image format.",
+    "sources": [
+      "Studio/src/RenegadeStudioChromeAssets.cpp",
+      "Studio/src/RenegadeStudioChrome.cpp"
+    ]
+  },
+  {
+    "id": "REN-STUDIO-DISC-001",
+    "topics": [
+      "open collapsed inspector sections",
+      "expand all inspector groups",
+      "collapse the inspector panels"
+    ],
+    "answer": "Select an object, then click a section heading in the Inspector to show its controls. You can keep several sections open together. Use Expand all to inspect everything or Collapse all to close the groups. Opening and closing sections leaves the scene unchanged.",
+    "sources": [
+      "Studio/src/S1BInspectorSectionMigration.cpp",
+      "Studio/src/InspectorSectionFramework.cpp"
     ]
   }
 ]

@@ -35,6 +35,7 @@ namespace renegade::bridge
         CancelEquipment,
         OffHandUse,
         Map,
+        AltFire,
         Count,
     };
 
@@ -70,6 +71,7 @@ namespace renegade::bridge
         bool reloadPressed = false;
         bool aimDown = false;
         bool toggleEquipmentPressed = false;
+        bool altFirePressed = false;
     };
 
     [[nodiscard]] const char* GameplayActionId(GameplayAction action) noexcept;

@@ -3,6 +3,7 @@
 #include "renegade/bridge/StoryFlowAuthoringModel.h"
 
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,10 @@ namespace renegade::bridge
         StableId nodeId;
         float offsetX = 0.0f;
         float offsetY = 0.0f;
+        // Editor presentation only. Zero follows the default, -1 keeps this
+        // destination in Branches, positive values set its place in Main Journey.
+        std::int32_t storyOrder = 0;
+        bool artworkHidden = false;
     };
 
     struct StoryFlowLayoutDocument
@@ -55,6 +60,8 @@ namespace renegade::bridge
         StoryFlowCanvasLayout journeyCanvas;
         std::vector<StoryFlowNodeLayout> nodes;
         std::vector<StoryFlowJourneyCardLayout> journeyCards;
+        // Library-only screens have document IDs, never synthetic Flow nodes.
+        std::map<StableId, std::int32_t> journeyLibraryOrder;
     };
 
     [[nodiscard]] const char* StoryFlowViewModeName(

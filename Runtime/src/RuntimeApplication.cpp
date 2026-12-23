@@ -1044,7 +1044,8 @@ namespace renegade::runtime
                         gameplayInput.firePressed,gameplayInput.fireDown,preparedWeapons_[activeWeaponSlot_].shotProfile,playerViewAnimation_.loadedShells);
                     // A sight pose may be a long idle loop. The trigger can interrupt sight entry.
                     if(!paused_ && collisionReady)
-                        InterruptSightEntryForShot(playerViewAnimation_,triggerInput.aimDown,triggerInput.firePressed);
+                        InterruptSightEntryForShot(playerViewAnimation_,triggerInput.aimDown,
+                            triggerInput.firePressed || playerEquipment_.WantsAlternateShot(triggerInput));
                     const bool presentationBusy = playerViewAnimation_.oneShotPlaying ||
                         (playerViewAnimation_.equipped && (playerViewAnimation_.jumpCycleActive ||
                             playerViewAnimation_.takeoffPending || playerViewAnimation_.landingPending ||
@@ -1090,7 +1091,8 @@ namespace renegade::runtime
                         !paused_ && equipmentInput.toggleEquipmentPressed,
                         grounded, stormAnimation.chargeHeld, stormAnimation.releasePressed,
                         playerEquipment_.offHandBlockPresentation, gameplayInput.player.lookYaw, gameplayInput.player.lookPitch, equipmentInput.cancelEquipmentPressed,
-                        &playerEquipment_.reloadStageRequest, !paused_ && gameplayInput.fireDown);
+                        &playerEquipment_.reloadStageRequest, !paused_ && gameplayInput.fireDown,
+                        !paused_ && playerEquipment_.authored && equipmentInput.firePressed && equipmentInput.altFirePressed);
                     // Re-arm only on a real mouse-up edge, after the native
                     // animation has consumed this frame's input.
                     if(!paused_ && !gameplayInput.fireDown && naturalStormEquipped)
@@ -1098,19 +1100,33 @@ namespace renegade::runtime
                     if(!paused_ && collisionReady && activeWeaponSlot_<preparedWeapons_.size())
                         weaponEffects_.AnimationFrame(scenes_.GetScene(),preparedWeapons_[activeWeaponSlot_].shotProfile,
                             playerViewAnimation_.activeClip,playerViewAnimation_.shotAccepted || playerViewAnimation_.meleeStarted || playerViewAnimation_.reloadStageAccepted);
-                    if(!paused_ && playerViewAnimation_.shotAccepted && activeWeaponSlot_<preparedWeapons_.size())
-                        weaponEffects_.Shot(preparedWeapons_[activeWeaponSlot_].shotProfile,playerViewAnimation_.activeAction==PlayerViewAction::AimAttack);
+                    const auto firstLaunch=playerEquipment_.scheduledProjectiles.size();
                     if(!paused_)playerEquipment_.AfterNativePresentation(playerViewAnimation_);
                     for (auto& request : playerEquipment_.TakeProjectileRequests()) {
                         // Native firearm acceptance includes ammunition, cooldown,
                         // equipped state and successfully resolved paired clips.
-                        const bool accepted = request.action == bridge::EquipmentAction::PrimaryUse
+                        const bool firearmShot = request.action == bridge::EquipmentAction::PrimaryUse ||
+                            request.action == bridge::EquipmentAction::AlternateUse;
+                        const bool accepted = firearmShot
                             ? playerViewAnimation_.shotAccepted
                             : request.action == bridge::EquipmentAction::Release &&
                               (playerViewAnimation_.spellReleaseAccepted || (playerViewAnimation_.pairedAssembly && playerViewAnimation_.oneShotPlaying)) &&
                               playerViewAnimation_.activeAction == PlayerViewAction::Release;
                         if (!paused_ && accepted)
                             playerEquipment_.ScheduleProjectile(std::move(request),playerViewAnimation_.activeClip);
+                    }
+                    if(!paused_ && playerViewAnimation_.shotAccepted && activeWeaponSlot_<preparedWeapons_.size()){
+                        // Use the resolved launches for this shot. The scheduler already
+                        // selected the correct trigger, alternate barrel or barrel pair.
+                        const auto& launches=playerEquipment_.scheduledProjectiles;
+                        weaponEffects_.Shot(preparedWeapons_[activeWeaponSlot_].shotProfile,
+                            playerViewAnimation_.activeAction==PlayerViewAction::AimAttack,
+                            [&](const std::string& point){
+                                if(launches.size()==firstLaunch)return true;
+                                for(size_t i=firstLaunch;i<launches.size();++i)
+                                    if(launches[i].request.launchSocketName==point)return true;
+                                return false;
+                            });
                     }
                     if(playerEquipment_.releasePresentation)playerEquipment_.chainedReleasedCharge=false;
                     const auto& hand=playerViewAnimation_.handLayers;

@@ -16,6 +16,10 @@ void OpenWorkspaceChoice(const std::filesystem::path& project,int choice);
 std::string AdoptStockPickup(const std::filesystem::path& project,const std::filesystem::path& stock,
     const std::filesystem::path& file, std::string& relative);
 void ChooseCharacter(const std::filesystem::path& project, const std::filesystem::path& model, PublishCharacterFit publish);
+struct PlayerWeaponRequest {
+    std::string projectId, equipmentId, name;
+};
+bool TakePlayerWeaponRequest(PlayerWeaponRequest& request);
 bool Run(wi::Application& application);
 bool Wheel(HWND window, WPARAM buttons, LPARAM position);
 void Close(wi::Application& application);

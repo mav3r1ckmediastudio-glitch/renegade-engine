@@ -14,10 +14,11 @@
 #include "renegade/bridge/StoryFlowAuthoringModel.h"
 #include "renegade/bridge/StoryFlowAuthoringSession.h"
 #include "renegade/bridge/ScreenLibraryService.h"
-#include "renegade/bridge/StoryFlowJourneyModel.h"
+#include "StoryFlowJourneyTimeline.h"
 #include "renegade/bridge/StoryFlowJourneyThumbnailService.h"
 #include "renegade/bridge/StoryFlowLayoutService.h"
 #include "RenegadeStoryFlowJourneyCard.h"
+#include "StoryFlowScreenPreviews.h"
 #include "RenegadeStoryFlowJourneyLane.h"
 #include "RenegadeStudioChrome.h"
 
@@ -43,6 +44,11 @@ namespace renegade::studio
             bridge::StoryFlowAuthoringModel* model,
             bridge::StoryFlowLayoutDocument* layout);
         void Clear() noexcept;
+        void RefreshScreenPreviews() { screenPreviews_.Clear(); }
+        void RenderScreenPreviews() const { screenPreviews_.Render(); }
+        bool IncludeJourneyScreen(const bridge::StableId& nodeId);
+        void SetJourneyLibrary(const std::vector<bridge::ScreenLibraryEntry>& screens);
+        bool PinJourneyScreen(const bridge::ScreenLibraryEntry& entry);
 
         void FitToContent();
         void CenterOnGameStart();
@@ -155,7 +161,6 @@ namespace renegade::studio
     private:
         friend class RenegadeStoryFlowGraphEditor;
 
-        static constexpr float InspectorWidth = 320.0f;
 
         [[nodiscard]] const bridge::StoryFlowNodeLayout* FindLayout(
             const bridge::StableId& nodeId) const noexcept;
@@ -181,6 +186,8 @@ namespace renegade::studio
         [[nodiscard]] XMFLOAT2 ScreenToCanvas(float x, float y) const noexcept;
         [[nodiscard]] XMFLOAT4 NodeScreenBounds(
             const bridge::StoryFlowNodeLayout& node) const noexcept;
+        [[nodiscard]] XMFLOAT4 JourneyCardCanvasBounds(
+            const bridge::StoryFlowJourneyCard& card) const noexcept;
         [[nodiscard]] XMFLOAT4 JourneyCardScreenBounds(
             const bridge::StoryFlowJourneyCard& card) const noexcept;
         [[nodiscard]] wi::graphics::Rect JourneyCanvasScissorRect() const noexcept;
@@ -205,9 +212,10 @@ namespace renegade::studio
         void RebuildJourneyObjects();
         void UpdateJourneyObjects(const wi::Canvas& canvas, float dt);
         void RefreshJourneyThumbnailResources();
-        void ChooseLevelThumbnail(const bridge::StableId& nodeId);
-        [[nodiscard]] std::string JourneyCardSubtitle(
-            const bridge::StoryFlowNodeView& node) const;
+        void ChooseJourneyArtwork(const bridge::StableId& nodeId);
+        void ImportJourneyArtwork(const bridge::StableId& id, const std::string& path);
+        void ArrangeJourney(StoryFlowJourneyTimeline::Change change);
+        void SetArtworkHidden(bool hidden);
         void RememberOrActivateNodeClick(
             const bridge::StoryFlowNodeView& node,
             const XMFLOAT4& pointer);
@@ -246,7 +254,10 @@ namespace renegade::studio
 
         bridge::StoryFlowAuthoringSession* session_ = nullptr;
         bridge::StoryFlowAuthoringModel* model_ = nullptr;
-        bridge::StoryFlowJourneyModel journeyModel_;
+        const bridge::StoryFlowNodeView* JourneyNode(const bridge::StableId& id) const;
+        std::unordered_map<bridge::StableId, bridge::StoryFlowNodeView> libraryViews_;
+        StoryFlowJourneyTimeline journeyModel_;
+        StoryFlowScreenPreviews screenPreviews_;
         bridge::StoryFlowLayoutDocument* layout_ = nullptr;
         bridge::StoryFlowJourneyThumbnailService journeyThumbnailService_;
         std::unordered_map<bridge::StableId, wi::Resource>
@@ -268,6 +279,8 @@ namespace renegade::studio
         ScreenOutcomeQuery screenOutcomeQuery_;
         std::function<void()> semanticChanged_;
         std::string statusMessage_ = "READY";
+        std::unordered_map<bridge::StableId, std::string> brokenScreens_;
+        std::unordered_map<bridge::StableId, std::string> deadEnds_;
         bool runtimeValidationReady_ = true;
         std::string runtimeValidationMessage_ =
             "Runtime readiness checks passed.";
@@ -301,6 +314,8 @@ namespace renegade::studio
         RenegadeButton applyNodeButton_;
         RenegadeButton deleteNodeButton_;
         RenegadeButton openDestinationButton_;
+        RenegadeButton journeyMembership_, journeyEarlier_, journeyLater_;
+        RenegadeButton journeyArtwork_, journeyVisibility_;
         RenegadeButton addJourneyActionButton_;
 
         static constexpr std::size_t MaxJourneyInspectorExits = 5;

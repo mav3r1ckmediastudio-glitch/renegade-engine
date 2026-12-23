@@ -2,6 +2,7 @@
 #include "renegade/bridge/CreatorTextureWorkflowService.h"
 #include "renegade/bridge/MaterialTextureAssetService.h"
 
+#include "SurfaceMappingGraphicsProof.h"
 #include <WickedEngine.h>
 #include <Windows.h>
 
@@ -185,6 +186,23 @@ namespace
                 "restored WISCENE material has no GPU texture"))
             return false;
 
+        {
+            SurfaceSample source,loaded;
+            if (!Require(source.Capture(reopened,bindings.front().materialEntity),
+                    "Could not sample project material")) return false;
+            source.name="Wall finish";
+            const auto root=projectRoot.generic_u8string();
+            if (!Require(!project_materials::ValidName("../outside") &&
+                    project_materials::Save(root,source,error) &&
+                    !project_materials::Save(root,source,error) &&
+                    project_materials::List(root)==std::vector<std::string>{source.name},
+                    "Project material creation, path or overwrite guard failed")) return false;
+            wi::resourcemanager::Clear();
+            if (!Require(project_materials::Load(root,ProjectId,source.name,loaded,error) &&
+                    loaded.bindings[0]==imported.assetId &&
+                    loaded.value.textures[wi::scene::MaterialComponent::BASECOLORMAP].GetGPUResource()!=nullptr,
+                    "Project material lost the stable texture binding")) return false;
+        }
         fs::remove(external);
         PreparedMaterialTextureAsset productOnly;
         if (!Require(PrepareMaterialTextureAsset(
@@ -229,6 +247,9 @@ int main(int argc, char** argv)
         if (!Require(wi::graphics::GetDevice() != nullptr,
                 "Wicked graphics device was not initialized"))
             exitCode = 4;
+        else if (!Require(renegade::tests::SurfaceMappingGraphicsProof(),
+            "per-object mapping changed a neighbour or failed to round-trip"))
+            exitCode = 6;
         else if (!RunProof(outputRoot))
             exitCode = 5;
     }

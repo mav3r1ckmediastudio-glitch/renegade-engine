@@ -315,8 +315,14 @@ namespace renegade::studio
         std::vector<wi::gui::Widget*> controls;
         wi::jobsystem::context textureImportWorkload;
 
-        std::array<bool, ParticleSectionCount> sectionExpanded = {
-            true, false, false, false, false, false, false};
+        std::array<bool, ParticleSectionCount> sectionExpanded{};
+        SceneInspectorButton expandAll, collapseAll;
+
+        void SetSections(bool expanded)
+        {
+            sectionExpanded.fill(expanded);
+            scrollY = 0;
+        }
 
         std::function<void()> effectEditor;
         SceneInspectorButton editEffect;
@@ -461,10 +467,7 @@ namespace renegade::studio
         {
             const auto index =
                 static_cast<std::size_t>(section);
-            const bool opening = !sectionExpanded[index];
-            sectionExpanded.fill(false);
-            if (opening)
-                sectionExpanded[index] = true;
+            sectionExpanded[index] = !sectionExpanded[index];
             Layout();
         }
 
@@ -499,6 +502,7 @@ namespace renegade::studio
                 return;
             }
 
+            SetSections(false);
             selected = createdCommand->CreatedEntity();
             session->Selection().Select(selected);
             active = true;
@@ -837,6 +841,10 @@ namespace renegade::studio
 
         void CreateControls()
         {
+            expandAll.Create("Expand all");
+            collapseAll.Create("Collapse all");
+            expandAll.OnClick([this](const auto&){ SetSections(true); Layout(); });
+            collapseAll.OnClick([this](const auto&){ SetSections(false); Layout(); });
             editEffect.Create("Edit layered effect");editEffect.SetText("PARTICLE PICKER / EDIT EFFECT...");editEffect.OnClick([this](auto&){if(effectEditor)effectEditor();});
             const auto sectionHeader =
                 [this](
@@ -1147,7 +1155,7 @@ namespace renegade::studio
             ConfigureField(sphE, 0, 1, 0, 100, 0.018f, 0.005f, false, 3, "Particle SPH E", "SPH VISCOSITY", [](auto& s, float v){ s.sphE = v; });
 
             controls = {
-                &editEffect,                &appearanceHeader, &attachmentHeader, &emissionHeader, &particleHeader,
+                &editEffect, &expandAll, &collapseAll, &appearanceHeader, &attachmentHeader, &emissionHeader, &particleHeader,
                 &motionHeader, &spriteHeader, &advancedHeader,
                 &chooseTexture, &clearTexture, &restart, &burst, &resetDefaults, &useAllFrames,
                 &burstCount, &debugVisual, &autoRestart, &parent,
@@ -1350,6 +1358,7 @@ namespace renegade::studio
             };
 
             full(editEffect);
+            two(expandAll, collapseAll);
             if (header(appearanceHeader, ParticleSection::Appearance, "APPEARANCE"))
             {
                 two(chooseTexture, clearTexture); full(blendMode); full(shaderType);
@@ -1434,6 +1443,7 @@ namespace renegade::studio
 
     void RenegadeParticleEmitterWorkspace::SetActive(const bool active)
     {
+        if (impl_->active != active) impl_->SetSections(false);
         impl_->active = active;
         impl_->refreshPending = true;
         wi::gui::Widget::SetVisible(active);
@@ -1484,6 +1494,7 @@ namespace renegade::studio
 
         if (current != impl_->session || selection != impl_->selected || revision != impl_->sceneRevision)
         {
+            if (current != impl_->session || selection != impl_->selected) impl_->SetSections(false);
             impl_->session = current;
             impl_->sceneRevision = revision;
             impl_->refreshPending = true;

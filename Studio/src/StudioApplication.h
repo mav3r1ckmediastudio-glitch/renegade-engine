@@ -17,6 +17,8 @@
 #include <map>
 #include "ModelImportPreview.h"
 #include "LightPickerWindow.h"
+#include "StudioColourWheel.h"
+#include "StudioTextureDrag.h"
 #include "ParticlePickerWindow.h"
 #include "renegade/bridge/PlayerCameraPreviewService.h"
 #include <cstdint>
@@ -72,6 +74,8 @@
 #include "StoryFlowStudioIntegration.h"
 #include "TestLevelRuntimeProcess.h"
 
+namespace renegade::bridge { class SurfaceMapping; }
+
 namespace renegade::studio
 {
     class StudioRenderPath : public wi::RenderPath3D_PathTracing
@@ -106,7 +110,7 @@ namespace renegade::studio
         }
         [[nodiscard]] bool SceneOverlayInputAllowed(const XMFLOAT4& pointer) const noexcept
         {
-            return SceneOverlaysVisible() && !scenePopupInputCaptured_ &&
+            return !mapping_.active && !materialDrop_.source && SceneOverlaysVisible() && !scenePopupInputCaptured_ &&
                 !studioChrome_.HasOpenMenuPopup() && !GetGUI().IsTyping() &&
                 IsPointerOverViewport(pointer);
         }
@@ -761,6 +765,23 @@ namespace renegade::studio
             MaterialField field,
             float value) noexcept;
         void ChooseSelectedMaterialTexture(bridge::MaterialTextureSlot slot);
+        void ImportMaterialMap(bridge::MaterialTextureSlot slot, const std::string& path);
+        bool UseBrowserTexture(const bridge::AssetCatalogueEntry* entry, float x, float y);
+        void OpenMaterialMap(std::size_t index);
+        void FinishMaterialColour(bool apply);
+        void ResetMaterialDrafts();
+        bool UpdateMaterialDrop(const XMFLOAT4& pointer, wi::ecs::Entity pressedMaterial,
+            bool held, bool released, bool cancel);
+        void DrawMaterialDrop(wi::graphics::CommandList cmd) const;
+        bool ApplyMappingPreview(const ui::TextureDrag::Mapping& result);
+        void StepTextureMapping(const XMFLOAT4& pointer, int horizontal, int vertical, bool over);
+        void BeginTextureMapping();
+        void FinishTextureMapping(bool apply);
+        bool TextureMappingValid() const;
+        void GuardTextureMapping();
+        bool UpdateTextureMapping(const XMFLOAT4& pointer);
+        void DragTextureMapping(const XMFLOAT4& pointer, bool pressed, bool held, bool released, bool over);
+        void DrawTextureMapping(wi::graphics::CommandList cmd) const;
         void ClearSelectedMaterialTexture(bridge::MaterialTextureSlot slot);
         bool CommitSelectedEnvironmentProbe(
             const bridge::EnvironmentProbeState& state);
@@ -792,7 +813,7 @@ namespace renegade::studio
             XMFLOAT2& screen) const noexcept;
         bool HandleTerrainSculpt(const XMFLOAT4& pointer);
         bool HandleTerrainRiver(const XMFLOAT4& pointer);
-        void QueueSelectedRiverLayer(bool enabled, bool mountainFit = false);
+        void QueueSelectedRiverLayer(bool enabled, bool mountainFit = false, float suggestedBank = 0);
         void QueueSelectedRiverFlow(int operation, float requestedSpeed = 0.0f);
         void InitializeRiverFlowV2();
         void SyncRiverFlowV2(wi::ecs::Entity);
@@ -1013,7 +1034,20 @@ namespace renegade::studio
         wi::gui::TreeList hierarchyTree_;
         SceneInspectorTextInputField hierarchySearch_;
         wi::gui::Window inspectorPanel_;
-        std::unique_ptr<ProjectInspectorSectionPreferenceStore> inspectorSectionPreferences_;
+        // Fold state belongs to the current editing context.
+        SceneInspectorButton expandInspector_, collapseInspector_, surfaceHeader_, componentHeader_;
+        bool componentExpanded_ = false;
+        void SyncInspectorDisclosure();
+        void SetInspectorSectionsExpanded(bool expanded);
+        void ResetOptionalInspectorRows();
+        float LayoutInspectorActionsRow(float width, float top);
+        SceneInspectorButton expandRender_, collapseRender_;
+        static constexpr size_t RenderSectionCount = 17;
+        std::array<SceneInspectorButton,RenderSectionCount> renderHeaders_;
+        std::array<bool,RenderSectionCount> renderExpanded_{};
+        bool renderPreviewReady_ = false;
+        bool LayoutRenderSection(size_t index, const std::string& title, float width, float& top);
+        void SetRenderSectionsExpanded(bool expanded);
         InspectorSectionRegistry inspectorSectionRegistry_;
         std::weak_ptr<IInspectorSectionProvider> physicsInspectorSection_;
         std::weak_ptr<IInspectorSectionProvider> cockpitCameraInspectorSection_;
@@ -1098,6 +1132,55 @@ namespace renegade::studio
         SceneInspectorSlider playerGravityFactor_;
         SceneInspectorSlider playerMinimumPitch_;
         SceneInspectorSlider playerMaximumPitch_;
+        std::array<MaterialSampleButton, 3> materialMapButtons_;
+        MaterialSampleButton materialColour_;
+        SceneInspectorCheckBox materialAdvanced_;
+        SceneInspectorButton mappingEdit_, mappingCancel_;
+        struct MaterialDrop
+        {
+            wi::ecs::Entity source = 0;
+            wi::ecs::Entity target = 0;
+            std::uint64_t revision = 0;
+            int slot = -1;
+            XMFLOAT2 origin{}, cursor{};
+            bool dragging = false;
+            bool unchanged = false;
+        } materialDrop_;
+        struct MappingPivot
+        {
+            wi::ecs::Entity object = 0, material = 0;
+            std::uint64_t revision = 0, command = 0;
+            int slot = -1;
+            XMFLOAT2 uv{};
+        } dropPivot_;
+        struct MappingSession
+        {
+            bool active = false, offSurface = false, unsupported = false;
+            ui::TextureDrag::Tool tool = ui::TextureDrag::Tool::Move;
+            wi::ecs::Entity owner = wi::ecs::INVALID_ENTITY;
+            wi::ecs::Entity material = wi::ecs::INVALID_ENTITY;
+            wi::ecs::Entity object = wi::ecs::INVALID_ENTITY;
+            int subset = -1;
+            std::uint64_t revision = 0;
+            ui::TextureDrag::Mapping original{}, preview{};
+            std::shared_ptr<bridge::SurfaceMapping> surface;
+            ui::TextureDrag drag;
+            ui::TextureDrag::Point pixel{1.f/1024.f,1.f/1024.f};
+            ui::TextureDrag::Mapping keyStart{};
+            int stepsX = 0, stepsY = 0;
+            bool stepping = false;
+            ui::TextureDrag::Tool stepTool = ui::TextureDrag::Tool::Move;
+        } mapping_;
+        std::shared_ptr<bridge::SurfaceMapping> sliderMapping_;
+        bool localMappingSlider_ = false;
+        StudioColourWheel materialWheel_;
+        SceneInspectorButton materialApply_, materialCancel_;
+        bool materialWheelOpen_ = false;
+        bool materialColourEdited_ = false;
+        std::size_t materialMapIndex_ = 0;
+        wi::ecs::Entity materialDraftOwner_ = wi::ecs::INVALID_ENTITY;
+        wi::ecs::Entity materialDraftTarget_ = wi::ecs::INVALID_ENTITY;
+        std::uint64_t materialDraftRevision_ = 0;
         wi::gui::Label materialLabel_;
         SceneInspectorComboBox materialSelector_;
         SceneInspectorComboBox materialShaderType_;
@@ -1218,7 +1301,7 @@ namespace renegade::studio
         void TickTerrainPropProof();
         void DisableTerrainPropBrush();
         void RefreshTerrainPropControls();
-        std::vector<wi::gui::Widget*> TerrainPropWidgets();
+        std::vector<wi::gui::Widget*> TerrainPropWidgets(std::vector<std::size_t>* pairedRows = nullptr);
         bool HandleTerrainProps(const XMFLOAT4& pointer);
         bool IsTerrainPropBrushActive() const;
 
@@ -1235,8 +1318,8 @@ namespace renegade::studio
         // The selected-river Inspector has its own disclosure state; the Terrain
         // workspace's persisted tool layout must not silently collapse it.
         bool selectedRiverInspectorActive_ = false;
-        bool selectedRiverInspectorExpanded_ = true;
-        std::array<bool, 3> selectedRiverSubsectionExpanded_ = {true, true, true};
+        bool selectedRiverInspectorExpanded_ = false;
+        std::array<bool, 3> selectedRiverSubsectionExpanded_ = {};
         std::array<SceneInspectorButton, 4> oceanSubsectionHeaders_;
         std::array<bool, 4> oceanSubsectionExpanded_ = {};
         bool oceanSubsectionsCreated_ = false;
@@ -1251,7 +1334,7 @@ namespace renegade::studio
         XMFLOAT3 nightColourValue_;
 
         std::array<SceneInspectorButton, 11> environmentSectionHeaders_;
-        std::array<bool, 11> environmentSectionExpanded_ = {true, false, false, false, false, false, true, true, false, false, false};
+        std::array<bool, 11> environmentSectionExpanded_ = {};
         bool environmentSectionsCreated_ = false;
         SceneInspectorComboBox environmentPreset_;
         SceneInspectorSlider weatherTransitionDuration_;
@@ -1381,6 +1464,7 @@ namespace renegade::studio
         SceneInspectorButton terrainRiverReflectionAlignButton_;
         SceneInspectorButton terrainRiverRockyBedButton_;
         SceneInspectorButton terrainRiverCarveButton_;
+        SceneInspectorButton terrainRiverSoftenButton_;
         SceneInspectorButton terrainRiverUnlinkButton_;
         SceneInspectorButton terrainRiverFlowSlowerButton_;
         SceneInspectorButton terrainRiverFlowFasterButton_;
@@ -1984,6 +2068,19 @@ namespace renegade::studio
         bool WriteMappedTake(bool explicitBake);
         std::array<float,3> appliedRigAngles_{};
         float displayedPoseTime_ = -FLT_MAX;
+        struct InspectorTools;
+        std::shared_ptr<InspectorTools> inspectorTools_;
+        void CreateInspectorTools();
+        void RefreshSurfaceTools();
+        void LayoutSurfaceTools(float width, float& y);
+        void MoveSurfaceTools(bool hide, float offset);
+        void RefreshProjectMaterials();
+        void ApplySurfaceCopy(bool library);
+        void SaveProjectMaterial();
+        void UpdateAtmosphereTools(bool visible, bool clouds,
+            std::array<std::vector<wi::gui::Widget*>, 11>& groups);
+        float AtmosphereRowHeight(const wi::gui::Widget* child) const;
+        void FinishAtmosphereColour(bool apply);
         mutable std::vector<XMFLOAT3> sourceScreenPoints_;
 
     };

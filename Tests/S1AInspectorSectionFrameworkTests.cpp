@@ -192,6 +192,38 @@ namespace
         Require(layouts.size() == 2, "selection context did not reveal provider");
     }
 
+    void TestTransientDisclosure()
+    {
+        MemoryPreferenceStore preferences;
+        preferences.values["character"] = true;
+        InspectorSectionRegistry registry(&preferences);
+        std::string error;
+        for (const char* id : {"character", "combat", "materials"})
+            Require(registry.Register(std::make_shared<TestProvider>(
+                id, id, 10, true, 25.0f), error), "register component");
+        registry.SetAllExpanded(false);
+        Require(!registry.IsExpanded("character") && !registry.IsExpanded("combat") &&
+            !registry.IsExpanded("materials"), "context change must close all groups");
+        Require(preferences.writeCount == 0 && preferences.values["character"],
+            "context reset overwrote a saved preference");
+        registry.SetPreferenceStore(nullptr);
+        registry.SetAllExpanded(false);
+        Require(registry.ToggleExpanded("combat") && registry.ToggleExpanded("materials"),
+            "individual toggles failed");
+        InspectorSectionContext context;
+        registry.RefreshVisibleSections(context);
+        (void)registry.LayoutVisibleSections(context, 44.f, 252.f);
+        Require(registry.IsExpanded("combat") && registry.IsExpanded("materials"),
+            "layout or a second toggle closed an open section");
+        registry.SetAllExpanded(true);
+        Require(registry.IsExpanded("character") && registry.IsExpanded("combat") &&
+            registry.IsExpanded("materials"), "expand all missed a section");
+        registry.SetAllExpanded(false);
+        Require(!registry.IsExpanded("combat") && !registry.IsExpanded("materials"),
+            "changing context retained the previous selection");
+        Require(preferences.writeCount == 0, "transient state leaked to the project");
+    }
+
     void TestExpansionPersistence()
     {
         MemoryPreferenceStore preferences;
@@ -233,6 +265,7 @@ int main()
         TestRegistrationAndStableIdentity();
         TestDeterministicMeasuredLayout();
         TestContextVisibilityAndRefresh();
+        TestTransientDisclosure();
         TestExpansionPersistence();
         TestProjectPreferenceKeyContract();
     }

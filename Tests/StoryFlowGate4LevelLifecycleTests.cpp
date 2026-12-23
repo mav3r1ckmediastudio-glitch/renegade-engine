@@ -101,6 +101,35 @@ namespace
         return nullptr;
     }
 
+    void TestConnectedCreation(const fs::path& root)
+    {
+        StoryFlowNewLevelRequest request;
+        request.projectId = GenerateStableId();
+        request.projectRoot = root.generic_u8string();
+        fs::path flowPath;
+        Check(WriteBaseFlow(root, request.projectId, request.flow, flowPath), "create test flow");
+        request.flowPath = flowPath.generic_u8string();
+        request.levelName = "Connected";
+        request.scenePathHint = "Content/Scenes/Connected.wiscene";
+        const FlowRoute incoming = request.flow.routes.front();
+        StoryFlowLevelLifecycleService service;
+        auto stale = incoming;
+        stale.id = GenerateStableId();
+        const auto original = ReadBytes(flowPath);
+        Check(!service.CreateConnectedLevel(request, stale).succeeded &&
+            ReadBytes(flowPath) == original && !fs::exists(root / request.scenePathHint),
+            "stale route left files or changed the Flow");
+        const auto result = service.CreateConnectedLevel(request, incoming);
+        std::string error;
+        FlowDocument committed;
+        Check(result.succeeded && ReadFlowDocument(request.flowPath, request.projectId, committed, error) &&
+            committed.routes.size() == 1 && committed.routes.front().id == incoming.id &&
+            committed.routes.front().sourceNodeId == incoming.sourceNodeId &&
+            committed.routes.front().destinationNodeId == result.levelNodeId &&
+            committed.routes.front().destinationEntry == "player_entry",
+            "new destination and route were not committed together");
+    }
+
     void TestAtomicCreate(const fs::path& root)
     {
         const StableId projectId = GenerateStableId();
@@ -357,6 +386,7 @@ int main()
     };
 
     fs::create_directories(temporary.path);
+    TestConnectedCreation(temporary.path / "connected");
     TestAtomicCreate(temporary.path / "success project");
     TestRollbackAfterPartialReplacement(temporary.path / "rollback project");
     TestUnsafeAndConflictingDestinations(temporary.path / "validation project");

@@ -2,6 +2,34 @@
 
 namespace renegade::studio::ui
 {
+    // Defaults apply only on first layout. Restored sizes still go through
+    // SetPanelSizes, which keeps enough room for the scene and scrollbars.
+    struct ScenePanelWidths { float hierarchy, inspector; };
+    constexpr ScenePanelWidths DefaultScenePanels(float width) noexcept
+    {
+        if (width < 1350.f) return {220.f, 280.f};
+        if (width < 2200.f) return {236.f, 296.f};
+        return {272.f, 320.f};
+    }
+
+    // Leave 12 px between tool groups. Left tools end at 712 or 860.
+    // The workspace buttons reserve the last 268 px of the toolbar.
+    constexpr bool CompactSceneTools(float width) noexcept { return width < 1184.f; }
+    constexpr float TestGameWidth(float width) noexcept
+    {
+        return width >= 1312.f ? 160.f : 32.f;
+    }
+
+    // Three square map buttons share the Inspector row at every splitter width.
+    constexpr float MaterialTileSide(float width) noexcept
+    {
+        return (width - 12.f) / 3.f;
+    }
+    constexpr float MaterialTileLeft(float width, int index) noexcept
+    {
+        return 12.f + index * (MaterialTileSide(width) + 6.f);
+    }
+
     constexpr float InspectorContentWidth(float panelWidth, float scrollbarWidth) noexcept
     {
         const float width = panelWidth - scrollbarWidth - 24.f;

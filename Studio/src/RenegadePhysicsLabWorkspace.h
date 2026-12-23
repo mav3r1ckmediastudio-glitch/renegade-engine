@@ -25,6 +25,7 @@ namespace renegade::studio
             SoftBody,
             WickedCollider,
             Breakables,
+            Cloth,
             Count,
         };
 

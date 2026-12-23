@@ -75,10 +75,10 @@ require_text("${navigation_source}" "propIndex->NavigationDigest()" "geometry-ba
 require_text("${navigation_source}" "IsNavigationGridCurrent(scene," "stale authored-geometry query rejection")
 
 require_text("${navigation_workspace}"
-    "CREATE TEST AGENT + TARGET"
+    "Add test agent and target"
     "creator navigation proof controls")
 require_text("${navigation_workspace}"
-    "REFRESH PATH"
+    "Refresh path"
     "creator path refresh control")
 require_text("${navigation_workspace}"
     "bridge::RebuildNavigationGridCommand"
@@ -118,4 +118,8 @@ require_text("${studio_application}"
     "constexpr float gridPlaneHeight = 0.02f;"
     "shader grid restored to world-zero reference")
 
+
+foreach(part IN ITEMS previewAgent previewTarget previewGrid)
+    require_text("${navigation_workspace}" "SelectPart(${part})" "pick the bound navigation part")
+endforeach()
 message(STATUS "Phase 6 native navigation + terrain foundation source contract passed")

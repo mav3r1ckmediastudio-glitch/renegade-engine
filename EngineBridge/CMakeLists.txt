@@ -15,6 +15,7 @@ add_library(RenegadeEngineBridge STATIC
     src/ParticleEffectRuntimeDependencies.cpp
     src/ParticleEffectMarkerService.cpp
     src/ParticleTextureLibraryService.cpp
+    src/ParticleStarterEffects.cpp
     src/ParticleMovementFieldService.cpp
     src/ParticleLifetimeService.cpp
     src/ParticleShapeService.cpp
@@ -213,6 +214,7 @@ add_library(RenegadeEngineBridge STATIC
     src/StoryFlowScreenReferenceService.cpp
     src/StoryFlowLayoutService.cpp
     src/ScreenService.cpp
+    src/ScreenPackLibrary.cpp
     src/ScreenAuthoringSession.cpp
     src/ScreenInventoryGridAuthoring.cpp
     src/IdentityService.cpp

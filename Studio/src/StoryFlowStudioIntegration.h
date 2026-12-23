@@ -287,7 +287,9 @@ namespace renegade::studio
                         if(screenEditorHandoff_.screenNodeId.empty())
                         {
                             if(!screen.Save(error))return false;
-                            storyFlow.SetExternalStatus("LIBRARY SCREEN SAVED");return true;
+                            storyFlow.RefreshScreenPreviews();
+                            storyFlow.SetExternalStatus("LIBRARY SCREEN SAVED");
+                            return true;
                         }
                         const auto saved = bridge::ScreenFlowAtomicSaveService::Save(
                             screen, authoringSession_, activeProjectRoot_);
@@ -296,6 +298,7 @@ namespace renegade::studio
                             error = saved.message;
                             return false;
                         }
+                        storyFlow.RefreshScreenPreviews();
                         storyFlow.SetExternalStatus(
                             "SCREEN + STORYFLOW SAVED // COORDINATED TRANSACTION");
                         error.clear();
@@ -681,9 +684,10 @@ namespace renegade::studio
                 pendingLibraryDocumentId_ = documentId;
                 pendingScreenAction_ = PendingScreenAction::AdoptExisting;
             });
-            storyFlow.OnLibraryRefreshRequested([this]()
+            storyFlow.OnLibraryRefreshRequested([this, &storyFlow]()
             {
                 screenLibraryDirty_ = true;
+                storyFlow.RefreshScreenPreviews();
             });
             storyFlow.OnLibraryCreateRequested([this](const bridge::ScreenUsage usage)
             {
@@ -734,6 +738,24 @@ namespace renegade::studio
                         break;
                     }
                 });
+
+            storyFlow.OnCreateConnected([this](const bridge::FlowRoute& route,
+                bridge::FlowNodeKind kind, const std::string& name)
+            {
+                if (kind == bridge::FlowNodeKind::Level)
+                {
+                    pendingLevelConnection_ = route;
+                    pendingLevelName_ = name;
+                    pendingLevelAction_ = PendingLevelAction::AddNew;
+                }
+                else
+                {
+                    pendingScreenConnection_ = route;
+                    pendingScreenName_ = name;
+                    pendingScreenTemplate_ = bridge::StoryFlowScreenTemplate::Custom;
+                    pendingScreenAction_ = PendingScreenAction::AddNew;
+                }
+            });
 
             storyFlow.OnCreateLevel([this](const std::string& name)
             {
@@ -994,6 +1016,7 @@ namespace renegade::studio
             const Project& project)
         {
             const PendingLevelAction action = pendingLevelAction_;
+            const auto connection = std::exchange(pendingLevelConnection_, bridge::FlowRoute{});
             if (action == PendingLevelAction::None) return;
             pendingLevelAction_ = PendingLevelAction::None;
 
@@ -1018,7 +1041,8 @@ namespace renegade::studio
 
                 storyFlow.SetExternalStatus("CREATING LEVEL // " + levelName);
                 bridge::StoryFlowLevelLifecycleService service;
-                const auto result = service.CreateNewLevel(request);
+                const auto result = connection.sourceNodeId.empty()
+                    ? service.CreateNewLevel(request) : service.CreateConnectedLevel(request, connection);
                 if (!result.succeeded)
                 {
                     storyFlow.SetExternalStatus("LEVEL CREATE FAILED // " + result.message);
@@ -1027,6 +1051,8 @@ namespace renegade::studio
                 }
                 if (!ReloadAfterContentMutation(project, storyFlow, result.levelNodeId))
                     return;
+                if (!connection.sourceNodeId.empty())
+                    storyFlow.SetExternalStatus("Level and connection saved. Double-click to edit your level.");
                 wi::backlog::post(
                     "Renegade Story Flow: created governed Level '" + levelName +
                     "' -> " + result.scenePathHint,
@@ -1127,6 +1153,7 @@ namespace renegade::studio
             const Project& project, ScreenEditor& screenEditor)
         {
             const PendingScreenAction action = pendingScreenAction_;
+            const auto connection = std::exchange(pendingScreenConnection_, bridge::FlowRoute{});
             if (action == PendingScreenAction::None) return;
             pendingScreenAction_ = PendingScreenAction::None;
 
@@ -1147,8 +1174,8 @@ namespace renegade::studio
                 const auto result = bridge::StoryFlowScreenLifecycleService{}.AdoptExistingScreen(request);
                 if (!result.succeeded)
                 { storyFlow.SetExternalStatus("ADD EXISTING FAILED // " + result.message); return; }
-                if (ReloadAfterContentMutation(project, storyFlow, result.screenNodeId, true))
-                    storyFlow.SetExternalStatus("SCREEN ADDED + REVEALED // " + entry->name + " // CONNECT ROUTES EXPLICITLY");
+                if (ReloadAfterContentMutation(project, storyFlow, result.screenNodeId, false))
+                    storyFlow.SetExternalStatus("Screen added to Graph. Connect its routes there.");
                 return;
             }
 
@@ -1163,7 +1190,7 @@ namespace renegade::studio
                 }
 
                 std::string saveError;
-                if (!authoringSession_.Save(saveError))
+                if (connection.sourceNodeId.empty() && !authoringSession_.Save(saveError))
                 { storyFlow.SetExternalStatus("SCREEN CREATE BLOCKED // " + saveError); return; }
                 bridge::StoryFlowNewScreenRequest request;
                 request.projectRoot = project.rootPath;
@@ -1187,7 +1214,9 @@ namespace renegade::studio
                 storyFlow.SetExternalStatus("CREATING SCREEN // " + screenName);
                 bridge::StoryFlowScreenLifecycleService service;
                 const auto result = action == PendingScreenAction::WizardCreate ?
-                    service.CreateFromProjectTemplate(request) : service.CreateNewScreen(request);
+                    service.CreateFromProjectTemplate(request) :
+                    connection.sourceNodeId.empty() ? service.CreateNewScreen(request) :
+                    service.CreateConnectedScreen(request, connection);
                 if (!result.succeeded)
                 {
                     storyFlow.SetExternalStatus("SCREEN CREATE FAILED // " + result.message);
@@ -1201,7 +1230,9 @@ namespace renegade::studio
                     screenEditor.ContinueWizardOn(result.screenDocumentId);
                     QueueOpenDestination(result.screenNodeId);
                 }
-                storyFlow.SetExternalStatus("SCREEN CREATED + REVEALED // " + screenName +
+                if (!connection.sourceNodeId.empty())
+                    storyFlow.SetExternalStatus("Screen and connection saved. Open the screen to design its buttons.");
+                else storyFlow.SetExternalStatus("SCREEN CREATED + REVEALED // " + screenName +
                     " // SAVED // CONNECT ROUTES EXPLICITLY");
                 wi::backlog::post(
                     "Renegade Story Flow: created governed " +
@@ -1530,6 +1561,7 @@ namespace renegade::studio
             screenLibraryActiveNode_.clear();
             screenLibraryActiveDocument_.clear();
             pendingExistingScenePath_.clear();
+            pendingLevelConnection_ = pendingScreenConnection_ = {};
             pendingLevelAction_ = PendingLevelAction::None;
             pendingScreenAction_ = PendingScreenAction::None;
             pendingProjectPlay_ = false;
@@ -1601,6 +1633,7 @@ namespace renegade::studio
         std::size_t routeHistoryExpectedRedo_ = 0;
         bool routeHistoryValid_ = false;
         std::string layoutPath_;
+        bridge::FlowRoute pendingLevelConnection_, pendingScreenConnection_;
         std::string pendingLevelName_;
         std::string pendingScreenName_;
         std::string pendingExistingScenePath_;

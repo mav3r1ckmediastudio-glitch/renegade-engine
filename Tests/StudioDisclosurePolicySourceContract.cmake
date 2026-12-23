@@ -59,6 +59,29 @@ foreach(token IN ITEMS
 endforeach()
 
 foreach(token IN ITEMS
+    "environmentSectionExpanded_ = {}"
+    "selectedRiverInspectorExpanded_ = false"
+    "selectedRiverSubsectionExpanded_ = {}"
+    "SyncInspectorDisclosure();"
+    "SetInspectorSectionsExpanded(false)"
+    "environmentSectionExpanded_.fill(expanded)"
+    "terrainSectionExpanded_.fill(expanded)"
+    "LayoutInspectorActionsRow"
+    "Expand all"
+    "Collapse all")
+    string(FIND "${inspector_text}${studio_header_text}${studio_text}" "${token}" found)
+    if(found EQUAL -1)
+        message(FATAL_ERROR "Missing shared disclosure behaviour: ${token}")
+    endif()
+endforeach()
+foreach(forbidden IN ITEMS "SetExpanded(AICharacterSectionId,true)" "SetExpanded(\"transform\",true)" "ActiveBottomTab()")
+    string(FIND "${inspector_text}" "${forbidden}" found)
+    if(NOT found EQUAL -1)
+        message(FATAL_ERROR "Selection or temporary drawer changed inspector defaults: ${forbidden}")
+    endif()
+endforeach()
+
+foreach(token IN ITEMS
     "ResetS1BInspectorDisclosure();"
     "Action::ProjectHub"
     "Action::SceneWorkspace")

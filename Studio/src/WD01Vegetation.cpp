@@ -1,6 +1,8 @@
 #include "StudioApplication.h"
 
-#include "renegade/bridge/VegetationService.h"
+#include "renegade/bridge/StockGrassBrush.h"
+#include "StudioTheme.h"
+#include <array>
 
 #include <algorithm>
 #include <cmath>
@@ -29,39 +31,86 @@ namespace
         Uniformity,
     };
 
-    using renegade::bridge::PlantGroup;
+    struct StockLabel { const char* tile; const char* name; };
+    constexpr StockLabel stockLabels[] = {
+        {"Open", "Open meadow"}, {"Full", "Full meadow"}, {"Dense", "Very full meadow"},
+        {"Short", "Short grass"}, {"Dry", "Dry grass"}, {"Seeded", "Seedhead grass"},
+        {"Clover", "Low clover"}, {"Flowers", "Small wildflowers"}};
+    static_assert(std::size(stockLabels) == renegade::bridge::StockGrassPresetCount);
+
+    class GrassPairStart final : public renegade::studio::RenegadeButton
+    {
+    public:
+        GrassPairStart() { SetRenderTextSize(11); }
+        const char* GetWidgetTypeName() const override { return "GrassPairStart"; }
+    };
 
     class GrassThumbnail final : public renegade::studio::RenegadeButton
     {
     public:
         std::filesystem::path path;
-        PlantGroup group = PlantGroup::Custom;
         wi::Resource preview;
+        XMFLOAT4 crop = {};
+        const char* caption = nullptr;
         bool selected = false;
         void Render(const wi::Canvas& canvas, wi::graphics::CommandList cmd) const override
         {
+            if (!IsVisible()) return;
             RenegadeButton::Render(canvas,cmd);
-            if (!IsVisible() || !preview.IsValid()) return;
-            const float side = std::min(scale.x,scale.y)-8.f;
-            wi::image::Params params(translation.x+(scale.x-side)*.5f,
-                translation.y+(scale.y-side)*.5f,side,side,wi::Color::White());
-            wi::image::Draw(&preview.GetTexture(),params,cmd);
+            const auto x=translation.x, y=translation.y;
+            const float space = scale.y - (caption ? 19.f : 8.f);
+            if (preview.IsValid() && preview.GetTexture().IsValid())
+            {
+                const auto& texture=preview.GetTexture();
+                const float w=caption ? crop.z : float(texture.desc.width);
+                const float h=caption ? crop.w : float(texture.desc.height);
+                if (w > 0 && h > 0)
+                {
+                    const float ratio=std::min((scale.x-6.f)/w,space/h);
+                    const float top=caption ? y+3.f+space-h*ratio : y+(scale.y-h*ratio)*.5f;
+                    wi::image::Params params(x+(scale.x-w*ratio)*.5f,top,w*ratio,h*ratio,wi::Color::White());
+                    if (caption) params.enableDrawRect(crop);
+                    wi::image::Draw(&texture,params,cmd);
+                }
+            }
+            if (caption)
+            {
+                wi::font::Params label(x+scale.x*.5f,y+scale.y-15.f,11);
+                label.h_align=wi::font::WIFALIGN_CENTER;
+                label.color=selected ? renegade::studio::theme::AccentHover : renegade::studio::theme::Text;
+                wi::font::Draw(caption,label,cmd);
+            }
+            if (selected)
+            {
+                wi::image::Params mark(x+4,y+4,7,7,renegade::studio::theme::Accent);
+                wi::image::Draw(nullptr,mark,cmd);
+            }
         }
         const char* GetWidgetTypeName() const override { return "GrassThumbnail"; }
     };
+
+
 
     struct VegetationControls
     {
         wi::gui::Label header;
         wi::gui::Label source;
-        renegade::studio::SceneInspectorComboBox stockPresets;
-        int stockPreset=0;
-        PlantGroup group = PlantGroup::Custom;
+        GrassPairStart stockTab;
+        renegade::studio::SceneInspectorButton customTab;
+        renegade::studio::SceneInspectorComboBox editTarget;
+        bool stockMode=true;
+        std::array<GrassThumbnail,renegade::bridge::StockGrassPresetCount> stock;
+        std::array<renegade::bridge::GrassAtlas,renegade::bridge::StockGrassPresetCount> stockAtlases;
+        std::vector<unsigned> selectedStock;
+        unsigned editPlant=0;
+        std::size_t customCount=0;
+        std::vector<renegade::bridge::GrassAtlas> strokePlants;
         renegade::studio::SceneInspectorSlider brushSize;
-        renegade::studio::SceneInspectorButton paint;
+        GrassPairStart paint;
         renegade::studio::SceneInspectorButton erase;
         wi::gui::Label status;
-        renegade::studio::SceneInspectorButton importSheet, testInteraction;
+        renegade::studio::SceneInspectorButton importSheet, testInteraction, importSettings;
+        bool importOpen=false;
         renegade::studio::SceneInspectorSlider importColumns, importRows;
         unsigned columns=1, rows=1;
         std::string project;
@@ -101,8 +150,6 @@ namespace
         bool strokeChanged = false;
         wi::ecs::Entity strokeTerrain =
             wi::ecs::INVALID_ENTITY;
-        std::size_t affectedChunks = 0;
-        std::size_t affectedVertices = 0;
         renegade::bridge::VegetationStrokeState strokeBefore;
     };
 
@@ -116,7 +163,42 @@ namespace
     }
 
     renegade::bridge::GrassAtlas SelectedAtlas()
-    {const auto& state=Controls();return state.stockPreset>0?state.atlas:renegade::bridge::GrassAtlas{};}
+    {
+        const auto& state=Controls();
+        if (!state.stockMode || state.selectedStock.empty()) return {};
+        return state.stockAtlases[state.editPlant];
+    }
+
+    void ShowBrushCount(VegetationControls& s)
+    {
+        const auto count=s.stockMode ? s.selectedStock.size() : s.customCount;
+        if (count)
+            s.status.SetText(std::to_string(count)+(count==1 ? " plant in brush" : " plants in brush"));
+        else
+            s.status.SetText(s.stockMode ? "Click one or more plants to mix" :
+                s.entryCount ? "Choose custom plants to mix" : "Import a PNG to add a plant");
+    }
+
+    void RefreshBrushSelection(VegetationControls& s)
+    {
+        s.stockTab.SetAccentOutlineStyle(s.stockMode);
+        s.customTab.SetAccentOutlineStyle(!s.stockMode);
+        s.editTarget.ClearItems();
+        int current=0;
+        if (!s.stockMode || s.selectedStock.empty())
+            s.editTarget.AddItem(s.stockMode ? "No plant selected" : "Custom mix settings");
+        for (std::size_t i=0;s.stockMode && i<s.selectedStock.size();++i)
+        {
+            const auto index=s.selectedStock[i];
+            s.editTarget.AddItem(std::string("Edit   /   ")+stockLabels[index].tile);
+            if (index==s.editPlant) current=int(i);
+        }
+        s.editTarget.SetSelectedWithoutCallback(current);
+        for (auto& tile:s.stock) tile.SetAccentOutlineStyle(tile.selected);
+        ShowBrushCount(s);
+    }
+
+
 
     wi::terrain::Terrain* CurrentTerrain(
         renegade::bridge::StudioSession* session,
@@ -213,47 +295,80 @@ namespace renegade::studio
         StyleLabel(state.source);
         inspectorPanel_.AddWidget(&state.source);
 
-        state.stockPresets.Create("Grass preset");
-        state.stockPresets.AddItem("Custom plant mix");
-        state.stockPresets.AddItem("Meadow - Open");
-        state.stockPresets.AddItem("Meadow - Full");
-        state.stockPresets.AddItem("Meadow - Very Full");
-        state.stockPresets.AddItem("Short grass");
-        state.stockPresets.AddItem("Dry grass");
-        state.stockPresets.AddItem("Seedhead grass");
-        state.stockPresets.AddItem("Low clover");
-        state.stockPresets.AddItem("Small wildflowers");
-        state.stockPresets.SetMaxVisibleItemCount(int(bridge::StockGrassPresetCount)+1);
-        state.stockPresets.SetSelectedWithoutCallback(0);
-        state.stockPresets.SetTooltip(
-            "Stock plants keep their own height and density. Paint adds the selected plant alongside other stock plants. "
-            "Sliders edit the selected stock plant only; Custom controls apply to custom and legacy layers.");
-        state.stockPresets.OnSelect([this](const wi::gui::EventArgs& args)
-        {
+        state.stockTab.Create("Stock vegetation");
+        state.stockTab.SetText("Stock");
+        state.customTab.Create("Custom vegetation");
+        state.customTab.SetText("Custom");
+        auto choosePalette=[this](bool stock){
             auto& s=Controls();
-            if(args.iValue<0||args.iValue>int(bridge::StockGrassPresetCount))return;
-            if(args.iValue==0){s.stockPreset=0;s.rebuildAtlas=true;QueueInspectorRefresh();return;}
-            auto* terrain=CurrentTerrain(session_);
-            if(!terrain||!session_||!session_->Projects().HasProject())return;
-            const auto preset=static_cast<bridge::StockGrassPreset>(args.iValue-1);
-            std::string error;
-            bridge::GrassAtlas atlas;
-            if(!bridge::BuildStockGrassAtlas(std::filesystem::u8path(
-                session_->Projects().CurrentProject().rootPath),preset,atlas,error))
-            {
-                s.stockPresets.SetSelectedWithoutCallback(s.stockPreset);
-                s.status.SetText(error);return;
-            }
-            s.stockPreset=args.iValue;s.atlas=std::move(atlas);s.rebuildAtlas=false;
-            s.status.SetText("Plant ready. Paint to add it; sliders edit this plant only.");
+            if (s.strokeActive || s.settingsDragging || s.stockMode==stock) return;
+            DisableWd01VegetationBrush();
+            s.stockMode=stock;
+            RefreshBrushSelection(s);
+            QueueInspectorRefresh();
+        };
+        state.stockTab.OnClick([choosePalette](const auto&){choosePalette(true);});
+        state.customTab.OnClick([choosePalette](const auto&){choosePalette(false);});
+        inspectorPanel_.AddWidget(&state.stockTab);
+        inspectorPanel_.AddWidget(&state.customTab);
+        state.editTarget.Create("Plant settings target");
+        state.editTarget.SetMaxVisibleItemCount(int(bridge::StockGrassPresetCount));
+        state.editTarget.SetTooltip("Choose which selected plant to edit. Every highlighted plant stays in the brush.");
+        state.editTarget.OnSelect([this](const wi::gui::EventArgs& args){
+            auto& s=Controls();
+            if (!s.stockMode || s.settingsDragging || args.iValue<0 ||
+                std::size_t(args.iValue)>=s.selectedStock.size()) return;
+            s.editPlant=s.selectedStock[args.iValue];
+            ShowBrushCount(s);
             QueueInspectorRefresh();
         });
-        inspectorPanel_.AddWidget(&state.stockPresets);
+        inspectorPanel_.AddWidget(&state.editTarget);
+        for (unsigned i=0;i<state.stock.size();++i)
+        {
+            auto& tile=state.stock[i];
+            tile.Create(std::string("Stock grass ")+stockLabels[i].name);
+            tile.SetText("");
+            tile.caption=stockLabels[i].tile;
+            tile.SetTooltip(std::string(stockLabels[i].name)+
+                ". Click to add or remove. Use Edit to change just this plant's settings.");
+            tile.OnClick([this,i](const wi::gui::EventArgs&){
+                auto& s=Controls();
+                if (!s.stockMode || s.settingsDragging || s.strokeActive ||
+                    !session_ || !session_->Projects().HasProject() || !CurrentTerrain(session_)) return;
+                auto& item=s.stock[i];
+                if (!item.selected)
+                {
+                    std::string error;
+                    if (!bridge::BuildStockGrassAtlas(
+                        std::filesystem::u8path(session_->Projects().CurrentProject().rootPath),
+                        static_cast<bridge::StockGrassPreset>(i),s.stockAtlases[i],error))
+                    {
+                        s.status.SetText(error);
+                        return;
+                    }
+                    s.selectedStock.push_back(i);
+                    s.editPlant=i;
+                }
+                else
+                {
+                    auto& selected=s.selectedStock;
+                    selected.erase(std::remove(selected.begin(),selected.end(),i),selected.end());
+                    if (s.editPlant==i && !selected.empty()) s.editPlant=selected.back();
+                }
+                item.selected=!item.selected;
+                if (s.selectedStock.empty() && s.brushActive && s.mode==bridge::VegetationBrushMode::Paint)
+                    DisableWd01VegetationBrush();
+                RefreshBrushSelection(s);
+                QueueInspectorRefresh();
+            });
+            inspectorPanel_.AddWidget(&tile);
+        }
+
 
 
         state.brushSize.Create(
             1.0f, 100.0f, state.brushRadius, 990.0f,
-            "WD01 Grass Brush Size", "BRUSH SIZE");
+            "WD01 Grass Brush Size", "Radius (m)");
         state.brushSize.SetTooltip(
             "World-space radius. A single stroke can cross any number of terrain chunks.");
         const auto updateBrush = [](const float value)
@@ -272,10 +387,20 @@ namespace renegade::studio
             slider.OnValueCommitted([&value](float v){value=static_cast<unsigned>(std::lround(v));});
             inspectorPanel_.AddWidget(&slider);
         };
-        gridSize(state.importColumns,"Grass sheet columns","SHEET COLUMNS",state.columns);
-        gridSize(state.importRows,"Grass sheet rows","SHEET ROWS",state.rows);
+        gridSize(state.importColumns,"Grass sheet columns","Columns",state.columns);
+        gridSize(state.importRows,"Grass sheet rows","Rows",state.rows);
+        state.importSettings.Create("Grass import settings");
+        state.importSettings.SetText("+  Import plant texture");
+        state.importSettings.SetTooltip("Add your own PNG. Leave the grid at 1 by 1 for a single plant.");
+        state.importSettings.OnClick([this](const wi::gui::EventArgs&){
+            auto& s=Controls();
+            s.importOpen=!s.importOpen;
+            s.importSettings.SetText(s.importOpen?"-  Import plant texture":"+  Import plant texture");
+            QueueInspectorRefresh();
+        });
+        inspectorPanel_.AddWidget(&state.importSettings);
         state.importSheet.Create("Import grass PNG");
-        state.importSheet.SetText("IMPORT PLANT TEXTURE");
+        state.importSheet.SetText("Choose PNG...");
         state.importSheet.SetTooltip("Add a transparent PNG to Custom. Each occupied sheet cell becomes a selectable plant.");
         state.importSheet.OnClick([this](const wi::gui::EventArgs&)
         {
@@ -298,7 +423,7 @@ namespace renegade::studio
                         std::filesystem::u8path(path),cols,rows,error);
                     if (imported)
                     {
-                        Controls().group = PlantGroup::Custom;
+                        Controls().stockMode = false;
                     }
                     Controls().refreshPalette=true;
                     Controls().status.SetText(imported ? "Plant texture added to Custom." : error);
@@ -308,7 +433,7 @@ namespace renegade::studio
         });
         inspectorPanel_.AddWidget(&state.importSheet);
         state.testInteraction.Create("Test grass interaction");
-        state.testInteraction.SetText("TEST INTERACTION");
+        state.testInteraction.SetText("Test interaction");
         state.testInteraction.SetTooltip("Hold the left mouse button over the terrain to bend grass.");
         state.testInteraction.OnClick([this](const wi::gui::EventArgs&)
         {
@@ -320,7 +445,7 @@ namespace renegade::studio
         });
         inspectorPanel_.AddWidget(&state.testInteraction);
         state.paint.Create("WD01 Paint Grass");
-        state.paint.SetText("PAINT");
+        state.paint.SetText("Paint");
         state.paint.SetTooltip(
             "Paint Wicked grass using native per-chunk HairParticle masks.");
         state.paint.OnClick([this](const wi::gui::EventArgs&)
@@ -335,17 +460,16 @@ namespace renegade::studio
             DisableTerrainPropBrush();
             value.brushActive = true;
             value.mode = bridge::VegetationBrushMode::Paint;
-            value.paint.SetText("PAINT [ACTIVE]");
-            value.erase.SetText("DELETE");
-            value.status.SetText("VEGETATION // PAINT ACTIVE");
+            value.paint.SetAccentOutlineStyle(true);
+            value.status.SetText("Drag on the ground to paint");
             RefreshStatus();
         });
         inspectorPanel_.AddWidget(&state.paint);
 
         state.erase.Create("WD01 Delete Grass");
-        state.erase.SetText("DELETE");
+        state.erase.SetText("Erase");
         state.erase.SetTooltip(
-            "Remove native Wicked grass with the same cross-chunk brush.");
+            "Erase all grass species beneath the brush. Undo restores the entire stroke.");
         state.erase.OnClick([this](const wi::gui::EventArgs&)
         {
             DisableWd01VegetationBrush();
@@ -358,15 +482,14 @@ namespace renegade::studio
             DisableTerrainPropBrush();
             value.brushActive = true;
             value.mode = bridge::VegetationBrushMode::Delete;
-            value.paint.SetText("PAINT");
-            value.erase.SetText("DELETE [ACTIVE]");
-            value.status.SetText("VEGETATION // DELETE ACTIVE");
+            value.erase.SetAccentOutlineStyle(true);
+            value.status.SetText("Drag to erase all plants");
             RefreshStatus();
         });
         inspectorPanel_.AddWidget(&state.erase);
 
         state.status.Create("WD01 Wicked Vegetation Status");
-        state.status.SetText("VEGETATION // READY");
+        state.status.SetText("Click one or more plants to mix");
         state.status.SetWrapEnabled(true);
         StyleLabel(state.status);
         inspectorPanel_.AddWidget(&state.status);
@@ -448,8 +571,7 @@ namespace renegade::studio
                         value.settingsTerrain,
                         value.settingsBefore,
                         after,value.settingsAtlas));
-                value.status.SetText(
-                    "VEGETATION // SETTINGS UPDATED");
+                value.status.SetText(value.stockMode ? std::string(stockLabels[value.editPlant].name)+" updated" : "Custom mix updated");
                 RefreshStatus();
             });
             inspectorPanel_.AddWidget(&slider);
@@ -457,62 +579,62 @@ namespace renegade::studio
 
         createSetting(
             state.density, 0.0f, 20.0f, 1.0f, 1000.0f,
-            "WD01 Grass Density", "DENSITY",
+            "WD01 Grass Density", "Density",
             "Density of the selected stock plant. Custom edits custom and legacy plants on this terrain.",
             SettingField::Density);
         createSetting(
             state.length, 0.0f, 4.0f, 1.0f, 1000.0f,
-            "WD01 Grass Length", "LENGTH",
+            "WD01 Grass Length", "Height (m)",
             "Plant height in metres. Stock choices keep independent heights.",
             SettingField::Length);
         createSetting(
             state.width, 0.0f, 2.0f, 1.0f, 1000.0f,
-            "WD01 Grass Width", "WIDTH",
+            "WD01 Grass Width", "Width",
             "Native HairParticle card width.",
             SettingField::Width);
         createSetting(
             state.stiffness, 0.0f, 10.0f, 0.5f, 1000.0f,
-            "WD01 Grass Stiffness", "STIFFNESS",
+            "WD01 Grass Stiffness", "Stiffness",
             "How strongly grass returns to its rest position.",
             SettingField::Stiffness);
         createSetting(
             state.drag, 0.0f, 1.0f, 0.1f, 1000.0f,
-            "WD01 Grass Drag", "DRAG",
+            "WD01 Grass Drag", "Drag",
             "How quickly simulated movement loses energy.",
             SettingField::Drag);
         createSetting(
             state.gravity, 0.0f, 1.0f, 0.0f, 1000.0f,
-            "WD01 Grass Gravity", "GRAVITY",
+            "WD01 Grass Gravity", "Gravity",
             "Native HairParticle gravity power.",
             SettingField::Gravity);
         createSetting(
             state.randomness, 0.0f, 1.0f, 0.2f, 1000.0f,
-            "WD01 Grass Randomness", "RANDOMNESS",
+            "WD01 Grass Randomness", "Randomness",
             "Native strand-length randomization.",
             SettingField::Randomness);
         createSetting(
             state.randomSeed, 1.0f, 12345.0f, 1.0f, 12344.0f,
-            "WD01 Grass Random Seed", "RANDOM SEED",
+            "WD01 Grass Random Seed", "Random seed",
             "Native emitter random seed.",
             SettingField::RandomSeed);
         createSetting(
             state.segments, 1.0f, 10.0f, 1.0f, 9.0f,
-            "WD01 Grass Segments", "SEGMENTS",
+            "WD01 Grass Segments", "Segments",
             "Geometry and simulation segments per strand. Higher costs more.",
             SettingField::Segments);
         createSetting(
             state.billboards, 1.0f, 10.0f, 1.0f, 9.0f,
-            "WD01 Grass Billboards", "BILLBOARDS",
+            "WD01 Grass Billboards", "Billboards",
             "Crossed billboards per strand. Higher costs more.",
             SettingField::Billboards);
         createSetting(
             state.viewDistance, 0.0f, 1000.0f, 200.0f, 10000.0f,
-            "WD01 Grass View Distance", "VIEW DISTANCE",
+            "WD01 Grass View Distance", "View distance",
             "Wicked fade and chunk-generation distance.",
             SettingField::ViewDistance);
         createSetting(
             state.uniformity, 0.01f, 2.0f, 1.0f, 1990.0f,
-            "WD01 Grass Uniformity", "UNIFORMITY",
+            "WD01 Grass Uniformity", "Uniformity",
             "Native atlas-selection distribution noise.",
             SettingField::Uniformity);
 
@@ -550,8 +672,7 @@ namespace renegade::studio
                     terrainEntity,
                     before,
                     after,SelectedAtlas()));
-            Controls().status.SetText(
-                "VEGETATION // CAMERA BEND UPDATED");
+            Controls().status.SetText("Camera bend updated");
             RefreshStatus();
         });
         inspectorPanel_.AddWidget(&state.cameraBend);
@@ -613,19 +734,43 @@ namespace renegade::studio
     {
         auto& s=Controls();
         if(!s.created)return {};
-        if(group==0){s.header.SetVisible(false);s.source.SetVisible(false);std::vector<wi::gui::Widget*> rows;
-            rows.push_back(&s.stockPresets);
-            for (size_t i=0; i<s.entryCount; ++i)
+        if (group==0)
+        {
+            s.header.SetVisible(false);
+            s.source.SetVisible(false);
+            std::vector<wi::gui::Widget*> rows{&s.stockTab,&s.customTab};
+            for (auto& tile:s.stock)
             {
-                auto& thumb = *s.thumbnails[i];
-                if (s.group == PlantGroup::All || thumb.group == s.group) rows.push_back(&thumb);
-                else thumb.SetVisible(false);
+                if (s.stockMode) rows.push_back(&tile);
+                else tile.SetVisible(false);
             }
-            rows.insert(rows.end(),{&s.brushSize,&s.paint,&s.erase,&s.testInteraction,
-                &s.importColumns,&s.importRows,&s.importSheet});
-            return rows;}
-        if(group==3)return {&s.status};
-        if(group==1)return {&s.density,&s.length,&s.width,&s.randomness,&s.randomSeed,&s.uniformity};
+            for (size_t i=0;i<s.entryCount;++i)
+            {
+                auto* tile=s.thumbnails[i].get();
+                if (!s.stockMode) rows.push_back(tile);
+                else tile->SetVisible(false);
+            }
+            rows.insert(rows.end(),{&s.brushSize,&s.paint,&s.erase,&s.testInteraction});
+            if (!s.stockMode) rows.push_back(&s.importSettings);
+            else s.importSettings.SetVisible(false);
+            if(!s.stockMode && s.importOpen)rows.insert(rows.end(),{&s.importColumns,&s.importRows,&s.importSheet});
+            else
+            {
+                s.importColumns.SetVisible(false);
+                s.importRows.SetVisible(false);
+                s.importSheet.SetVisible(false);
+            }
+            return rows;
+        }
+        // Keep the grid stationary when the first item is added or removed.
+        if (group==3) return {&s.status,&s.editTarget};
+        if (group==1)
+        {
+            std::vector<wi::gui::Widget*> rows{&s.density,&s.length,&s.width,&s.randomness,&s.randomSeed};
+            if (s.stockMode) s.uniformity.SetVisible(false);
+            else rows.push_back(&s.uniformity);
+            return rows;
+        }
         return {&s.stiffness,&s.drag,&s.gravity,&s.segments,&s.billboards,&s.viewDistance,&s.cameraBend};
     }
 
@@ -643,16 +788,34 @@ namespace renegade::studio
             std::vector<std::filesystem::path> selected;
             for (const auto& thumbnail:state.thumbnails)
                 if (state.project==project && thumbnail->selected) selected.push_back(thumbnail->path);
-            if(state.project!=project){state.stockPreset=0;state.stockPresets.SetSelectedWithoutCallback(0);}
+            if(state.project!=project)
+            {
+                state.importOpen=false;
+                state.importSettings.SetText("+  Import plant texture");
+                state.stockMode=true;
+                state.selectedStock.clear();
+                state.strokePlants.clear();
+                state.stockAtlases={};
+                state.atlas={};
+                for (auto& tile:state.stock) tile.selected=false;
+            }
             state.refreshPalette=false; state.project=project; state.rebuildAtlas=true;
             const auto root = std::filesystem::u8path(project);
+            for (unsigned i=0;i<state.stock.size();++i)
+            {
+                auto& tile=state.stock[i];
+                if (tile.preview.IsValid()) continue;
+                const auto info=bridge::GetStockGrassPreview(static_cast<bridge::StockGrassPreset>(i));
+                tile.crop=info.crop;
+                tile.preview=wi::resourcemanager::Load(info.path);
+            }
+            state.customCount=0;
             // Older projects acquire the drop folder when the palette is first opened.
             std::error_code folderError;
             std::filesystem::create_directories(root / bridge::CustomPlantDirectory,folderError);
-            if (folderError) state.status.SetText("Could not create the Custom plant folder: "+folderError.message());
             state.entryCount = 0;
             {
-                for (const auto& entry : bridge::GrassPaletteEntries(root,PlantGroup::Custom))
+                for (const auto& entry : bridge::GrassPaletteEntries(root,bridge::PlantGroup::Custom))
                 {
                     const size_t i = state.entryCount++;
                     if (i==state.thumbnails.size())
@@ -660,34 +823,42 @@ namespace renegade::studio
                         auto button=std::make_unique<GrassThumbnail>();
                         button->Create("Grass palette "+std::to_string(i));
                         button->SetText("");
-                        button->OnClick([i](const wi::gui::EventArgs&)
+                        button->OnClick([this,i](const wi::gui::EventArgs&)
                         {
-                            auto& s=Controls(); auto& t=*s.thumbnails[i];
-                            s.stockPreset=0;s.stockPresets.SetSelectedWithoutCallback(0);
-                            t.selected=!t.selected; t.SetAccentOutlineStyle(t.selected);
+                            auto& s=Controls();
+                            if (s.stockMode || s.strokeActive || i>=s.entryCount) return;
+                            auto& t=*s.thumbnails[i];
+                            t.selected=!t.selected;
+                            t.SetAccentOutlineStyle(t.selected);
                             s.rebuildAtlas=true;
-                            size_t count=0;
-                            for(size_t j=0;j<s.entryCount;++j) if(s.thumbnails[j]->selected) ++count;
-                            s.status.SetText(count ? std::to_string(count)+(count == 1 ? " plant selected" : " plants selected") : "Choose a stock plant or select a custom plant");
+                            if (t.selected) ++s.customCount;
+                            else --s.customCount;
+                            if (!s.customCount && s.brushActive && s.mode==bridge::VegetationBrushMode::Paint)
+                                DisableWd01VegetationBrush();
+                            RefreshBrushSelection(s);
+                            QueueInspectorRefresh();
                         });
                         inspectorPanel_.AddWidget(button.get());
                         state.thumbnails.push_back(std::move(button));
                     }
-                    auto& t=*state.thumbnails[i]; t.path=entry; t.group=PlantGroup::Custom;
+                    auto& t=*state.thumbnails[i]; t.path=entry;
                     t.preview=wi::resourcemanager::Load(t.path.generic_u8string());
                     t.selected=std::find(selected.begin(),selected.end(),t.path)!=selected.end();
                     t.SetAccentOutlineStyle(t.selected);
+                    if (t.selected) ++state.customCount;
                     t.SetTooltip(t.path.stem().u8string());
                 }
             }
             for (size_t i=state.entryCount;i<state.thumbnails.size();++i)
             { state.thumbnails[i]->SetVisible(false); state.thumbnails[i]->selected=false; }
+            RefreshBrushSelection(state);
+            if (folderError) state.status.SetText("Could not create the Custom plant folder: "+folderError.message());
         }
         wi::gui::Widget* widgets[] = {
             &state.header,
             &state.source,
-            &state.stockPresets,
-            &state.importSheet,&state.importRows,&state.importColumns,&state.testInteraction,
+            &state.stockTab,&state.customTab,&state.editTarget,
+            &state.importSettings,&state.importSheet,&state.importRows,&state.importColumns,&state.testInteraction,
             &state.brushSize,
             &state.paint,
             &state.erase,
@@ -711,6 +882,9 @@ namespace renegade::studio
             widget->SetVisible(visible);
             widget->SetEnabled(hasTerrain);
         }
+        for (auto& tile:state.stock) tile.SetEnabled(hasTerrain);
+        state.editTarget.SetEnabled(hasTerrain && state.stockMode && !state.selectedStock.empty());
+        state.paint.SetEnabled(hasTerrain && (state.stockMode ? !state.selectedStock.empty() : state.customCount!=0));
         state.header.SetEnabled(true);
         state.source.SetEnabled(true);
         state.status.SetEnabled(true);
@@ -722,7 +896,7 @@ namespace renegade::studio
             return;
         }
         if (state.status.GetText() == missingTerrain)
-            state.status.SetText("Select plants to mix in the brush.");
+            RefreshBrushSelection(state);
         auto* terrain = CurrentTerrain(session_);
         if (terrain == nullptr || state.settingsDragging)
             return;
@@ -743,7 +917,14 @@ namespace renegade::studio
             static_cast<float>(settings.billboardCount));
         state.viewDistance.SetValue(settings.viewDistance);
         state.uniformity.SetValue(settings.uniformity);
-        state.uniformity.SetEnabled(state.stockPreset==0);
+        state.uniformity.SetEnabled(!state.stockMode);
+        if (state.stockMode && state.selectedStock.empty())
+        {
+            for (auto* slider:{&state.density,&state.length,&state.width,&state.stiffness,&state.drag,
+                &state.gravity,&state.randomness,&state.randomSeed,&state.segments,&state.billboards,&state.viewDistance})
+                slider->SetEnabled(false);
+            state.cameraBend.SetEnabled(false);
+        }
         state.cameraBend.SetCheck(settings.cameraBend);
     }
 
@@ -812,9 +993,9 @@ namespace renegade::studio
         state.strokeBefore = {};
         if (!state.created)
             return;
-        state.paint.SetText("PAINT");
-        state.erase.SetText("DELETE");
-        state.status.SetText("VEGETATION // READY");
+        state.paint.SetAccentOutlineStyle(false);
+        state.erase.SetAccentOutlineStyle(false);
+        ShowBrushCount(state);
     }
 
     bool StudioRenderPath::HandleWd01Vegetation(
@@ -875,11 +1056,12 @@ namespace renegade::studio
                             std::move(state.strokeBefore),
                             std::move(after)));
                     std::ostringstream message;
-                    message << "LAST GRASS STROKE // "
-                            << state.affectedVertices
-                            << " VERTICES // "
-                            << state.affectedChunks
-                            << " CHUNK UPDATES";
+                    if (state.mode==bridge::VegetationBrushMode::Delete)
+                        message << "Grass erased";
+                    else if (state.strokePlants.empty()) message << "Custom mix painted";
+                    else message << state.strokePlants.size() <<
+                        (state.strokePlants.size()==1 ? " plant painted" : " plants painted");
+
                     state.status.SetText(message.str());
                     RefreshStatus();
                 }
@@ -938,20 +1120,25 @@ namespace renegade::studio
             picked.entity != wi::ecs::INVALID_ENTITY)
         {
             std::string error;
-            if (state.mode==bridge::VegetationBrushMode::Paint && state.rebuildAtlas)
+            state.strokePlants.clear();
+            if (state.mode==bridge::VegetationBrushMode::Paint && state.stockMode)
+            {
+                if (state.selectedStock.empty())
+                {
+                    state.status.SetText("Select a plant to paint");
+                    return true;
+                }
+                for (auto index:state.selectedStock)
+                    state.strokePlants.push_back(state.stockAtlases[index]);
+            }
+            else if (state.mode==bridge::VegetationBrushMode::Paint && state.rebuildAtlas)
             {
                 std::vector<std::filesystem::path> selected;
-                for (size_t i=0; i<state.entryCount; ++i)
+                for (size_t i=0;i<state.entryCount;++i)
                     if (state.thumbnails[i]->selected) selected.push_back(state.thumbnails[i]->path);
-                if(state.stockPreset>0)
-                {
-                    if(!bridge::BuildStockGrassAtlas(std::filesystem::u8path(state.project),
-                        static_cast<bridge::StockGrassPreset>(state.stockPreset-1),state.atlas,error))
-                    {state.status.SetText(error);return true;}
-                }
-                else if (selected.empty())
-                { state.status.SetText("Select a custom plant or choose a stock plant."); return true; }
-                else if (!bridge::BuildGrassAtlas(std::filesystem::u8path(state.project),selected,state.atlas,error))
+                if (selected.empty())
+                { state.status.SetText("Choose a custom plant to paint"); return true; }
+                if (!bridge::BuildGrassAtlas(std::filesystem::u8path(state.project),selected,state.atlas,error))
                 { state.status.SetText(error); return true; }
                 state.rebuildAtlas=false;
             }
@@ -965,22 +1152,17 @@ namespace renegade::studio
             state.strokeActive = true;
             state.strokeChanged = false;
             state.strokeTerrain = terrainEntity;
-            state.affectedChunks = 0;
-            state.affectedVertices = 0;
             state.strokeBefore = {};
         }
 
         if (state.strokeActive && leftDown &&
             picked.entity != wi::ecs::INVALID_ENTITY)
         {
-            const auto result =
-                bridge::PaintWickedVegetation(
-                    scene,
-                    *terrain,
-                    picked.position,
-                    state.brushRadius,
-                    state.mode,
-                    &state.strokeBefore, state.atlas);
+            const auto result = !state.strokePlants.empty()
+                ? bridge::PaintWickedVegetationMix(scene,*terrain,picked.position,state.brushRadius,
+                    state.strokeBefore,state.strokePlants)
+                : bridge::PaintWickedVegetation(scene,*terrain,picked.position,state.brushRadius,
+                    state.mode,&state.strokeBefore,state.atlas);
             if (!result.error.empty())
             {
                 state.status.SetText(
@@ -988,9 +1170,6 @@ namespace renegade::studio
                 return true;
             }
             state.strokeChanged |= result.changed;
-            state.affectedChunks += result.affectedChunks;
-            state.affectedVertices +=
-                result.affectedVertices;
         }
 
         // An armed vegetation brush owns only left-button painting. Merely

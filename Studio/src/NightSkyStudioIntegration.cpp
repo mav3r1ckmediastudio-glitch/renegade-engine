@@ -85,7 +85,7 @@ namespace renegade::studio
         const bool visible = session_ && !terrainWorkspaceActive_ && !renderWorkspaceActive_ &&
             EditableWeatherEntity() != wi::ecs::INVALID_ENTITY;
         const float width = ui::InspectorContentWidth(inspectorPanel_.GetSize().x, inspectorPanel_.GetControlSize());
-        const std::array<const char*, 11> titles = {"TIME OF DAY / SUN", "REALISTIC SKY", "CLOUDS", "STARS", "FOG", "OCEAN", "WEATHER / PRESETS & PRECIPITATION", "LIGHTNING & THUNDER", "NIGHT ATMOSPHERE", "AURORA", "MOON"};
+        const std::array<const char*, 11> titles = {"TIME OF DAY / SUN", "REALISTIC SKY", "CLOUDS", "STARS", "FOG", "OCEAN", "WEATHER & PRECIPITATION", "LIGHTNING & THUNDER", "NIGHT ATMOSPHERE", "AURORA", "MOON"};
         std::array<std::vector<wi::gui::Widget*>, 11> children = {{
             {&sunPreset_, &sunTime_, &sunAzimuth_, &sunElevation_, &sunPreviewSpeed_, &sunPlayButton_, &sunPauseButton_},
             {&skyMode_, &aerialPerspective_, &skyExposure_, &ambientIntensity_},
@@ -132,7 +132,8 @@ namespace renegade::studio
         nightHorizonColour_.SetEnabled(procedural);
         if (nightColourOpen_ && (!procedural || EditableWeatherEntity() != nightColourEntity_))
             FinishNightColour(false);
-        float y = 44.0f;
+        UpdateAtmosphereTools(visible, visible && cloudCoverage_.IsEnabled(), children);
+        float y = visible ? LayoutInspectorActionsRow(width, 44.f) : 44.f;
         for (std::size_t i = 0; i < children.size(); ++i)
         {
             auto& header = environmentSectionHeaders_[i];
@@ -148,11 +149,12 @@ namespace renegade::studio
                 if (visible && environmentSectionExpanded_[i])
                 {
                     child->SetPos(XMFLOAT2(12.0f, y));
-                    child->SetSize(XMFLOAT2(width, 28.0f));
-                    y += 34.0f;
+                    const float height = AtmosphereRowHeight(child);
+                    child->SetSize(XMFLOAT2(width, height));
+                    y += height + 6.0f;
                 }
             }
-            y = bounds.nextTop;
+            if (!visible || !environmentSectionExpanded_[i]) y = bounds.nextTop;
         }
         if (visible)
         {

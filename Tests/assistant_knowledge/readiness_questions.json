@@ -102,5 +102,13 @@
   "REN-WPN-STOCK-001": "How do I add the stock pistol?",
   "REN-WPN-WIZ-001": "How do I start the player weapon setup wizard?",
   "REN-VEH-WIZ-001": "How do I rig a custom vehicle?",
-  "REN-STUDIO-STARTUP-001": "How can I skip the identity movie and enter the Project Hub?"
+  "REN-STUDIO-STARTUP-001": "How can I skip the identity movie and enter the Project Hub?",
+  "REN-UI-PACKS-001": "How do I preview a theme across the project?",
+  "REN-MAT-UI-001": "How do I replace a normal map on a material?",
+  "REN-MAT-UI-002": "How do I drag a material sphere onto a surface?",
+  "REN-MAT-UI-003": "How do I rotate a texture on a wall?",
+  "REN-ENV-UI-004": "How do I edit cloud height profiles?",
+  "REN-MAT-UI-004": "How do I make a shared material unique?",
+  "REN-ASSET-UI-005": "How can I filter textures in the asset browser?",
+  "REN-STUDIO-DISC-001": "How do I expand all inspector groups?"
 }

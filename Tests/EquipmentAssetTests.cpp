@@ -22,11 +22,75 @@ void Check(bool ok,const std::string& message) {
 #include "ChannelSpellTests.h"
 void CheckPublishedWeaponEdges(const fs::path& root,const StableId& project,const StableId& weaponId);
 
+static void CheckAlternateFire(const fs::path& root,const StableId& project) {
+    EquipmentDefinition gun{GenerateStableId(),"Rifle","",EquipmentHandUse::PrimaryOnly,
+        {{EquipmentAction::PrimaryUse,"Attack",.05f,.05f,.3f},
+         {EquipmentAction::AlternateUse,"AimIn",0,0,.25f},
+         {EquipmentAction::Reload,"Reload",0,0,.4f}}};
+    EquipmentProjectileBinding main;
+    main.fireMode=EquipmentFireMode::Hitscan;
+    main.hitscanDamage=8;
+    auto alt=main;
+    alt.action=EquipmentAction::AlternateUse;
+    alt.hitscanDamage=42;
+    alt.hitscanRangeMetres=35;
+    alt.releaseSeconds=.08f;
+    gun.projectiles={main,alt};
+    auto saved=SaveEquipmentAsset(root.generic_u8string(),project,gun);
+    Check(saved.succeeded,"save two fire modes: "+saved.error);
+    PlayerControllerSettings settings;
+    settings.primaryEquipmentAssetId=saved.document.equipment.assetId;
+    renegade::runtime::RuntimeEquipmentLoadout weapon;
+    auto load=[&](){Check(weapon.Load(root.generic_u8string(),project,settings),"load two fire modes");};
+    load();
+    GameplayInputFrame aim,second,first,quiet;
+    aim.aimDown=aim.offHandUsePressed=aim.offHandUseDown=true;
+    second.altFirePressed=true;
+    first.firePressed=true;
+    auto routed=weapon.RouteStaged(aim,true,false,.016f);
+    Check(routed.aimDown&&!routed.firePressed&&weapon.TakeProjectileRequests().empty(),"aim fired an alt shot");
+    Check(!weapon.RouteStaged(second,true,false,0).firePressed &&
+        !weapon.RouteStaged(second,false,false,.1f).firePressed &&
+        !weapon.RouteStaged(second,true,true,.1f).firePressed &&
+        !weapon.actions.ReservedHands(),"alt bypassed paused, holstered or busy state");
+    for(bool alternate:{true,false}){
+        load();
+        Check(!weapon.RouteStaged(alternate?second:first,true,false,.03f).firePressed,"shot skipped windup");
+        routed=weapon.RouteStaged(alternate?first:second,true,false,.08f);
+        const auto requests=weapon.TakeProjectileRequests();
+        Check(routed.firePressed&&routed.altFirePressed==alternate&&requests.size()==1 &&
+            requests.front().action==(alternate?EquipmentAction::AlternateUse:EquipmentAction::PrimaryUse) &&
+            requests.front().hitscanDamage==(alternate?42:8),"second press replaced the pending shot");
+        if(alternate){
+            weapon.ScheduleProjectile(requests.front(),97);
+            Check(weapon.ReleaseProjectiles(97,.04f,false).empty(),"alt released before marker");
+            const auto due=weapon.ReleaseProjectiles(97,.08f,false);
+            Check(due.size()==1&&due.front().hitscanRangeMetres==35&&
+                weapon.ReleaseProjectiles(97,.09f,false).empty(),"alt release or range mismatch");
+        }
+    }
+    load();
+    weapon.resolvedProjectiles.pop_back();
+    Check(!weapon.RouteStaged(second,true,false,.13f).firePressed&&
+        !weapon.actions.ReservedHands(),"unbound alt consumed primary input");
+    load();
+    second.firePressed=second.fireDown=true;
+    routed=weapon.RouteStaged(second,true,false,.11f);
+    Check(routed.altFirePressed&&weapon.TakeProjectileRequests().size()==1,
+        "simultaneous triggers should give one alternate shot");
+    load();
+    second.reloadPressed=true;
+    routed=weapon.RouteStaged(second,true,false,.11f);
+    Check(routed.reloadPressed&&!routed.firePressed&&weapon.TakeProjectileRequests().empty(),
+        "alt bypassed reload");
+}
+
 int main() {
     const auto root=fs::temp_directory_path()/("renegade-equipment-"+GenerateStableId());
     fs::create_directories(root);const auto project=GenerateStableId();
     AssetRegistry registry;registry.projectId=project;
     Check(WriteAssetRegistry(root.generic_u8string(),registry).success,"registry");
+    CheckAlternateFire(root,project);
     CheckReloadStages(root,project);
     CheckSpellPresentation();
     CheckFireballEffects();

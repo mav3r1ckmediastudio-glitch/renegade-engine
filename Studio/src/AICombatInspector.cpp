@@ -64,7 +64,7 @@ namespace renegade::studio
                 descriptor_.id = AICombatSectionId;
                 descriptor_.title = "COMBAT";
                 descriptor_.order = 21;
-                descriptor_.defaultExpanded = true;
+                descriptor_.defaultExpanded = false;
                 descriptor_.headerHeight = 28.0f;
                 descriptor_.spacingAfter = 6.0f;
             }

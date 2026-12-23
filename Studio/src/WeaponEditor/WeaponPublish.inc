@@ -72,7 +72,7 @@ void Preview::bakePrefab(Scene& baked,json& recipe){
     auto sockets=melee?std::vector<SpawnPoint>{}:spawnPoints;if(!melee&&casingSocket)sockets.push_back(*casingSocket);
     json socketList=json::array();
     for(size_t i=0;i<sockets.size();++i){
-        auto parent=mountedSocketParent(sockets[i]);requirePublish(parent!=0,"Missing PSP or casing parent: "+sockets[i].name);
+        auto parent=mountedSocketParent(sockets[i]);requirePublish(parent!=0,"Missing muzzle or casing parent: "+sockets[i].name);
         auto label="Renegade weapon anchor "+std::to_string(i);
         auto anchor=arms.Entity_CreateTransform(label);arms.Component_Attach(anchor,parent,true);
         if (character) {
@@ -176,6 +176,7 @@ void Preview::bakePrefab(Scene& baked,json& recipe){
         requirePublish((extraMeleeClips[2].empty()&&extraMeleeClips[4].empty())||!extraMeleeClips[3].empty(),"Choose a held block clip to use guard transitions.");
     }
     if(melee && !character)requirePublish(!attackClip.empty()&&restClip!=attackClip&&recipe["actions"].contains("Attack"),"Choose distinct idle and attack clips in Melee attack.");
+    if(mapClips && !melee)recipe["actions"]=assembledActions;
     if (!character) requirePublish(recipe["actions"].contains("Idle"),"An Idle animation is required for Starting Equipment.");
     std::map<std::string, Entity> characterAnimationIds;
     if (character) {
@@ -289,6 +290,7 @@ void Preview::makeWeaponPrefab(const fs::path& dest){
     if(!assembled){readModel(model,original);saveNativePart(original,tmp/"weapon.wiscene");pack("weapon.wiscene",tmp/"weapon.wiscene");original.Clear();}
     editPreset["model"]="arms.wiscene";for(auto key:{"projectSetup","setup","weapon"})editPreset.erase(key);
     setup.erase("armsPreset");setup.erase("armsModel");setup["localArmsPreset"]="preset.json";setup["model"]=setup.value("assembled",false)?"arms.wiscene":"weapon.wiscene";
+    if(mapClips)editPreset["mapClips"]=true;
     package["preset"]=editPreset;
     std::map<fs::path,std::string> dependencies;
     auto addFx=[&](const fs::path& path){
@@ -301,8 +303,7 @@ void Preview::makeWeaponPrefab(const fs::path& dest){
     if(setup.contains("animationSounds"))for(auto& clip:setup["animationSounds"])for(auto& cue:clip)
         cue[1]=addFx(projectRoot/fs::u8path(cue[1].get<std::string>()));
     if(setup.contains("muzzleFlashPreview")){
-        const char* styles[]={"Compact.png","Star.png","Long.png"};
-        setup["muzzleFlashPreview"]["texture"]=addFx(flashTexture.empty()?home/"FlashEffects"/styles[flashStyle]:projectRoot/fs::u8path(flashTexture));
+        setup["muzzleFlashPreview"]["texture"]=addFx(flashTexture.empty()?home/"FlashEffects"/stockFlashFile(flashStyle):projectRoot/fs::u8path(flashTexture));
     }
     if(!melee&&!casingAsset.empty()){
         Scene casing;readModel(casingAsset,casing);ExportModel_GLTF((tmp/"casing.glb").u8string(),casing);
@@ -311,19 +312,25 @@ void Preview::makeWeaponPrefab(const fs::path& dest){
     auto equipmentId=linkedItem;
     if(equipmentId.empty()&&preset.contains("projectSetup"))
         equipmentId=equipmentForSetup(projectRoot/fs::u8path(preset.at("projectSetup").get<std::string>()));
-    if(!melee&&(!equipmentId.empty()||!firingDraft.is_null())){
+    if(!melee && magazineEdited)
+        package["firearm"]={magazine.capacity,magazine.minimumShotInterval,magazine.allowPartialReload};
+    if(!melee&&(!equipmentId.empty()||!firingDraft.is_null()||altEnabled())){
         std::string error,encoded;EquipmentAssetDocument doc;
         if(!equipmentId.empty()){
             requirePublish(ReadEquipmentAssetFile((projectRoot/"Content/Player/Equipment"/(equipmentId+".requipment")).u8string(),doc,error),error);
             FirstPersonAssemblySettings source;
             requirePublish(FirstPersonAssemblyService().ReadSettings(projectRoot.u8string(),doc.projectId,doc.equipment.presentationAssetId,source,error),error);
-            package["firearm"]={source.firearm.capacity,source.firearm.minimumShotInterval,source.firearm.allowPartialReload};
+            if(!magazineEdited)package["firearm"]={source.firearm.capacity,source.firearm.minimumShotInterval,source.firearm.allowPartialReload};
             applyFiring(doc.equipment);
             requirePublish(SerializeEquipmentAsset(doc,encoded,error),error);package["equipment"]=json::parse(encoded);
         }else{
             resolveFiringProject();doc.projectId=firingProject.projectId;applyFiring(doc.equipment);
-            const auto& v=doc.equipment.projectiles.front();
-            package["newBinding"]={{"mode",int(v.fireMode)},{"projectile",v.projectileAssetId},{"socket",v.launchSocketName},{"second",v.secondSocketName},{"policy",v.socketPolicy},{"time",v.releaseSeconds}};
+            for(const auto& v:doc.equipment.projectiles){
+                auto key=v.action==EquipmentAction::AlternateUse?"altBinding":"newBinding";
+                package[key]={{"mode",int(v.fireMode)},{"projectile",v.projectileAssetId},
+                    {"socket",v.launchSocketName},{"second",v.secondSocketName},{"policy",v.socketPolicy},
+                    {"time",v.releaseSeconds},{"damage",v.hitscanDamage},{"range",v.hitscanRangeMetres}};
+            }
         }
         for(auto& binding:doc.equipment.projectiles){
             auto id=binding.projectileAssetId;if(id.empty()||package["projectiles"].contains(id))continue;
@@ -523,7 +530,7 @@ StableId installWeaponPrefab(const fs::path& project,const fs::path& file,bool s
     std::string error;ProjectMetadata meta;
     for(auto& p:fs::directory_iterator(project))if(p.path().extension()==".renegade"&&ProjectService().InspectProject(p.path().u8string(),meta,error))break;
     requirePublish(!meta.projectId.empty(),"Open a Renegade project before publishing.");
-    auto setup=package.at("setup");setup.erase("primaryFiring");setup["model"]=setup.value("assembled",false)?"arms.wiscene":"weapon.wiscene";setup.erase("armsModel");setup.erase("armsPreset");setup["localArmsPreset"]="preset.json";
+    auto setup=package.at("setup");setup.erase("primaryFiring");setup.erase("altFiring");setup.erase("magazine");setup["model"]=setup.value("assembled",false)?"arms.wiscene":"weapon.wiscene";setup.erase("armsModel");setup.erase("armsPreset");setup["localArmsPreset"]="preset.json";
     auto preset=package.at("preset");preset["model"]="arms.wiscene";for(auto key:{"weapon","setup","projectSetup"})preset.erase(key);
     auto resource=[&](json& value,bool projectRelative){
         auto path=value.get<std::string>();requirePublish(leaf(path),"Missing prefab dependency: "+path);if(projectRelative)value=folder+path;
@@ -540,12 +547,25 @@ StableId installWeaponPrefab(const fs::path& project,const fs::path& file,bool s
     auto saved=ModelImportCommitService().CommitModel(request,candidate,{},true);requirePublish(saved.succeeded,saved.error);settings.armsAssetId=saved.assetId;
     FirstPersonAssemblyService service;StableId assembly;requirePublish(service.Save(stage.u8string(),meta.projectId,name,settings,{},assembly,error),error);
     EquipmentDefinition item;requirePublish(PrepareEquipmentFromAssembly(stage.u8string(),meta.projectId,assembly,name,EquipmentHandUse::PrimaryWithSupport,item,error),error);
-    if(package.contains("equipment")||package.contains("newBinding")){
+    if(package.contains("equipment")||package.contains("newBinding")||package.contains("altBinding")){
       if(package.contains("equipment")){
         EquipmentAssetDocument source;requirePublish(DeserializeEquipmentAsset(package.at("equipment").dump(),source,error),error);
         item.handUse=source.equipment.handUse;item.actions=source.equipment.actions;item.projectiles=source.equipment.projectiles;
       }else{
-        const auto& f=package.at("newBinding");EquipmentProjectileBinding v;v.fireMode=static_cast<EquipmentFireMode>(f.at("mode").get<int>());v.projectileAssetId=f.at("projectile");v.launchSocketName=f.at("socket");v.secondSocketName=f.at("second");v.socketPolicy=f.at("policy");v.releaseSeconds=f.at("time");item.projectiles.push_back(v);
+        for(bool alt:{false,true}){
+            const auto key=alt?"altBinding":"newBinding";
+            if(!package.contains(key))continue;
+            const auto& f=package.at(key);
+            EquipmentProjectileBinding v;
+            v.action=alt?EquipmentAction::AlternateUse:EquipmentAction::PrimaryUse;
+            v.fireMode=static_cast<EquipmentFireMode>(f.at("mode").get<int>());
+            v.projectileAssetId=f.at("projectile");v.launchSocketName=f.at("socket");
+            v.secondSocketName=f.at("second");v.socketPolicy=f.at("policy");v.releaseSeconds=f.at("time");
+            v.hitscanDamage=f.value("damage",v.hitscanDamage);
+            v.hitscanRangeMetres=f.value("range",v.hitscanRangeMetres);
+            item.projectiles.push_back(v);
+        }
+        ensureAltFireAction(item);
       }
         std::map<StableId,StableId> remap;
         for(auto& binding:item.projectiles){
@@ -587,13 +607,63 @@ StableId installWeaponPrefab(const fs::path& project,const fs::path& file,bool s
     return equipment.document.equipment.assetId;
 }
 }
+void Preview::installPlayerWeapon(const fs::path& file){
+    const auto id=installWeaponPrefab(projectRoot,file);
+    const auto slots=ReadWeaponSlots(projectRoot,id);
+    requirePublish(!slots.empty(),"Weapon saved. Reopen it from the library to equip it.");
+    const auto path=projectRoot/fs::u8path(slots.front().setup);
+    linkEquipment(path);
+    requirePublish(linkedItem==id,"Weapon saved. Reopen it to verify the new library link.");
+    firingDraft=altDraft=nullptr;
+    setupPath=path;
+    linkedState=lastSaved=describeSetup(path);
+    refreshWeaponChoices();
+}
+
+void Preview::equipAndTest(){
+    try{
+        requirePublish(!character && !editing && (assembled || (hand && instance)),"Attach the weapon to its hands first.");
+        if(mapClips && (!melee || assembled)){
+            requirePublish(assembledActions.contains("Idle"),"In Animations, choose Idle and its source clip.");
+            requirePublish(assembledActions.contains("Attack"),"In Animations, choose Attack and the firing or swing clip.");
+        }
+        if(!melee && !originalFiring && firingDraft.is_null()){
+            if(!firingOpen)openFiring();
+            changeFirePage(FirePage::Primary);
+            status.SetText("Choose Instant hit or a projectile in Primary, then Equip & test.");
+            return;
+        }
+        if(linkedItem.empty()){
+            const auto name=playerName.GetValue();
+            requirePublish(!name.empty() && name.size()<70 && name.find_first_of("<>:\"/\\|?*")==std::string::npos &&
+                name.back()!=' ' && name.back()!='.',"Enter a short weapon name without path characters.");
+            requirePublish(!fs::exists(projectRoot/"Content/Player/Weapons"/fs::u8path(name)),
+                "That name is already in the library. Choose a different name.");
+            PublishScratch scratch;
+            const auto file=scratch.path/fs::u8path(name+".weaponprefab");
+            makeWeaponPrefab(file);
+            installPlayerWeapon(file);
+        }else if(describeSetup(linkedSetup)!=linkedState){
+            if(MessageBoxW(editorWindow,L"Save these changes to the library weapon everywhere it is used? Choose No to keep editing or save as a new weapon.",
+                L"Update before testing",MB_YESNO|MB_DEFBUTTON2)!=IDYES)return;
+            updateLibraryWeapon();
+        }
+        playerWeapon={firingProject.projectId,linkedItem,linkedSetup.parent_path().filename().u8string()};
+        weaponGuide.Stop();
+        leaveRequested=true;
+    }catch(const std::exception& e){
+        status.SetText(e.what());
+        MessageBoxA(editorWindow,e.what(),"Equip & test",MB_OK);
+    }
+}
+
 void Preview::publishWeaponDialog(){
     auto file=choose(true,L"Portable weapon prefab (*.weaponprefab)\0*.weaponprefab\0\0",L"weaponprefab",projectRoot);
     if(file.empty())return;
     try{
         PublishScratch scratch;auto temp=scratch.path/file.filename();makeWeaponPrefab(temp);
         // Install first; a rejected publication cannot overwrite a previous export.
-        auto id=installWeaponPrefab(projectRoot,temp);auto slots=ReadWeaponSlots(projectRoot,id);if(!slots.empty())linkEquipment(projectRoot/fs::u8path(slots.front().setup));
+        installPlayerWeapon(temp);
         fs::copy_file(temp,file,fs::copy_options::overwrite_existing);
         acknowledgeWeaponSave(WeaponStep::Publish);
         status.SetText("Published "+file.stem().u8string()+(assembled?

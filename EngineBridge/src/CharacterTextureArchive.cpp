@@ -160,16 +160,15 @@ namespace renegade::bridge
         // The import round-trip fingerprint includes texture basenames. Compare
         // the reopened model to its serialized identities while these are live.
         if (serializedSummary) *serializedSummary = ImportService::Summarize(scene);
-        if (images.empty()) {
-            scene.Serialize(archive);
-        } else {
-            struct RestoreMode {
-                wi::resourcemanager::Mode before = wi::resourcemanager::GetMode();
-                ~RestoreMode() { wi::resourcemanager::SetMode(before); }
-            } restore;
-            wi::resourcemanager::SetMode(wi::resourcemanager::Mode::EMBED_FILE_DATA);
-            scene.Serialize(archive);
-        }
+        // The resource mode controls the whole archive, including ordinary
+        // mesh textures and sounds. An empty character image set only means
+        // no character paths needed remapping.
+        struct RestoreMode {
+            wi::resourcemanager::Mode before = wi::resourcemanager::GetMode();
+            ~RestoreMode() { wi::resourcemanager::SetMode(before); }
+        } restore;
+        wi::resourcemanager::SetMode(wi::resourcemanager::Mode::EMBED_FILE_DATA);
+        scene.Serialize(archive);
         return true;
     }
 }

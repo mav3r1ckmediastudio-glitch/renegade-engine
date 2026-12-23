@@ -1,4 +1,5 @@
 #include "renegade/bridge/StoryFlowAuthoringSession.h"
+#include "renegade/bridge/StoryFlowConnection.h"
 #include "renegade/bridge/AuthoringDocumentSnapshot.h"
 
 #include <algorithm>
@@ -222,6 +223,41 @@ namespace renegade::bridge
                 }),
             candidate.routes.end());
         return CommitMutation(std::move(candidate), error);
+    }
+
+    bool StoryFlowAuthoringSession::ConnectDestination(const FlowRoute& intent,
+        StableId& destination, FlowNodeKind newEnding, std::string& error)
+    {
+        if (!loaded_) { error = "Open a Story Flow project first."; return false; }
+        auto candidate = Document();
+        StableId id = destination;
+        bool level = false;
+        if (id.empty())
+        {
+            FlowNode node;
+            node.kind = newEnding;
+            switch (node.kind)
+            {
+            case FlowNodeKind::CompleteGame: node.name = "Complete Game"; break;
+            case FlowNodeKind::ReturnToMainMenu: node.name = "Return to Main Menu"; break;
+            case FlowNodeKind::Quit: node.name = "Quit"; break;
+            default: error = "Choose a valid ending."; return false;
+            }
+            id = node.id = GenerateStableId();
+            candidate.nodes.push_back(std::move(node));
+        }
+        else
+        {
+            const auto it = std::find_if(candidate.nodes.begin(), candidate.nodes.end(),
+                [&](const FlowNode& node){ return node.id == id; });
+            if (it == candidate.nodes.end() || it->kind == FlowNodeKind::GameStart)
+            { error = "That destination is unavailable."; return false; }
+            level = it->kind == FlowNodeKind::Level;
+        }
+        if (!ConnectFlowDestination(candidate, intent, id, level, error) ||
+            !CommitMutation(std::move(candidate), error)) return false;
+        destination = id;
+        return true;
     }
 
     bool StoryFlowAuthoringSession::AddRoute(

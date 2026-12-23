@@ -4,9 +4,20 @@ Integrated in main through PR #192, retained and tested with functional prefabs 
 
 ## Creator workflow
 
+### Stock and Project (local preview, 21 December 2026)
+
+1. Choose Add > Particle. Stock lists the eight supplied effects. Project lists saved presets in the open project. Enter a search and press Enter. Switching tabs clears the filter.
+2. Select a stock effect to preview it without importing any assets. Use Save as Copy to keep an editable project preset or Place Effect to place it directly. Starting placement imports used images into the project, even if you later cancel the placement.
+3. To start from scratch choose + New Effect. This exits instance editing and resets Solo and the detail pages. Enter an effect name above the preview, adjust the emitter and add any other layers. Save to Project creates a reusable preset and selects it in Project.
+4. Use Update Preset to change that preset or Save as Copy to keep a separate version. Place Effect starts viewport placement. When editing a placed instance, Apply to Effect changes that instance.
+
+An empty project is normal. A missing stock collection or an unreadable preset gets a separate warning. The creator can still start a draft.
+
+### Existing effect model
+
 Add > Particle opens the native Particle Picker. A saved effect is a named collection of emitter layers with independent textures, spritesheet animation, colour, opacity, emission and transforms. Whole-effect controls are relative to the authored setup at 100%. The full effect is previewed privately before placement. Layer add, duplicate, remove, enable and solo operations edit only the draft until Apply or Place.
 
-Saved project presets live in Content/Particles as versioned .rparticle documents. Save As New establishes a new preset identity. Update Preset is explicit and does not change placed instances. Existing single emitters can be opened without resetting settings. A placed effect owns a native parent transform and native emitter children. Commands retain stable instance identities on edit and Undo/Redo; duplicated instances acquire independent identities through the existing native duplication service.
+Saved project presets live in Content/Particles as versioned .rparticle documents. Save to Project and Save as Copy establish new preset identities. Update Preset is explicit and does not change placed instances. Existing single emitters can be opened without resetting settings. A placed effect owns a native parent transform and native emitter children. Commands retain stable instance identities on edit and Undo/Redo; duplicated instances acquire independent identities through the existing native duplication service.
 
 Keep placing defaults on. RMB finishes and consumes the held gesture before viewport camera navigation resumes.
 

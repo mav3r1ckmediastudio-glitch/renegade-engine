@@ -1,5 +1,273 @@
 # Architecture
 
+## Player firearm controls (22 December 2026)
+
+- The input service appends the optional `alt_fire` press action to the existing input map. A missing entry resolves to V in memory. Aim and off-hand bindings retain their existing semantics.
+- PrimaryUse reserves the firing animation and hands for either trigger. Runtime latches the requested shot when the action begins. A later press during windup cannot change it. The alternate shot uses the AlternateUse **projectile binding** while existing AimIn actions still drive sights. A gun without AimIn can have an alternate Attack binding without gaining a sight animation. One native acceptance debits the common magazine. The existing release queue follows the actual clip and per-shot marker.
+- Studio keeps unsaved shot and magazine overrides in the editable setup. Publication resolves both bindings into the equipment asset and stores the magazine in the first-person assembly. The setup retains the primary trigger mode. Unchanged poses can reuse existing models. The staged transaction includes both previous and replacement projectile dependencies so that validation of the old revision can run before replacement. Prefab installation remaps both shot dependencies to the destination project.
+- Shot setup and the full inspectors share the firing drafts, launch sockets, effect resources and animation cues. Placing a point briefly shows the unfitted model, then restores the fitted view without recalculating the hand fit. The placement and its shot binding form one history entry. Effects belong to the weapon and its animations. A trigger selects its own projectile and socket. A clip with timed audio takes precedence over the default shot sound, independently of visible flashes. An optional onlyFiredBarrels flag in muzzleFlashPreview lets Runtime match Fire and ADS Fire flash cues to the launch sockets selected by the scheduler for this accepted shot. The preview resolves the barrel sequence once for the projectile and the flash. Legacy files without the flag retain all animation cues. Casings, particles, custom animation tracks and character effects keep their own playback.
+- Player firearm settings do not author new NPC behaviours, additional animations or separate ammunition pools.
+
+## Mixed stock vegetation (22 December 2026)
+
+- Studio has a stock brush selection and a separate edit target within it.
+  Only the active plant supplies or receives settings. Thumbnail previews
+  use bundled sheet crops. Selection prepares the corresponding project
+  atlas through the existing verified import path.
+- Studio holds the selected atlases fixed for a gesture. The bridge validates
+  the mix, interpolates the path once and shares each chunk footprint across
+  the selected layers. One history command covers all touched layers.
+  Existing per-plant profiles and masks persist without a format change.
+  Custom retains its single replacement atlas. Erase clears all species.
+
+## Dialogue and landscape authoring (22 December 2026)
+
+- Dialogue keeps one conversation outline and the native embedded player
+  preview. Search follows outline order and reveals ancestors. The example is
+  a clean starting snapshot until edited. The footer compares encoded content
+  once per edit revision. Close and replacement still check the live document.
+- Raise and Lower apply cubic smoothstep to the radial brush before the existing
+  falloff exponent. Smooth and Flatten keep the original profile. No change to
+  chunk topology, existing samples, terrain streaming or the WISCENE format.
+- The river inspector resolves a selected spline via its parent chain. Studio
+  suggests a nominal inward bank width using the greater of four grid intervals
+  and twice the depth, limited by the channel margin and 15 m editor maximum.
+  It never reduces a wider authored value. Only explicit acceptance submits
+  the existing linked bed command. The bridge still handles per-point taper,
+  base heights, composition and history. Match the guide to any future change
+  of the bridge's channel margin.
+- Prop totals come from the document already read on revision changes. Opening
+  Saved mixes, model settings or Advanced changes the layout only. Placement,
+  collision, draw distance and generation use the existing edit service.
+
+## Cloth, navigation and Lua authoring (22 December 2026)
+
+- Physics Lab > Cloth uses the same Wicked soft body and vertex weights as
+  Soft body. Choose an independent, unrigged mesh and an edge in mesh space.
+  Creation and initial pinning share one undo step. The extreme band covers
+  0.01 percent of that axis, including coincident vertices on seams. A flat
+  axis has no selectable edge. Replace pins replaces the whole pin set.
+  Reset simulation keeps the authored setup. This is edge selection, not
+  automatic garment fitting.
+- UI Designer > Compass and Minimap each hold one working copy across tabs.
+  Save applies that copy as one screen edit. Sample markers and headings
+  belong to the preview only. Live minimap imagery is available in game.
+  The scene Pathfinding inspector separately reads the bound grid, agent and
+  target. Refresh path rebakes geometry with the existing command before it
+  queries the route. Navigation selection changes sync the hierarchy and gizmo.
+- Edit Lua uses one Windows Rich Edit window per Studio process. The source
+  belongs to the project and may be shared by multiple attachments. The Lua
+  colour scanner uses independent text ranges and skips files above 65,536
+  UTF-16 units. Ctrl+F finds text, F3 repeats and Shift+F3 searches backwards.
+  Ctrl+G jumps to a line. Ctrl+Enter checks a temporary copy with the existing
+  metadata evaluator, including the attachment role. Ctrl+S validates again,
+  checks the disk copy and uses the project transaction. Only the zone entry
+  point previews events using the saved source. Use Test Game to exercise
+  non-zone scripts and gameplay. There are no new runtime or document fields.
+
+## UI Designer theme packs (21 December 2026)
+
+Open Themes in UI Library or Themes & elements under Elements. Choose Fantasy,
+Cyberpunk, Military or Unknown Signal Horror. Drag artwork onto the canvas or
+use Add. Dragging respects the existing grid and Alt bypass. Buttons get a
+new symbolic action. Other artwork creates an image, including health bars,
+prompts and inventory art. Gameplay bindings are still a separate authoring
+step. Default restores the built-in button and toggle appearance. Custom
+opens the existing screen inheritance settings.
+
+Preview a selection, this screen or the project. Review affected screens with
+the arrows before applying. Preview renders a copy with the shared renderer
+and no live input, camera or video playback. A project preview saves pending
+edits first. Bulk edits apply a button family to ordinary buttons and toggles.
+A pack image follows its relative asset key when the destination has a match.
+Linked components, external artwork, mixed custom states, inherited artwork
+and inventory actions are left alone during bulk changes. The operation
+does not create a persistent style rule for future controls.
+
+ScreenPackLibrary imports only the selected families. The existing screen
+format stores relative PNG paths. Under Content/UI/GenreUI/v1 the pack,
+logical key and final folder identify the artwork and logical slice borders.
+ScreenService includes both densities, selected artwork and WAV dependencies
+for portability. ScreenRenderer selects density at draw time. Only declared
+slices preserve corners. Toggle values use selected art. A per-button click
+choice or project default takes priority over pack click sounds. Explicit
+silence suppresses the pack hover cue too.
+
+Selection and screen edits use normal history. A project change checks the
+reviewed snapshot of each affected screen and writes the screens and new
+files in one project transaction. Undo project theme restores the most recent
+project edit in this workspace if the affected files are unchanged. Undo
+leaves imported assets available for other screens. Changing projects or
+restarting ends this recovery window. Cameras, videos, project graph and
+scene documents are outside the theme transaction.
+
+The distribution library stays outside Git. Stage the authorised source ZIPs
+with Tools/Stage-AlphaUiPacks.py --sources <roots> --package <staging-directory>.
+Point the optional RENEGADE_UI_PACK_DIR CMake cache path at the resulting
+Content/UI/GenrePacks directory outside the build. The Studio asset target
+copies it beside the editor. Omit the option on builds without stock art.
+Run RenegadeScreenPackTests with that directory as its argument to verify
+all four catalogues. Without an argument the tests use a private fixture.
+
+## Story Flow overview and Graph connections (21 December 2026)
+
+The supplied title and reachable levels start on Main Journey. A saved
+choice of order or membership takes precedence. The title can move or
+leave. Game Start and terminal outcomes stay in Branches. Any screen,
+including a loading screen or HUD, can appear on the timeline. Earlier
+and Later arrange the story without changing the exits that control play.
+
+Use Add to Main Journey on a branch or choose the screen in Screen library.
+A screen with no Flow node is represented by an editor-only reference to
+its document ID. Remove card drops that reference. To branches moves a
+Flow card off the timeline. Both keep the screen file. Add to Graph is
+a separate operation for eligible standalone screens. It saves pending
+flow edits, adopts the screen into Graph and transfers its position on
+the timeline. Passive HUDs keep their normal HUD assignment rules.
+
+The screen cards and Inspector share UI Designer's ScreenRenderer. Studio
+renders the saved design to a small offscreen texture at the authored
+aspect ratio. Hover over the Inspector preview for a larger view. Preparing
+at most one new visible document per update avoids loading the whole library
+at once. After the font atlas warms up, the preview retains just the texture.
+Saving a screen, returning to Story Flow, refreshing the library or changing
+projects invalidates the cache. Previews are non-interactive. They omit video
+playback, live level cameras and gameplay state. Existing screen artwork
+files remain on disk and never override the design.
+
+Level cards retain their portrait artwork picker. Studio crops the image
+to cover the frame and keeps a project copy keyed by node ID. Remove hides
+it and Restore brings it back until the image is replaced. Branches show
+compact labels only. Orange marks selection. Status dots show validation.
+
+The optional story_order and artwork_hidden fields live on journey_cards
+in the v2 editor layout. Zero or absent order uses the default, -1 keeps a
+destination in Branches and a positive rank orders the story. The optional
+journey_library_order map stores positive ranks for screen document IDs
+that have no Flow node. Selection keys for these references are local to
+Studio. The Graph node set and the Flow card set remain identical. Older
+Studio builds with strict key checking may reset the editor layout if
+they encounter unfamiliar fields. Game documents use the existing formats.
+
+Graph accepts a drag from an output to empty canvas. The Studio destination
+chooser holds the source, action and original route identity until confirmation.
+Releasing an existing wire while reconnecting still cancels the rewire. The
+bridge checks that a single unconditional route, if present, still has the
+same ID and destination. More complex routes require explicit selection.
+Changing an existing connection preserves its route ID. Connecting a new
+ending adds the ending and the route as one undoable edit. Creating a screen
+or level runs the existing multi-file creation transaction with the incoming
+connection and pending flow edits. This operation saves files immediately.
+Game document formats, runtime and upstream engine code are unchanged.
+
+The Inspector checks the project's screen references and actions. It warns
+about unreachable destinations and reachable nodes without an exit, excluding
+automatic overlays and deliberate endings from the missing-exit check.
+A warning about an open-ended level does not block a sandbox game.
+
+## Particle starters (21 December 2026)
+
+Studio installs a read-only collection beside the included texture library.
+ParticleStarterEffects reads schema 7 with the collection's own owner ID.
+A starter selection is an editable draft with no project preset ID. Its image
+references belong to the collection until Save as Copy, Place Effect or Apply
+to Effect. The picker previews these references in its private scene only.
+At that boundary the bridge imports required images through AdoptParticleTexture,
+reuses project records, preserves user-assigned project images and passes normal
+project IDs to the existing save and placement commands. Existing project
+presets and normal player loads do not depend on an installed starter collection.
+No scene, runtime or file-format change is required.
+
+## Inspector disclosure (21 December 2026)
+
+Start the shared inspector with its section headers closed. Keep identity
+and action controls accessible. The selected entity and active workspace
+determine the lifetime of open sections. A selection or workspace change
+resets the scroll position and disclosure before layout. Temporary asset
+drawers, normal refresh and resizing preserve open sections. Explicit
+actions such as dropping a material or navigating to custom faction
+settings can still reveal their target.
+
+Section buttons toggle independently. Expand all and Collapse all affect
+property groups. Optional advanced controls start closed. Changing a
+fold must never switch on a scene feature, apply an edit, or persist a
+layout preference to the project. The registry retains its optional
+preference adapter for other consumers. Studio uses a transient registry
+and ignores old saved expansion preferences, including terrain and ocean.
+
+Scene, Environment, Terrain, Vegetation, selected rivers, Render and
+particle emitter groups follow the same convention. Render retains one
+scroll owner and sets parent visibility without exposing hidden children.
+Existing specialist workspaces keep their layouts and authoring behaviour.
+
+## Studio inspector, environment and surface tools (21 December 2026)
+
+Studio uses the charcoal and orange palette for shared inspector controls,
+Render and the project hub. The Asset Browser retains its collapsible drawer.
+Textures and Models are format groups that search across folders. Ordinary
+texture cards can use the visible thumbnail queue. The material picker still
+restricts selection to textures. The Materials gallery lists scene materials.
+
+The cloud height widget represents Wicked's four normalised thresholds for
+each of the small, medium and large gradients on the first volumetric layer.
+Drag a point or scrub a number horizontally. Left Shift slows movement and
+Escape cancels. Releasing a changed profile commits one AtmosphereCommand.
+The fog override uses the native shared horizon colour. Water and extinction
+use the existing ocean command. Opening or cancelling a wheel must keep the
+scene unchanged. Hide infrequently used weather parameters behind Advanced.
+
+Finish presets edit the selected material, including its other users. Use
+**Make unique** before editing one object. The bridge copies material-owned
+state and maps and reassigns one unambiguous static slot across compatible
+LODs in one undo record. The original mesh and material remain available
+for undo. Unsupported slots, camera feeds and custom shaders are excluded
+from copying. Surface presets leave the maps, tint and mapping intact.
+
+**Materials > Library** saves a named snapshot of the applied material to
+the current project's `Materials/<name>.rgmat`. Existing files are protected.
+Saving creates a file independently of scene undo. Use copy creates a new
+instance for the target slot and is undoable. Each trusted local file is a
+one-material native archive. Ordinary image data uses the existing embedded
+resource writer, which can add keyed image copies to the scene. Managed
+textures retain project asset IDs. Keep the project and its registry together.
+This is a local preview format with no cross-project compatibility guarantee.
+No material library is required to open a scene after application and save.
+
+## Scene material drops and precision mapping (20 December 2026)
+
+Click a gallery sphere to pin it. Drag a tile or the large preview into
+the viewport to assign that complete scene material to a static object.
+Hover uses a transient orange overlay. For slots above 20,000 triangles
+the feedback uses the hit triangle and object bounds to cap debug drawing.
+Only release on a valid surface commits. Assignment preserves the existing
+UVs and binds the slot across LODs. If objects share a mesh, only the target
+gets a private mesh. Undo restores the original binding and sharing. A drop
+of the existing material selects the target without recording a command.
+
+Edit Mapping starts a separate command. Keyboard steps use the drop point,
+the latest grab or the centre of an unambiguous slot. W nudges by one UV0
+texel using the albedo resolution or first available UV0 map. E turns by
+22.5 degrees. R changes size by one percentage point from the start of the
+step sequence. Shift-drag snaps to pixels, 15 degrees or whole percentages.
+The tool keeps its edits local. The material definition itself remains shared.
+
+## Object-local texture mapping (20 December 2026)
+
+The Studio mapping tool edits a static object's first UV set for one picked
+material slot across matching levels of detail. A slot can cover multiple
+faces. The shared material, texture resources and remaining slots stay intact.
+A mesh referenced by another object gets a private copy on the first effective
+edit. Corner vertices on slot boundaries are split when their streams can be
+preserved safely. Unsupported meshes fail closed. Rotation updates tangents
+for normal mapping. No Wicked source or scene file format changes are needed.
+
+EngineBridge owns the live mesh edit. Studio feeds it a transform relative to
+the original UVs. Apply records the executed edit once. Cancel and Undo
+restore the previous mapping and mesh sharing. The Inspector's tiling and
+offset sliders apply relative adjustments to an unambiguous object slot.
+For groups or repeated slots use Edit Mapping and grab the desired surface.
+Direct edits of a material entity still change its shared defaults.
+
 ## Static object authoring (18 December 2026)
 
 **Creator workflow.** The Static Object checkbox is on the Model page.
@@ -378,6 +646,13 @@ also maintain the newest ten WISCENE files under
 successful primary save, and a primary failure never changes the document path
 or clears dirty state.
 
+Native scene saves scope Wicked resource embedding to serialization. Character
+image remapping is optional and never decides whether the archive includes
+ordinary textures and audio. Project-managed slots keep their stable asset IDs.
+On open, Studio and Runtime retain resolved grass and terrain images. They
+relocate missing stock maps individually without resetting authored tint or
+UVs. See [the exterior test scene save regression](Renegade-Scene-Save-Issue.md).
+
 `CommandService` owns persistent Studio scene mutations. Full local transforms
 use a toolkit-independent `TransformState`; duplicate and delete commands use
 recursive in-memory Wicked entity archives so Undo/Redo can restore the same
@@ -702,6 +977,13 @@ The Audio authoring surface is an independent top-level Studio widget rendered
 above the existing Inspector. It never hides or re-shows the Inspector
 `Window`: pinned Wicked propagates `Window::SetVisible(true)` to every child,
 which destroys the Inspector's established per-section visibility state.
+
+The Audio dock lists only Renegade sound sources, including transform-free
+global sounds. Selection uses entity IDs. The native file dialog delivers a path
+to the Studio update thread. Closing the dock or changing the selected source
+or scene discards pending results. The bridge derives a bounded waveform from
+the decoded resource for the selected clip. The waveform, playhead and section
+visibility are editor state and do not change the scene format.
 
 Studio Preview owns a separate transient 2D `SoundInstance` backed by the
 selected source resource. It never changes the authored source's spatial,
@@ -2845,6 +3127,12 @@ Wrapped location text applies motion to the aligned line origins. Glitch uses bo
 The source opens into an isolated viewport before the creator chooses Static Model, Animated Model, Character or Player Arms / Weapon. Character has Model, Materials and Actions pages. Additional clips are transferred in source space before the preview and library publication apply the same creator transform recipe to scene clones. The asset retains the recipe for reimport.
 
 The approved Edit Pose / IK design includes chain selection, target, pole, influence, original-pose comparison and reset/apply. Retargeting pairs the animation source with the imported character. Each rig has an independently editable reference pose. Suggested bone matches have visible status and manual overrides. Unmatched wings and tails require an explicit preserve-local/follow-parent choice before baking. The Character importer edits target reference poses in its private preview scene. Two-bone IK applies local joint rotations with world-space target and pole points and adjustable influence. A versioned .rpose file stores the stable bone hierarchy and edited local rotations separately from gameplay clips. The paired-rig Retargeting workspace remains pending.
+
+### Player weapon setup and level ownership
+
+The first-person workspace reuses the existing model importer, marker and pose editors, shot bindings and publication transaction. Starter hands come from the installed weapon packages. Choosing a rig stages its animated arms and preset in Content/Player/WeaponArms without installing the stock equipment. A private transfer carries the marker edit across a render-path swap. Unit and grip estimates apply to new starter fits. An authored transform is authoritative on reopen.
+
+Equip & test queues one project and equipment identity for Studio after the preview releases its render path. The level editor checks project identity and loadout compatibility, asks before replacement or creation and uses the regular Player Start commands. Test Game sees the in-memory level snapshot. The level stays under normal save and Undo control. The weapon remains a project asset even if the user cancels assignment. No runtime-only equipment override or new level schema is needed.
 
 ### Equipped-weapon ammo counter
 

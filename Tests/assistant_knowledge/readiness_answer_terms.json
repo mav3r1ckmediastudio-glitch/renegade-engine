@@ -315,5 +315,29 @@
   "REN-STUDIO-STARTUP-001": [
     "Enter Hub",
     "welcome"
+  ],
+  "REN-UI-PACKS-001": [
+    "Themes"
+  ],
+  "REN-MAT-UI-001": [
+    "map tile"
+  ],
+  "REN-MAT-UI-002": [
+    "highlight"
+  ],
+  "REN-MAT-UI-003": [
+    "E to rotate"
+  ],
+  "REN-ENV-UI-004": [
+    "Clouds"
+  ],
+  "REN-MAT-UI-004": [
+    "Make unique"
+  ],
+  "REN-ASSET-UI-005": [
+    "Format"
+  ],
+  "REN-STUDIO-DISC-001": [
+    "Expand all"
   ]
 }

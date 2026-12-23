@@ -17,7 +17,7 @@ namespace renegade::studio
     {
         None, StoryFlow, Text, Button, Image, Video, Carousel, Background,
         Panel, Heading, Duplicate, Grid, Snap, Progress, GlobalHud, ProjectInventory,
-        Icon, Divider, Spacer, Counter, PlayerHealthBar, PlayerHealthText, PlayerAmmoText, Group, HorizontalStack, VerticalStack, LayoutGrid, Toggle, Slider, Selector, TextInput, GameplayAttributes, PublishUiPackage, AdoptUiPackage, UiBudgets, SaveUiPrefab, InsertUiPrefab, AnimatedVial, LiquidFill, WorldNavigation, LocationAnnouncement, AmmoCounter, Minimap, PlayerHurt
+        Icon, Divider, Spacer, Counter, PlayerHealthBar, PlayerHealthText, PlayerAmmoText, Group, HorizontalStack, VerticalStack, LayoutGrid, Toggle, Slider, Selector, TextInput, GameplayAttributes, PublishUiPackage, AdoptUiPackage, UiBudgets, SaveUiPrefab, InsertUiPrefab, AnimatedVial, LiquidFill, WorldNavigation, LocationAnnouncement, AmmoCounter, Minimap, PlayerHurt, ThemePacks
     };
 
     struct ScreenEditorLibraryScreen
@@ -81,6 +81,7 @@ namespace renegade::studio
             {"CUSTOM", "Typed script value"}
         };
         static const std::vector<ScreenToolboxEntry> elements = {
+            {"BASIC", "Themes & elements", ScreenToolboxAction::ThemePacks},
             {"BASIC", "Panel", ScreenToolboxAction::Panel},
             {"BASIC", "Button", ScreenToolboxAction::Button},
             {"BASIC", "Text", ScreenToolboxAction::Text},
@@ -131,6 +132,7 @@ namespace renegade::studio
             {"PROJECT", "Global HUD defaults", ScreenToolboxAction::GlobalHud},
             {"PROJECT", "Inventory Screen", ScreenToolboxAction::ProjectInventory},
             {"PROJECT", "Gameplay attribute profiles", ScreenToolboxAction::GameplayAttributes}, {"PROJECT", "Input mapping"},
+            {"THEME", "Themes & elements", ScreenToolboxAction::ThemePacks},
             {"THEME", "Colors"}, {"THEME", "Typography"},
             {"THEME", "Appearance states"},
             {"ASSETS", "Image and font resources"},

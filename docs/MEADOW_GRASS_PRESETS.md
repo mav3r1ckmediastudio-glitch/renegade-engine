@@ -1,6 +1,12 @@
 # Stock vegetation presets
 
-In Terrain > Vegetation, choose a Grass preset, then Paint. Eight approved choices use seven original RGBA sheets, each with six cropped variations.
+Open **Vegetation > Grass > Paint grass > Stock** on a terrain.
+
+1. Click a thumbnail to add it to the brush. Click again to remove it. Each selected plant has an orange outline and corner mark. No modifier key is needed.
+2. Select **Paint** and drag across the terrain. All highlighted plants follow the same stroke. Undo or redo the entire stroke in one step.
+3. Use **Edit** above the grid to switch between highlighted plants. Open **Appearance** or **Simulation & detail** to adjust that plant. For example, choose Flowers and raise Height to make the wildflowers stand above Short and Clover. The other two stay in the brush and keep their own settings.
+
+The eight thumbnails use seven original RGBA sheets with six cropped variations each. The table follows the grid from left to right. Dense is Meadow - Very Full.
 
 | Preset | Height (m) | Nominal tufts / square metre |
 |---|---:|---:|
@@ -13,15 +19,17 @@ In Terrain > Vegetation, choose a Grass preset, then Paint. Eight approved choic
 | Low clover | 0.12 | 20 |
 | Small wildflowers | 0.30 | 4 |
 
-Selecting a stock choice changes the brush only. Painting adds that plant alongside existing plants. The sliders edit that stock choice across this terrain, including its existing painted layers and subsequent strokes. Choosing clover therefore does not resize meadow grass or flowers. Full and Very Full have separate layer identities and densities. Delete removes all vegetation under the brush, and Undo/Redo restores the affected species.
+Changing the selection leaves existing plants in place. Stock painting adds each species alongside the others at its own density. More species can mean more strands to render. Settings apply to all patches of the edited stock plant on that terrain, including future strokes. Full and Dense share artwork but have independent settings and masks.
 
-Custom plant mix retains its existing multi-thumbnail atlas import and replacement painting: a Custom stroke replaces other vegetation within its footprint. Custom sliders affect custom and legacy terrain vegetation, leaving the new independent stock layers unchanged. Previously saved meadow layers retain their original appearance and shared settings; no automatic migration is applied.
+**Erase** clears all vegetation beneath the brush, including plants outside the selection. Use Undo to restore it.
+
+**Custom** has its own thumbnail selection and PNG or sheet import. Switching tabs stops the active brush. Custom painting replaces vegetation within the footprint with a single mixed layer. Custom sliders affect custom and legacy vegetation. Previously saved legacy meadow layers keep their original appearance and shared settings.
 
 The approved stock defaults use width 0.9, two segments/two crossed cards, length randomness 0.25, seed 17, drag 0.12, gravity power 0.02 and 100-metre view distance. Density is the native multiplier (nominal tufts / 3); exact counts depend on terrain sampling, painted boundaries and ground coverage. Ground-material Grass Coverage suppresses/restores each species using its own density.
 
 Source adoption verifies SHA-256 and writes a versioned project-owned PNG through ProjectDocumentTransaction. Native hair geometry, atlas crop rectangles, material, masks and density metadata persist in WISCENE. Terrain metadata saves per-stock-choice edits, including settings changed before the first stroke. Material alpha clipping is 0.5, roughness 0.9, reflectance 0.02 and emissive strength zero. Broad meadow keeps the approved linear RGB multiplier (0.670896, 0.660796, 0.778305); the other stock sheets use white. PNG bytes and crops are unchanged from the approved artwork.
 
-The registered grass-palette proof now also runs StockPlantProfilesProof.h: eight overlapping stock choices, independent edits, Custom isolation, paint and erase history, ground coverage and native cold reopen. FoliageNightReferenceVerify optionally compares a painted stock scene against the six-species approved reference's geometry, dynamics, material and crop values. These checks do not imply a populated-world performance or release gate.
+The registered grass-palette proof runs StockPlantProfilesProof.h. It checks a fast mixed stroke, matching interpolated masks, invalid selections, eight overlapping stock choices, independent edits, Custom isolation, paint and erase history, ground coverage and native cold reopen. FoliageNightReferenceVerify optionally compares a painted stock scene against the six-species approved reference's geometry, dynamics, material and crop values. These checks do not imply a populated-world performance or release gate.
 
 Large-field timing and historical motion limitations below remain scoped to their original tests. The later native-breeze and six-species appearance approvals are recorded in HANDOFF.md. The approved night scene remains Examples/FoliageNightReference; it is preserved unchanged. Automatic world-moonlight tracking remains separate work.
 

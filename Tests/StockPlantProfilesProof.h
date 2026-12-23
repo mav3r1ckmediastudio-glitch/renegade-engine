@@ -1,5 +1,6 @@
 #pragma once
 #include "renegade/bridge/GroundPaint.h"
+#include "renegade/bridge/StockGrassBrush.h"
 
 // Runs inside the registered grass-palette native proof, after its Custom checks.
 namespace stock_plant_profiles_proof
@@ -17,6 +18,60 @@ namespace stock_plant_profiles_proof
         }
         return wi::ecs::INVALID_ENTITY;
     }
+    inline void MixedStroke(wi::scene::Scene& scene,wi::terrain::Terrain& terrain,
+        const std::vector<GrassAtlas>& atlases)
+    {
+        const std::vector<GrassAtlas> plants{atlases[3],atlases[6],atlases[7]};
+        const auto initial=scene.hairs.GetCount();
+        VegetationStrokeState before;
+        const XMFLOAT3 first{-7,0,4},last{7,0,4};
+        Check(!PaintWickedVegetationMix(scene,terrain,first,3,before,{}).error.empty(),
+            "Empty brush must not paint a default layer");
+        Check(!PaintWickedVegetationMix(scene,terrain,first,3,before,{plants[0],plants[0]}).error.empty(),
+            "Duplicate plant was accepted");
+        Check(!PaintWickedVegetationMix(scene,terrain,first,3,before,{plants[0],{}}).error.empty() &&
+            before.chunks.empty() && !before.hasLastCenter && scene.hairs.GetCount()==initial,
+            "Invalid brush partially applied");
+        for (const auto& center:{first,last})
+        {
+            const auto result=PaintWickedVegetationMix(scene,terrain,center,3,before,plants);
+            Check(result.error.empty() && result.changed && result.affectedChunks==1,
+                "Mix must touch one chunk once per sample");
+        }
+        FinalizeWickedVegetationStroke(scene,terrain,before);
+        const auto after=CaptureWickedVegetationAfter(scene,terrain,before);
+        Check(after.chunks.size()==plants.size() && scene.hairs.GetCount()==initial+plants.size(),
+            "Each selected plant needs one independent layer");
+        const auto& mask=after.chunks.front().vertexLengths;
+        for (const auto& patch:after.chunks)
+            Check(patch.vertexLengths==mask,"Fast motion did not interpolate every selected species equally");
+        WickedVegetationStrokeCommand stroke(scene,terrain.terrainEntity,before,after);
+        stroke.Undo();
+        Check(scene.hairs.GetCount()==initial,"Mixed Undo left a new layer");
+        Check(stroke.Execute(),"Mixed Redo failed");
+        for(const auto& plant:plants)
+        {
+            const auto id=Find(scene,plant);
+            const auto* hair=scene.hairs.GetComponent(id);
+            Check(hair && AuthoredPlantLengths(scene,id,*hair)==mask,"Mixed Redo lost a mask");
+        }
+        const auto grass=CaptureWickedVegetationSettings(scene,terrain,plants[0]);
+        const auto clover=CaptureWickedVegetationSettings(scene,terrain,plants[1]);
+        auto edited=clover;
+        edited.density*=.5f;
+        edited.length+=.1f;
+        SetWickedVegetationSettingsCommand change(scene,terrain.terrainEntity,clover,edited,plants[1]);
+        Check(change.Execute(),"Could not edit one member of the mix");
+        const auto other=CaptureWickedVegetationSettings(scene,terrain,plants[0]);
+        const auto changed=CaptureWickedVegetationSettings(scene,terrain,plants[1]);
+        Check(other.length==grass.length && other.density==grass.density &&
+            changed.length==edited.length && changed.density==edited.density,
+            "Editing a mixed brush changed the wrong profile");
+        change.Undo();
+        stroke.Undo();
+        std::cout<<"STOCK_MIX_INTERPOLATION_INDEPENDENT_EDIT_HISTORY_PASS"<<std::endl;
+    }
+
     inline void Run(wi::scene::Scene& scene,wi::terrain::Terrain& terrain,const fs::path& root,
         wi::RenderPath3D& render,bool hosted)
     {
@@ -28,7 +83,15 @@ namespace stock_plant_profiles_proof
         std::vector<uint32_t> counts;
         for(unsigned i=0;i<StockGrassPresetCount;++i)
         {
-            Check(BuildStockGrassAtlas(root,static_cast<StockGrassPreset>(i),atlases[i],error),error);
+            const auto preset=static_cast<StockGrassPreset>(i);
+            const auto preview=GetStockGrassPreview(preset);
+            Check(fs::exists(fs::u8path(preview.path)) && preview.crop.z>0 && preview.crop.w>0,
+                "Missing stock tile");
+            Check(BuildStockGrassAtlas(root,preset,atlases[i],error),error);
+        }
+        MixedStroke(scene,terrain,atlases);
+        for(unsigned i=0;i<StockGrassPresetCount;++i)
+        {
             const auto settings=CaptureWickedVegetationSettings(scene,terrain,atlases[i]);
             Check(std::abs(settings.length-heights[i])<.00001f && std::abs(settings.density-densities[i])<.00001f,"Wrong stock plant defaults");
             VegetationStrokeState before;

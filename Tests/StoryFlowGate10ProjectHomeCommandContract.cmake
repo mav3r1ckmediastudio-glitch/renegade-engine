@@ -90,7 +90,11 @@ require_contains(workspace "ResolveStoryFlowRuntimeRoute" "deterministic Runtime
 # The Graph Inspector must reserve a dedicated row beneath stable/document IDs
 # before node action buttons, preventing the owner-observed SCENE/APPLY overlap.
 require_contains(workspace "const float nodeY0" "Graph node-control row")
-require_contains(workspace "HeaderHeight + 232.0f" "Graph node-control clearance")
+require_contains(workspace "translation.y + 159, 10, InspectorSecondary" "Graph stable ID above controls")
+require_contains(workspace "Shorten(path, 38), inspectorX, translation.y + 179" "Graph document row above controls")
+require_contains(workspace "HeaderHeight + 26.0f" "Graph controls below the document row")
+require_contains(workspace "nodeY0 + 38.0f" "Graph Apply row below the display name")
+require_contains(workspace "HeaderHeight + 354.0f" "validation below Graph endings")
 require_contains(workspace "const float routeY0" "separate Graph route-control row")
 
 # Build Game must expose a dedicated responsive progress window driven by real

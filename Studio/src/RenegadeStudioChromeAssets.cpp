@@ -8,6 +8,13 @@
 #include "renegade/bridge/ReusableAssetInstanceService.h"
 #include "renegade/bridge/StudioSession.h"
 
+#include "renegade/bridge/AssetRegistryService.h"
+#include <unordered_map>
+#ifdef _WIN32
+#include <wincodec.h>
+#include <wrl/client.h>
+#pragma comment(lib, "windowscodecs.lib")
+#endif
 #include <chrono>
 #include <algorithm>
 #include <cctype>
@@ -20,6 +27,19 @@
 namespace
 {
     namespace fs = std::filesystem;
+
+    bool IsBrowserTexture(const renegade::bridge::AssetCatalogueEntry& entry)
+    {
+        using namespace renegade::bridge;
+        if (entry.registered)
+            return entry.importedProduct && entry.productAvailable &&
+                entry.state == AssetCatalogueState::Current &&
+                entry.dependencyClass == DependencyClass::Texture && IsValidStableId(entry.assetId);
+        if (entry.state != AssetCatalogueState::Unregistered) return false;
+        const auto format = DetectResourceSourceFormat(entry.projectRelativePath);
+        return format != ResourceSourceFormat::Unknown &&
+            ClassifyResourceSourceFormat(format) == ResourceClass::Texture;
+    }
 
     constexpr float BottomTabsHeight = 32.0f;
     constexpr float StatusBarHeight = 28.0f;
@@ -103,6 +123,117 @@ namespace
 
 namespace renegade::studio
 {
+    // The worker owns only decoded pixels. It never touches the live catalogue,
+    // editor widgets or graphics device. Keep one bounded decode in flight.
+    struct TexturePreviewQueue
+    {
+        struct Image
+        {
+            std::string path;
+            std::size_t index = 0;
+            unsigned width = 0, height = 0;
+            std::vector<unsigned char> pixels;
+        };
+        wi::jobsystem::context work;
+        std::shared_ptr<Image> pending;
+        std::size_t first = 0, end = 0;
+        ~TexturePreviewQueue() { wi::jobsystem::Wait(work); }
+
+        static void Decode(Image& out)
+        {
+#ifdef _WIN32
+            using Microsoft::WRL::ComPtr;
+            const HRESULT initialized = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            if (FAILED(initialized) && initialized != RPC_E_CHANGED_MODE) return;
+            struct Apartment
+            {
+                bool owned;
+                ~Apartment() { if (owned) CoUninitialize(); }
+            } apartment{SUCCEEDED(initialized)};
+            ComPtr<IWICImagingFactory> factory;
+            ComPtr<IWICBitmapDecoder> decoder;
+            ComPtr<IWICBitmapFrameDecode> frame;
+            ComPtr<IWICBitmapScaler> scaled;
+            ComPtr<IWICFormatConverter> rgba;
+            UINT w = 0, h = 0;
+            const auto path = fs::u8path(out.path);
+            if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr,
+                    CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory))) ||
+                FAILED(factory->CreateDecoderFromFilename(path.c_str(), nullptr, GENERIC_READ,
+                    WICDecodeMetadataCacheOnDemand, &decoder)) ||
+                FAILED(decoder->GetFrame(0, &frame)) || FAILED(frame->GetSize(&w, &h)) ||
+                !w || !h || uint64_t(w) * h > 8192ull * 8192ull)
+                return;
+            const float ratio = std::min(1.f, 128.f / std::max(w, h));
+            out.width = std::max(1u, unsigned(w * ratio));
+            out.height = std::max(1u, unsigned(h * ratio));
+            if (FAILED(factory->CreateBitmapScaler(&scaled)) ||
+                FAILED(scaled->Initialize(frame.Get(), out.width, out.height, WICBitmapInterpolationModeLinear)) ||
+                FAILED(factory->CreateFormatConverter(&rgba)) ||
+                FAILED(rgba->Initialize(scaled.Get(), GUID_WICPixelFormat32bppRGBA,
+                    WICBitmapDitherTypeNone, nullptr, 0, WICBitmapPaletteTypeCustom)))
+                return;
+            out.pixels.resize(out.width * out.height * 4);
+            if (FAILED(rgba->CopyPixels(nullptr, out.width * 4, UINT(out.pixels.size()), out.pixels.data())))
+                out.pixels.clear();
+#endif
+        }
+    };
+
+    void RenegadeStudioChrome::UpdateTextureSamples()
+    {
+        if (!texturePreviews_) texturePreviews_ = std::make_shared<TexturePreviewQueue>();
+        auto& queue = *texturePreviews_;
+        auto& cards = assetBrowserAssets_;
+        const float browserWidth=width_-inspectorWidth_-assistantDockWidth_-hierarchyWidth_;
+        const float pane=AssetBrowserFoldersVisible()?std::clamp(browserWidth*.28f,190.f,270.f):28.f;
+        const float gridWidth=browserWidth-pane-24.f;
+        const auto columns = std::size_t(std::max(1, int((gridWidth + 10.f) / 158.f)));
+        const auto rows = std::size_t(std::max(1, int((drawerHeight_ - 75.f) / 122.f)));
+        const auto first = std::min(cards.size(), assetBrowserAssetScrollRow_ * columns);
+        const auto end = std::min(cards.size(), first + columns * rows);
+        if (first != queue.first || end != queue.end)
+        {
+            for (auto i = queue.first; i < std::min(queue.end, cards.size()); ++i)
+            {
+                if (i >= first && i < end) continue;
+                if (cards[i].previewSource.empty()) continue;
+                cards[i].thumbnail = {};
+                cards[i].previewAttempted = false;
+            }
+            queue.first = first;
+            queue.end = end;
+        }
+        if (wi::jobsystem::IsBusy(queue.work)) return;
+        if (auto image = std::move(queue.pending))
+        {
+            const auto i = image->index;
+            if (i >= first && i < end && cards[i].previewSource == image->path &&
+                cards[i].previewAttempted && !image->pixels.empty())
+            {
+                wi::graphics::Texture texture;
+                if (wi::texturehelper::CreateTexture(texture, image->pixels.data(), image->width, image->height))
+                    cards[i].thumbnail.SetTexture(texture);
+            }
+        }
+        for (auto i = first; i < end; ++i)
+        {
+            auto& card = cards[i];
+            if (card.thumbnail.IsValid() || card.previewAttempted || card.previewSource.empty()) continue;
+            card.previewAttempted = true;
+            auto image = std::make_shared<TexturePreviewQueue::Image>();
+            image->path = card.previewSource;
+            image->index = i;
+            queue.pending = image;
+            wi::jobsystem::Execute(queue.work, [image](wi::jobsystem::JobArgs)
+            {
+                TexturePreviewQueue::Decode(*image);
+            });
+            break;
+        }
+    }
+
+
     void CreatorAssetStudioChrome::Create()
     {
         RenegadeStudioChrome::Create();
@@ -221,6 +352,35 @@ namespace renegade::studio
             creatorAssetRefreshPending_ = true;
     }
 
+    void CreatorAssetStudioChrome::OpenTextureBrowser(const std::string& label)
+    {
+        if (!PickingTexture()) previousTextureSearch_ = InputValue(creatorAssetSearch_);
+        SetTextureTarget(label);
+        installedSelection_.clear();
+        creatorSelectedAssetPath_.clear();
+        creatorSelectedAssetId_.clear();
+        creatorAssetSearch_.SetValue("");
+        creatorAssetSearch_.SetPlaceholder("Filter project textures...");
+        creatorAssetSaveTagsButton_.SetText("Import...");
+        creatorAssetSaveTagsButton_.SetTooltip("Import an image file and assign it to " + label);
+        creatorAssetMoveButton_.SetText("Cancel");
+        SetActiveBottomTab(0, true);
+    }
+
+    void CreatorAssetStudioChrome::CloseTextureBrowser()
+    {
+        if (!PickingTexture()) return;
+        SetTextureTarget("");
+        creatorAssetSearch_.SetValue(previousTextureSearch_);
+        creatorAssetSearch_.SetPlaceholder("NAME / TAG / STATE / ID...");
+        creatorAssetSaveTagsButton_.SetText("SAVE TAGS");
+        creatorAssetSaveTagsButton_.SetTooltip("Save creator tags for this asset.");
+        creatorAssetMoveButton_.SetText("MOVE");
+        creatorAssetPlaceButton_.SetAccentOutlineStyle(false);
+        creatorAssetRefreshPending_ = true;
+        if (ActiveBottomTab() == 0) SetActiveBottomTab(-1, true);
+    }
+
     void CreatorAssetStudioChrome::SetActiveBottomTab(const int tab, const bool notify)
     {
         RenegadeStudioChrome::SetActiveBottomTab(tab, notify);
@@ -292,17 +452,24 @@ namespace renegade::studio
                     if (onInstalledAssetUse) onInstalledAssetUse(path, true, x, y);
                     return;
                 }
-                if (!SelectCreatorAsset(path) ||
-                    !bridge::IsValidStableId(creatorSelectedAssetId_) ||
-                    !creatorAssetDropped_)
-                    return;
+                if (!SelectCreatorAsset(path)) return;
+                // Loose images share an empty ID. Resolve the exact file that was dragged.
                 const auto selected = std::find_if(
                     creatorAssetCatalogue_.entries.begin(),
                     creatorAssetCatalogue_.entries.end(),
-                    [this](const bridge::AssetCatalogueEntry& entry)
+                    [&path](const bridge::AssetCatalogueEntry& entry)
                     {
-                        return entry.assetId == creatorSelectedAssetId_;
+                        return entry.projectRelativePath == path;
                     });
+                if (selected != creatorAssetCatalogue_.entries.end() && IsBrowserTexture(*selected))
+                {
+                    if (materialTextureAction && materialTextureAction(&*selected, x, y))
+                        CloseTextureBrowser();
+                    else
+                        SetStatusText("Drop a texture onto Albedo, Normal or Surface in Materials.");
+                    return;
+                }
+                if (!creatorAssetDropped_ || !bridge::IsValidStableId(creatorSelectedAssetId_)) return;
                 if (selected == creatorAssetCatalogue_.entries.end() ||
                     !(bridge::CanPlaceCreatorModelAsset(*selected) ||
                       (selected->type == bridge::AssetType::Player && selected->registered &&
@@ -498,6 +665,8 @@ namespace renegade::studio
 
         creatorAssetFormatCombo_.Create("Creator Asset Format Filter");
         creatorAssetFormatCombo_.AddItem("FORMAT", 0);
+        creatorAssetFormatCombo_.AddItem("Textures", 12);
+        creatorAssetFormatCombo_.AddItem("Models", 13);
         creatorAssetFormatCombo_.AddItem("FBX", 1);
         creatorAssetFormatCombo_.AddItem("GLTF", 2);
         creatorAssetFormatCombo_.AddItem("GLB", 3);
@@ -534,7 +703,13 @@ namespace renegade::studio
             "Place the selected registered model .rasset without reconverting its source.");
         creatorAssetPlaceButton_.OnClick([this](const wi::gui::EventArgs&)
         {
-            PlaceSelectedCreatorAsset();
+            if (!PickingTexture()) { PlaceSelectedCreatorAsset(); return; }
+            const auto selected = std::find_if(creatorAssetCatalogue_.entries.begin(),
+                creatorAssetCatalogue_.entries.end(), [this](const auto& entry)
+                { return entry.projectRelativePath == creatorSelectedAssetPath_; });
+            if (selected != creatorAssetCatalogue_.entries.end() && IsBrowserTexture(*selected) &&
+                materialTextureAction && materialTextureAction(&*selected, -1, -1))
+                CloseTextureBrowser();
         });
 
         creatorAssetSaveTagsButton_.Create("Creator Save Asset Tags");
@@ -543,11 +718,17 @@ namespace renegade::studio
             "Persist creator-owned tags without changing system-derived metadata.");
         creatorAssetSaveTagsButton_.OnClick([this](const wi::gui::EventArgs&)
         {
-            SaveSelectedCreatorTags();
+            if (!PickingTexture()) { SaveSelectedCreatorTags(); return; }
+            if (materialTextureAction && materialTextureAction(nullptr, -1, -1))
+                CloseTextureBrowser();
         });
 
         creatorAssetMoveButton_.Create("Move model to folder");creatorAssetMoveButton_.SetText("MOVE");
-        creatorAssetMoveButton_.OnClick([this](const wi::gui::EventArgs&){OpenCreatorMovePanel();});
+        creatorAssetMoveButton_.OnClick([this](const wi::gui::EventArgs&)
+        {
+            if (PickingTexture()) CloseTextureBrowser();
+            else OpenCreatorMovePanel();
+        });
         creatorMovePanel_.Create("Move model to Content folder");creatorMovePanel_.SetSize({560,240});
         creatorMoveFolderChoices_.Create("Existing folders");creatorMoveFolderChoices_.SetText("Folder: ");
         creatorMoveFolderChoices_.SetPos({110,40});creatorMoveFolderChoices_.SetSize({420,26});
@@ -665,6 +846,7 @@ namespace renegade::studio
     {
         bridge::AssetCatalogueQuery query;
         query.text = InputValue(creatorAssetSearch_);
+        if (PickingTexture()) return query;
         switch (creatorAssetStateFilter_)
         {
         case 1: query.state = bridge::AssetCatalogueState::Current; break;
@@ -732,9 +914,23 @@ namespace renegade::studio
             widget->SetVisible(visible);
         }
         if (!visible)
+        {
+            if (PickingTexture()) CloseTextureBrowser();
             return;
+        }
 
         LayoutCreatorAssetControls();
+        if (PickingTexture())
+        {
+            creatorAssetTags_.SetVisible(false);
+            creatorAssetStateCombo_.SetVisible(false);
+            creatorAssetFormatCombo_.SetVisible(false);
+            creatorAssetRigCombo_.SetVisible(false);
+            creatorAssetSearch_.SetPos({HierarchyWidth() + 16.f,
+                creatorLayoutHeight_ - BottomTabsHeight - StatusBarHeight - DrawerHeight() + 45.f});
+            creatorAssetSearch_.SetSize({std::max(100.f,
+                creatorLayoutWidth_ - InspectorWidth() - HierarchyWidth() - 32.f), 25.f});
+        }
         creatorAssetSearch_.Update(canvas, dt);
         creatorAssetTags_.Update(canvas, dt);
         creatorAssetStateCombo_.Update(canvas, dt);
@@ -757,7 +953,7 @@ namespace renegade::studio
             selected->dependencyClass == bridge::DependencyClass::Texture;
 
         bool textureAssignable = false;
-        if (textureProduct && selected->state == bridge::AssetCatalogueState::Current)
+        if (!PickingTexture() && textureProduct && selected->state == bridge::AssetCatalogueState::Current)
         {
             auto* session = bridge::StudioSession::Current();
             if (session != nullptr && session->Selection().HasSelection())
@@ -767,7 +963,13 @@ namespace renegade::studio
                     session->Selection().SelectedEntity()) != wi::ecs::INVALID_ENTITY;
             }
         }
-        if (installedSelection_.rfind("Stock/Resources/",0)==0)
+        if (PickingTexture())
+        {
+            creatorAssetPlaceButton_.SetText("Apply");
+            creatorAssetPlaceButton_.SetAccentOutlineStyle(true);
+            creatorAssetPlaceButton_.SetTooltip("Assign the selected texture to this map.");
+        }
+        else if (installedSelection_.rfind("Stock/Resources/",0)==0)
         {
             creatorAssetPlaceButton_.SetText("USE");
             creatorAssetPlaceButton_.SetTooltip("Use the selected stock resource in this project.");
@@ -784,9 +986,13 @@ namespace renegade::studio
             creatorAssetPlaceButton_.SetTooltip(
                 "Place the selected registered model .rasset without reconverting its source.");
         }
-        creatorAssetPlaceButton_.SetEnabled(!installedSelection_.empty() || modelProduct || textureAssignable);
-        creatorAssetSaveTagsButton_.SetEnabled(registered);
-        creatorAssetMoveButton_.SetEnabled(modelProduct && selected->type != bridge::AssetType::Player);
+        if (PickingTexture())
+            creatorAssetPlaceButton_.SetEnabled(selected != creatorAssetCatalogue_.entries.end() &&
+                IsBrowserTexture(*selected) && !creatorAssetRefreshPending_);
+        else
+            creatorAssetPlaceButton_.SetEnabled(!installedSelection_.empty() || modelProduct || textureAssignable);
+        creatorAssetSaveTagsButton_.SetEnabled(PickingTexture() || registered);
+        creatorAssetMoveButton_.SetEnabled(PickingTexture() || (modelProduct && selected->type != bridge::AssetType::Player));
         creatorAssetMoveButton_.Update(canvas,dt);
         creatorMovePanel_.Update(canvas,dt);
 
@@ -894,8 +1100,19 @@ namespace renegade::studio
         }
 
         const auto query = CreatorAssetQuery();
-        const auto matches = bridge::QueryAssetCatalogue(creatorAssetCatalogue_, query);
-        const bool globalSearch = !query.text.empty();
+        auto matches = bridge::QueryAssetCatalogue(creatorAssetCatalogue_, query);
+        const bool images=PickingTexture() || creatorAssetFormatFilter_==12;
+        const bool models=!images && creatorAssetFormatFilter_==13;
+        if (images)
+            matches.erase(std::remove_if(matches.begin(), matches.end(),
+                [](const auto& entry) { return !IsBrowserTexture(entry); }), matches.end());
+        if (models)
+            matches.erase(std::remove_if(matches.begin(),matches.end(),[](const auto& entry)
+            {
+                const auto fmt=UpperAscii(entry.sourceFormat);
+                return !entry.model.known && fmt!="FBX" && fmt!="GLB" && fmt!="GLTF";
+            }),matches.end());
+        const bool globalSearch = images || models || !query.text.empty();
         std::vector<AssetCard> cards;
         creatorVisibleAssetPaths_.clear();
         creatorVisibleThumbnailPaths_.clear();
@@ -908,6 +1125,19 @@ namespace renegade::studio
                     cards.push_back(existing);
                     creatorVisibleAssetPaths_.push_back(existing.relativePath);
                 }
+            }
+        }
+        std::unordered_map<bridge::StableId, std::string> textureSources;
+        if (images || std::any_of(matches.begin(),matches.end(),[](const auto& e)
+            {return e.registered && IsBrowserTexture(e);}))
+        {
+            bridge::AssetRegistry registry;
+            std::string error;
+            if (bridge::ReadAssetRegistry(project.rootPath, project.projectId, registry, error))
+            {
+                for (const auto& record : registry.records)
+                    if (record.projectRelativePath.rfind("SourceAssets/", 0) == 0)
+                        textureSources.emplace(record.assetId, record.projectRelativePath);
             }
         }
         for (const auto& entry : matches)
@@ -925,7 +1155,16 @@ namespace renegade::studio
                 fs::u8path(project.rootPath) /
                 fs::u8path(entry.projectRelativePath);
             thumbnailPath.replace_extension(".thumbnail.png");
-            if (fs::exists(thumbnailPath))
+            if (PickingTexture() || (IsBrowserTexture(entry) && !fs::exists(thumbnailPath)))
+            {
+                std::string source;
+                if (!entry.registered) source = entry.projectRelativePath;
+                else if (auto found = textureSources.find(entry.sourceAssetId); found != textureSources.end())
+                    source = found->second;
+                if (!source.empty())
+                    card.previewSource = (fs::u8path(project.rootPath) / fs::u8path(source)).generic_u8string();
+            }
+            else if (fs::exists(thumbnailPath))
             {
                 card.thumbnail = wi::resourcemanager::Load(
                     thumbnailPath.generic_u8string());
@@ -942,6 +1181,7 @@ namespace renegade::studio
                 card.typeLabel += " / SKIN";
             if (entry.model.known && entry.model.animated)
                 card.typeLabel += " / ANIM";
+            if (PickingTexture()) card.typeLabel = entry.registered ? "TEXTURE" : "IMAGE  /  IMPORT";
             creatorVisibleAssetPaths_.push_back(card.relativePath);
             cards.push_back(std::move(card));
         }
@@ -969,16 +1209,20 @@ namespace renegade::studio
         const auto needle = UpperAscii(query.text);
         for (const auto& card : installedAssets_)
         {
+            if (PickingTexture()) break;
             if (globalSearch ? UpperAscii(card.relativePath).find(needle) == std::string::npos :
                 ParentPath(card.relativePath) != installedFolder_) continue;
             if (creatorAssetStateFilter_>1 || creatorAssetRigFilter_) continue;
-            if (creatorAssetFormatFilter_ && UpperAscii(query.sourceFormat) != card.typeLabel &&
+            if (images || (models && card.typeLabel!="MODEL" && card.typeLabel!="FBX" &&
+                card.typeLabel!="GLB" && card.typeLabel!="GLTF")) continue;
+            if (!models && creatorAssetFormatFilter_ && UpperAscii(query.sourceFormat) != card.typeLabel &&
                 !(query.sourceFormat=="glb" && card.typeLabel=="MODEL")) continue;
             cards.push_back(card);
             creatorVisibleAssetPaths_.push_back(card.relativePath);
         }
         if (!installedSelection_.empty() && std::find(creatorVisibleAssetPaths_.begin(), creatorVisibleAssetPaths_.end(),
             installedSelection_) == creatorVisibleAssetPaths_.end()) installedSelection_.clear();
+        if (PickingTexture()) folders.clear();
         RenegadeStudioChrome::SetAssetBrowserData(folders, std::move(cards),
             installedFolder_.empty() ? creatorCurrentPath_ : installedFolder_);
         wi::backlog::post("[IMPORT-PERF] browser cards and thumbnails ms=" + std::to_string(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - browserStarted).count()));
@@ -1037,6 +1281,12 @@ namespace renegade::studio
         }
         else
         {
+            if (PickingTexture())
+            {
+                SetStatusText(std::to_string(matches.size()) +
+                    " textures. Select and Apply, drag to a map, or import an image.");
+                return;
+            }
             SetStatusText("ASSET BROWSER // " + std::to_string(matches.size()) +
                 " CATALOGUE MATCHES // " +
                 (globalSearch ? std::string("ALL CONTENT") : creatorCurrentPath_));

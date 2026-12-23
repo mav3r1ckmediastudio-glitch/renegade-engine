@@ -28,9 +28,53 @@ Drag **SG553 Rifle Soldier** from **Asset Browser > Stock Assets > Weapons** int
 
 For private release staging, place the three approved portable files in `Content/WeaponEditor/Stock` beside the installed editor's other content. Their filenames are `Knife.weaponprefab`, `Beretta M9.weaponprefab` and `SG553.weaponprefab`. Stage the separately approved soldier recipe with Python 3.14 and `Tools/Stage-AlphaRifleSoldier.py --source <approved-input-folder> --output "<stock-folder>/Rifle Soldier"`. The submenu lists each available file and is hidden when the stock folder is absent.
 
-In the player Weapon Editor, select an arms preset or open a saved setup, then choose **Wizard** beside **Back to Studio**. Select **Firearm** for the pistol or rifle and **Melee** for the knife. Keep the fitted markers from a saved setup with **Next**, or click the model to change a grip. Fit the weapon, preview the animation and choose its firing or contact time. **Save setup** keeps an editable file. The final step publishes a new library item or updates the linked weapon. Opening **Weapon only** provides the marker and setup-file steps.
+### Try a weapon in your level
 
-For a character, launch **Open Weapon Setup** from its Combat inspector and choose **Wizard**. The source picker uses the published player weapon. Preview the attachment, select a clip and scrub to the action frame. **Action cues** adds events at that time. **Save...** can publish the fitted character or keep the editable character setup. **Back** revisits a step. **Exit guide** or **Escape** returns to free editing and keeps edits already made.
+1. Open **Weapon Editor**. Choose **Import a weapon model and choose hands** for a separate FBX, GLB, glTF, OBJ or project model. If your file already contains animated arms and a weapon, choose **Import one model with arms already attached**. You can also open a ready-made weapon or a named project weapon.
+2. For a separate model pick the pistol, rifle or knife hands, or choose your own animated arms. The built-in options copy just the rig into your project. Direct custom arms need the hand_l and hand_r joints. Markers placed before picking the arms carry across.
+3. Click the grip where the right palm should sit. Right-drag to orbit and use the wheel to zoom. If a click misses the mesh, try again on a solid part. Choose **Next** to keep an existing grip. Click the tip of the barrel to mark the firepoint (PSP). The green arrow points along the shot. You can skip the support hand or keep a camera launch.
+4. Check the fit. The included arms provide a starting pose and correct obvious differences in scale. Adjust the fit with **W** to move, **E** to rotate and **R** to scale. **F** frames the selection. Check unusual model orientations and multi-part animations carefully. For custom or assembled animations, check **Idle** and **Attack** and assign **Reload** if available.
+5. Use **Test shot** in **Firing & effects** or try the melee preview. New pistol and rifle imports start with an editable instant hit and 15 or 30 rounds respectively. If an older firearm has no shot, open **Firing & effects > Primary** and choose **Instant hit (hitscan)** or a projectile.
+6. Give the new weapon a library name and choose **Equip & test**. Studio saves the weapon, offers to create a missing Player Start at your current view, and asks before replacing an existing primary weapon or clearing a conflicting off hand. Stop Test Game and **save the level** to keep the starting equipment. Undo in Studio restores the previous loadout. Library saves are separate from level Undo.
+
+**Guide me** starts the walkthrough again. **Exit guide** or Escape leaves the current edits in place. **Show player view** checks the first-person camera. **More tools** exposes hand and part adjustments, effects and copy options. **Advanced** in the inspector gives exact placement and contact controls.
+
+Use **Save draft** for a separate editable .weapon file. Keep the source models available. **Save changes** updates an existing library weapon wherever it is used. **Save as new weapon** creates another library entry. **Export prefab** makes a portable .weaponprefab. Open a saved project weapon by name or choose **Open editable weapon** for a draft.
+
+### Guide for a character
+
+For a character, launch **Open Weapon Setup** from its Combat inspector and choose **Guide me**. The source picker uses the published player weapon. Preview the attachment, select a clip and scrub to the action frame. **Action cues** adds events at that time. **Save...** can publish the fitted character or keep the editable character setup. **Back** revisits a step. **Exit guide** or **Escape** returns to free editing and keeps edits already made.
+
+### Setting up player fire
+
+With a firearm fitted, select **Firing & effects**. **Primary** opens the shot setup. **Alt fire** has its own firepoint and projectile choice.
+
+1. Choose **Place firepoint**. Click the barrel tip in the side view. The editor links the point to this shot and returns to the fitted view. **Move firepoint** repositions the selected point, including any other shot that uses it. Escape cancels an unfinished placement. For a second barrel, open the firepoint list and choose **Add firepoint...**. Pick **Player camera** for a camera launch.
+2. Choose the **Muzzle flash** or import a PNG. This enables the effect on the selected point at the release time of the shot. An existing cue keeps its timing. **No flash** removes the cue for this firing animation. The flash style applies to the weapon. To edit aimed effects, select the aimed firing clip first.
+3. Pick a WAV or OGG under **Firing sound (SFX)**. Clicking the filename changes the sound. Both triggers share the default. When the animation already has timed sounds, this field changes the first cue and keeps its timing. **Clear** removes the displayed sound. Other cues and the default can still play.
+4. Choose **Instant hit (hitscan)** or a project asset under **Projectile**. **New projectile...** creates and selects a reusable asset. Undo changes the assignment and leaves the new asset in the project.
+5. Click **Test shot** for the animation, sound, effects and shot path. This preview needs a firepoint for the path. Use **Equip & test** to check impacts in your level.
+
+#### Advanced shot controls
+
+Choose **Advanced...** for the detailed settings. **Back to shot setup** returns to the quick controls. **Flash, particles & SFX...** opens the full effect editor outside the guide. Use **More tools > Flash / SFX** for direct access to that editor.
+
+**Flash / Fired barrels only** follows the actual firing point for each trigger, including alternating barrels and paired shots. Enable a flash on each point where you want it. **Flash / All animation cues** plays the whole animation track together. Earlier setups without a preference retain all their cues. New point placement and flash choices in shot setup start with the fired barrels unless the weapon already has multiple flash tracks. The setting only affects firing flashes. Timed sounds, particle effects and casing ejection remain independent.
+
+1. In **Primary**, choose a single shot per press or automatic fire while held. Select **Instant hit (hitscan)** for instant hits and enter damage and range in metres. For a moving shot, select **Travelling projectile** and pick an asset or create one. Press Enter to apply each number.
+2. In **Alt fire**, choose **Enable alt fire** if you want a second shot. It uses one round per press from the same magazine. You can mix shot types. For example, use hitscan for primary fire and a travelling projectile for the second shot.
+3. On each shot tab, choose the barrel and set the release time in seconds inside the firing clip. Use **Test shot** to check the timing. Choose **Weapon markers > Add firepoint** for additional barrels. Select a marker and use W to move it or E to rotate it. A camera launch has no barrel path in this preview.
+4. In **Magazine**, enter the capacity and minimum seconds between shots. The clip can limit the actual rate. With **Partial reload** off you have to empty the magazine before reloading.
+5. Use **Save changes** to update a linked weapon in existing player loadouts. **Save draft** keeps an editable draft. **Export prefab** makes a portable copy including the selected projectile assets.
+
+In game, press **V** for alt fire. Right mouse still aims on weapons with a sight animation. The project input map at `Content/Data/GameplayInput.renegade-input` controls the key. To use Z, edit the existing section below or add it once before `[settings]` if missing. Use an unused uppercase key. Reopen the project to reload the map.
+
+```ini
+[action.alt_fire]
+keyboard = Z
+mouse =
+gamepad =
+```
 
 ## In game
 

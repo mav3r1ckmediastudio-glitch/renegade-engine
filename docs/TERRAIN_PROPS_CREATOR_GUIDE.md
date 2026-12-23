@@ -4,12 +4,24 @@ Use terrain props to fill a finite terrain with repeated static models. A mix ca
 
 ## Make a woodland
 
-1. Open a level containing a finite terrain. Import your static models into the project so they appear in the model picker.
-2. In the **Terrain** workspace, expand **Terrain Props**. Choose a model and click **Add Model to Mix**. Repeat for the other species. Use **Refresh Models** if you imported a model while the palette was open.
-3. Set **Density / m2** for each row. For example, enter `0.01` for roughly one candidate per 100 square metres before spacing and exclusions. **Minimum Spacing** limits how closely candidates can grow. Use the same **Seed** to repeat a layout with the same inputs.
-4. Open **Prop Settings** on a tree. Choose **Trunk Capsule** and fit it to the trunk as described below. Choose **Rock / Boulder** for a solid rock. Small decorative plants can use **None**.
-5. Click **Generate Apply** to populate the terrain. Use **Paint** to add props along a brush stroke or **Erase** to open a clearing. Set **Brush Radius** before dragging. A completed stroke is one Undo step.
-6. Name the mix and click **Save Mix** to keep the recipe with the layer. Save the level to preserve your edits. Use **Test Game** to walk through the trees and check collision, viewing distance and shadows from Player Start.
+1. Open a level with finite terrain. Import static models into the project.
+   In **Vegetation**, open **Terrain props** and click **Refresh** if needed.
+2. Choose a model and click **Add to mix**. Repeat for other species. The count
+   above the picker shows how many models are in the mix and how many props
+   are already placed. Editing a mix leaves the current layout in place.
+3. Set **Density / m2** for each model. A value of 0.01 gives roughly one
+   candidate per 100 square metres before spacing and exclusions. Open
+   **Advanced** to set spacing in metres or change the seed. Keep the same
+   seed to repeat a layout with the same inputs.
+4. Open **Settings** on a model to adjust its scale range, draw distance and
+   collision. Try **Trunk Capsule** for a tree, **Rock / Boulder** for a solid
+   rock or **None** for decorative ground cover.
+5. Set **Radius** and choose **Paint** to drag a patch onto the ground.
+   **Erase** creates a persistent clearing. Each completed drag is one Undo
+   step. Choose **Stop brush** to finish. Use **Generate all** only when you
+   want to populate the whole terrain with this recipe.
+6. Open **Saved mixes**, name the mix and choose **Save mix**. Save the level.
+   Use **Test Game** to check collision, draw distance and shadows.
 
 ## Fit a prop to its model
 
@@ -25,8 +37,8 @@ Use terrain props to fill a finite terrain with repeated static models. A mix ca
 ## Edit the layout
 
 - To keep a path clear, erase its footprint. Future Generate and Paint operations respect the clearing. Undo the erase to restore that area.
-- After sculpting the ground, use **Reproject to Terrain** to update placement heights. After expanding the terrain, use **Generate Apply** to populate the added area.
-- To try a different mix, select a saved recipe and apply it with Generate or a brush stroke. Use **Cancel / Stop Brush** to discard a stroke or generation still in progress. Use Undo for a completed edit.
+- After sculpting the ground, use **Advanced > Refit to ground** to update placement heights. After expanding the terrain, use **Generate all** to populate the added area.
+- To try a different mix, open **Saved mixes**, select a recipe and apply it with **Generate all** or a brush stroke. Use **Cancel** or **Stop brush** to discard a stroke or generation still in progress. Use Undo for a completed edit.
 
 ## Check the game build
 

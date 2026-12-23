@@ -78,6 +78,8 @@ namespace renegade::bridge
     class StoryFlowScreenLifecycleService final
     {
     public:
+        [[nodiscard]] StoryFlowNewScreenResult CreateConnectedScreen(
+            const StoryFlowNewScreenRequest& request, const FlowRoute& intent) const;
         [[nodiscard]] StoryFlowNewScreenResult CreateNewScreen(
             const StoryFlowNewScreenRequest& request) const;
         [[nodiscard]] StoryFlowNewScreenResult CreateFromProjectTemplate(
@@ -87,6 +89,7 @@ namespace renegade::bridge
             const StoryFlowNewScreenRequest& request) const;
     private:
         [[nodiscard]] StoryFlowNewScreenResult Execute(
-            const StoryFlowNewScreenRequest& request, bool adoptExisting, bool inheritTemplateRoutes = false) const;
+            const StoryFlowNewScreenRequest& request, bool adoptExisting, bool inheritTemplateRoutes = false,
+            const FlowRoute* connection = nullptr) const;
     };
 }

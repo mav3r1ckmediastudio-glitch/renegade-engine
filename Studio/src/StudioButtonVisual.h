@@ -61,8 +61,8 @@ namespace renegade::studio::theme
         const auto edge = enabled && (state.hovered || state.pressed || state.primary || state.selected)
             ? Accent : Border;
         const auto face = !enabled ? Disabled : state.pressed ? Active :
-            swatch ? swatchColour : state.hovered ? (state.primary ? AccentHover : Focus) :
-            state.primary ? Accent : state.selected ? Selected : Control;
+            swatch ? swatchColour : state.hovered ? Focus :
+            (state.primary || state.selected) ? Selected : Control;
         ButtonRect(x, y, width, height, edge, cmd);
         ButtonRect(x + 1, y + 1 + down, width - 2, height - 2 - down, face, cmd, 3);
 

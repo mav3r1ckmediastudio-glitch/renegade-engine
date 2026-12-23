@@ -1,5 +1,6 @@
 #pragma once
 #include "StudioModalWindow.h"
+#include "NavigationPages.h"
 #include "ScreenControlTour.h"
 #include "RenegadeStudioChrome.h"
 #include "RenegadeScreenColorPicker.h"
@@ -19,6 +20,9 @@ class ScreenMinimapEditor final:public StudioModalWindow,public std::enable_shar
     std::function<void()> closed_;
     wi::RenderPath2D previewPath_;screen::ScreenRenderer renderer_;bool previewLoaded_=false;
     ScreenControlTour tour_;
+    RenegadeButton advanced_;
+    bool expanded_ = false;
+    NavigationPages pages_;
     std::vector<wi::gui::Widget*> controls_;
     RenegadeScreenColorPicker colourPicker_;
     RenegadeButton font_,textColour_,backingColour_;
@@ -27,7 +31,7 @@ class ScreenMinimapEditor final:public StudioModalWindow,public std::enable_shar
     RenegadeTextInputField range_,height_,markerSize_,playerSize_,west_,east_,south_,north_;
     RenegadeCheckBox mapKey_,enemies_,quests_,vendors_,names_,distances_,edges_;
     void Add(wi::gui::Widget& w,float x,float y,float width,float height){w.SetPos({x,y});w.SetSize({width,height});w.SetShadowRadius(0);AddWidget(&w);controls_.push_back(&w);}
-    void Button(RenegadeButton& b,const char* text,float x,float y,float width,const char* tip){b.Create(text);b.SetText(text);b.SetRenderTextSize(14);b.SetAccentOutlineStyle(true);b.SetTooltip(tip);Add(b,x,y,width,32);}
+    void Button(RenegadeButton& b,const char* text,float x,float y,float width,const char* tip){b.Create(text);b.SetText(text);b.SetRenderTextSize(13);b.SetAccentOutlineStyle(&b == &save_);b.SetTooltip(tip);Add(b,x,y,width,32);}
     void Field(RenegadeTextInputField& f,const char* name,float x,float y,float width,const char* tip){f.Create(name);f.SetDescription("");f.SetRenderTextSize(14);f.SetTooltip(tip);Add(f,x,y,width,28);f.OnInputAccepted([this](const auto&){Preview();});}
     void Check(RenegadeCheckBox& c,const char* text,float x,float y,const char* tip){c.Create(text);c.SetRenderTextSize(13);c.SetTooltip(tip);Add(c,x,y,20,22);c.OnClick([this](const auto&){Preview();});}
     std::vector<wi::gui::TextInputField*> Fields(){return {&fontSize_,&range_,&height_,&markerSize_,&playerSize_,&west_,&east_,&south_,&north_};}
@@ -38,7 +42,10 @@ class ScreenMinimapEditor final:public StudioModalWindow,public std::enable_shar
             !Number(west_.GetValue(),m.west)||!Number(east_.GetValue(),m.east)||!Number(south_.GetValue(),m.south)||!Number(north_.GetValue(),m.north)){status_="Enter valid numbers.";return false;}
         m.mapKeyEnabled=mapKey_.GetCheck();m.showEnemies=enemies_.GetCheck();m.showQuestGivers=quests_.GetCheck();m.showVendors=vendors_.GetCheck();
         c.showNames=names_.GetCheck();c.showDistance=distances_.GetCheck();m.clampEdges=edges_.GetCheck();
-        return bridge::ValidateScreenNavigation(c,status_);
+        std::string message;
+        if (!bridge::ValidateScreenNavigation(c, message)) { status_ = message; return false; }
+        status_.clear();
+        return true;
     }
     void Labels(){const auto& m=*widget_.navigation->minimap;
         mode_.SetText(m.live?"Live overhead view":"Custom map image");shape_.SetText(m.round?"Round":"Square / rectangle");rotation_.SetText(m.rotate?"Rotate with player":"North stays up");
@@ -78,6 +85,72 @@ class ScreenMinimapEditor final:public StudioModalWindow,public std::enable_shar
             });
         });
     }
+    void LayoutPage(int page)
+    {
+        auto& p = pages_;
+        p.Begin(page, controls_, save_, cancel_);
+        p.Title("Minimap preview", 514, 82);
+        p.Hint("Sample markers. Test Game shows your level.", 514, 480);
+        if (page == 0)
+        {
+            p.Title("Camera and orientation", 40, 82);
+            p.Place(mode_, 40, 114, 202);
+            p.Place(shape_, 258, 114, 202);
+            p.Place(rotation_, 40, 155, 202);
+            p.Place(image_, 258, 155, 202);
+            p.Field(range_, "Range (m)", 40, 206, 202);
+            p.Field(height_, "Camera height (m)", 258, 206, 202);
+            p.Place(mapKey_, 40, 280, 20, 22);
+            p.Place(edges_, 258, 280, 20, 22);
+            p.Place(advanced_, 40, 329, 420);
+            advanced_.SetText(expanded_ ? "-  Camera performance" : "+  Camera performance");
+            if (expanded_)
+            {
+                p.Place(quality_, 40, 382, 202);
+                p.Place(rate_, 258, 382, 202);
+                p.Hint("Lower resolution or update rate to reduce GPU work.", 40, 441);
+            }
+            else
+            {
+                p.Hint("Range sets the distance from the player to the top", 40, 393);
+                p.Hint("of the map. Lower it to zoom in.", 40, 414);
+            }
+        }
+        else if (page == 1)
+        {
+            p.Title("Visible markers", 40, 82);
+            p.Place(enemies_, 40, 114, 20, 22);
+            p.Place(quests_, 258, 114, 20, 22);
+            p.Place(vendors_, 40, 148, 20, 22);
+            p.Place(names_, 258, 148, 20, 22);
+            p.Place(distances_, 40, 182, 20, 22);
+            p.Field(markerSize_, "Target size (px)", 40, 221, 202);
+            p.Field(playerSize_, "Player size (px)", 258, 221, 202);
+            p.Title("Custom icons", 40, 294);
+            p.Place(playerIcon_, 40, 326, 202);
+            p.Place(enemyIcon_, 258, 326, 202);
+            p.Place(questIcon_, 40, 368, 202);
+            p.Place(vendorIcon_, 258, 368, 202);
+            p.Place(locationIcon_, 40, 410, 420);
+            p.Place(resetIcons_, 40, 460, 420);
+        }
+        else
+        {
+            p.Title("Illustrated world map", 40, 82);
+            p.Place(worldArt_, 40, 114, 420);
+            p.Field(west_, "West (min X)", 40, 161, 202);
+            p.Field(east_, "East (max X)", 258, 161, 202);
+            p.Field(south_, "South (min Z)", 40, 224, 202);
+            p.Field(north_, "North (max Z)", 258, 224, 202);
+            p.Hint("Match these bounds to the edges of the map artwork.", 40, 295);
+            p.Title("Map labels", 40, 345);
+            p.Field(fontSize_, "Font size (px)", 40, 377, 202);
+            p.Place(font_, 258, 396, 202);
+            p.Place(textColour_, 40, 445, 202);
+            p.Place(backingColour_, 258, 445, 202);
+        }
+    }
+
     static void Label(const std::string& text,float x,float y,int size,wi::Color colour,wi::graphics::CommandList cmd)
     {wi::font::Params p(x,y,size);p.color=colour;p.bolden=.12f;wi::font::Draw(text,p,cmd);}
 public:
@@ -91,8 +164,13 @@ public:
             {&mapKey_,&mapKey_,"Let players open the full map","Tick M opens full map, then try M in Test Game.","The Map action uses the player's current binding.",135},
             {&save_,&save_,"Save the minimap","Click the highlighted Save to apply these settings.","Check the map on your gameplay HUD in Test Game.",0,true}
         }); }
-    void Create(){StudioModalWindow::Create("Minimap",wi::gui::Window::WindowControls::CLOSE|wi::gui::Window::WindowControls::MOVE);SetSize({1000,850});SetControlSize(32);SetShadowRadius(0);
-        Button(mode_,"Live overhead view",24,40,220,"Choose a live native overhead camera or imported artwork.");mode_.OnClick([this](const auto&){widget_.navigation->minimap->live=!widget_.navigation->minimap->live;Preview();});
+    void Create(){StudioModalWindow::Create("Minimap",wi::gui::Window::WindowControls::CLOSE|wi::gui::Window::WindowControls::MOVE);SetSize({1000,650});SetControlSize(32);SetShadowRadius(0);
+        Button(mode_,"Live overhead view",24,40,220,"Choose a live native overhead camera or imported artwork.");mode_.OnClick([this](const auto&){
+            auto& map = *widget_.navigation->minimap;
+            if (map.live && map.image.empty()) { Choose(0); return; }
+            map.live = !map.live;
+            Preview();
+        });
         Button(shape_,"Round",260,40,220,"Choose a round minimap or a rectangular map surface.");shape_.OnClick([this](const auto&){widget_.navigation->minimap->round=!widget_.navigation->minimap->round;Preview();});
         Button(rotation_,"North stays up",24,86,220,"Keep north fixed or rotate map and markers with player heading.");rotation_.OnClick([this](const auto&){widget_.navigation->minimap->rotate=!widget_.navigation->minimap->rotate;Preview();});
         Button(image_,"Minimap artwork...",260,86,220,"Import the image used when Custom map image is selected.");image_.OnClick([this](const auto&){Choose(0);});
@@ -116,6 +194,19 @@ public:
         Field(fontSize_,"Label size",744,640,204,"Base label size in design pixels, 4-128.");
         Button(textColour_,"Text colour...",516,686,204,"Set map direction and label colour.");textColour_.OnClick([this](const auto&){ChooseColour(false);});
         Button(backingColour_,"Backing colour...",744,686,204,"Set the backing and its opacity independently of the artwork.");backingColour_.OnClick([this](const auto&){ChooseColour(true);});
+        Button(pages_.tabs[0],"View",20,18,146,"Choose map shape, orientation and camera range.");
+        Button(pages_.tabs[1],"Markers",176,18,146,"Choose nearby roles and replace their icons.");
+        Button(pages_.tabs[2],"World map and text",332,18,146,"Align artwork to the level and adjust labels.");
+        for (int i = 0; i < 3; ++i)
+            pages_.tabs[i].OnClick([this,i](const auto&)
+            {
+                Drafts();
+                if (!Capture()) return;
+                LayoutPage(i);
+                Preview();
+            });
+        Button(advanced_, "Camera performance", 0, 0, 420, "Set live texture resolution and capture rate.");
+        advanced_.OnClick([this](const auto&) { expanded_ = !expanded_; LayoutPage(0); });
         Button(save_,"Save",0,0,116,"Commit all minimap changes in one Undo operation.");PinFooter(save_,260,12,true);save_.OnClick([this](const auto&){Drafts();if(!Capture())return;std::string error;if(accept_&&accept_(widget_,error))Close();else status_=error;});
         Button(cancel_,"Cancel",0,0,116,"Discard this draft and keep the saved minimap.");PinFooter(cancel_,132,12,true);cancel_.OnClick([this](const auto&){Close();});OnClose([this](const auto&){Close();});SetVisible(false);
     }
@@ -125,15 +216,40 @@ public:
         fontSize_.SetValue(widget_.style.text.fontSize);range_.SetValue(m.range);height_.SetValue(m.cameraHeight);markerSize_.SetValue(c.markerSize);playerSize_.SetValue(m.playerSize);
         west_.SetValue(m.west);east_.SetValue(m.east);south_.SetValue(m.south);north_.SetValue(m.north);
         mapKey_.SetCheck(m.mapKeyEnabled);enemies_.SetCheck(m.showEnemies);quests_.SetCheck(m.showQuestGivers);vendors_.SetCheck(m.showVendors);names_.SetCheck(c.showNames);distances_.SetCheck(c.showDistance);edges_.SetCheck(m.clampEdges);
-        status_="Location Zones supply locations. Use type questgiver or vendor for those markers. All icons can be swapped.";Labels();SetVisible(true);Preview();
+        status_="Location Zones supply locations. Use type questgiver or vendor for those markers. All icons can be swapped.";Labels();SetVisible(true);expanded_=false;LayoutPage(0);Preview();
     }
     void Close(){tour_.Stop();++generation_;for(auto* f:Fields())f->Deactivate();renderer_.Reset(previewPath_);previewLoaded_=false;colourPicker_.Close();SetVisible(false);accept_={};if(closed_){auto cb=std::move(closed_);cb();}}
     void Update(const wi::Canvas& canvas,float dt)override{
         if(!IsVisible())return;
         if(colourPicker_.IsOpen()){const auto p=GetPos(),s=GetSize();colourPicker_.SetLayout(p.x+(s.x-400)*.5f,p.y+50,400,std::min(500.f,s.y-90));colourPicker_.Update(canvas,dt);return;}
-        if (tour_.Consume(canvas,*this)) return;
+        if (tour_.Active())
+        {
+            const bool consumed = tour_.Consume(canvas, *this);
+            if (tour_.Active())
+            {
+                constexpr int stepPage[] = {0, 0, 1, 1, 2, 0, 0};
+                const int next = stepPage[tour_.Index()];
+                if (next != pages_.current) LayoutPage(next);
+            }
+            if (consumed) return;
+        }
+        if (wi::input::Press(wi::input::MOUSE_BUTTON_LEFT))
+        {
+            const auto point = wi::input::GetPointer();
+            for (auto* field : Fields())
+            {
+                const auto p = field->GetPos(), s = field->GetSize();
+                if (field->GetState() == wi::gui::ACTIVE &&
+                    (point.x < p.x || point.x >= p.x+s.x || point.y < p.y || point.y >= p.y+s.y))
+                {
+                    Drafts();
+                    Preview();
+                    break;
+                }
+            }
+        }
         StudioModalWindow::Update(canvas,dt);
-        if(previewLoaded_){const auto o=ContentOrigin();renderer_.SetViewport({o.x+534,o.y+38,396,396});
+        if(previewLoaded_){const auto o=ContentOrigin();renderer_.SetViewport({o.x+552,o.y+107,364,364});
             auto clip=scissorRect;clip.top=std::max(clip.top,int(GetPos().y+38));clip.bottom=std::min(clip.bottom,int(GetPos().y+GetSize().y-76));
             renderer_.SetClipViewport({float(clip.left),float(clip.top),float(clip.right-clip.left),float(clip.bottom-clip.top)});
             renderer_.ApplyLayout(previewPath_);renderer_.UpdateCameraFeed(dt);previewPath_.GetGUI().Update(canvas,dt);}
@@ -141,15 +257,13 @@ public:
     void Render(const wi::Canvas& canvas,wi::graphics::CommandList cmd)const override{
         if(!IsVisible())return;const auto p=GetPos(),s=GetSize();ApplyScissor(canvas,scissorRect,cmd);
         theme::ButtonRect(p.x,p.y,s.x,s.y,theme::Border,cmd,8);theme::ButtonRect(p.x+1,p.y+1,s.x-2,s.y-2,theme::Canvas,cmd,7);
-        theme::ButtonRect(p.x+1,p.y+1,s.x-2,38,theme::Panel,cmd,6);Label("MINIMAP / WORLD MAP",p.x+18,p.y+9,18,theme::Text,cmd);
+        theme::ButtonRect(p.x+1,p.y+1,s.x-2,38,theme::Panel,cmd,6);Label("Navigation    /    Minimap",p.x+18,p.y+9,18,theme::Text,cmd);
         auto clip=scissorRect;clip.top=std::max(clip.top,int(p.y+38));clip.bottom=std::min(clip.bottom,int(p.y+s.y-76));ApplyScissor(canvas,clip,cmd);const auto o=ContentOrigin();
-        const auto label=[&](const char* text,float x,float y){Label(text,o.x+x,o.y+y,13,theme::Accent,cmd);};
-        label("VIEW",24,16);label("EDITOR SAMPLE",534,16);label("RANGE (METRES)",24,132);label("LIVE CAMERA HEIGHT",260,132);
-        label("TARGET ICON SIZE",24,197);label("PLAYER ICON SIZE",260,197);label("ILLUSTRATED FULL MAP",24,426);label("CUSTOM ICONS",516,426);label("LABEL SIZE",744,617);
-        label("WEST / MIN X",24,497);label("EAST / MAX X",260,497);label("SOUTH / MIN Z",24,560);label("NORTH / MAX Z",260,560);
+        pages_.Draw(o,cmd);
         for(auto* c:controls_){ApplyScissor(canvas,c==&save_||c==&cancel_?scissorRect:clip,cmd);c->Render(canvas,cmd);}
+        ApplyScissor(canvas,clip,cmd);
         if(previewLoaded_)previewPath_.GetGUI().Render(canvas,cmd);
-        ApplyScissor(canvas,scissorRect,cmd);Label(status_.substr(0,130),p.x+18,p.y+s.y-24,12,theme::Muted,cmd);
+        ApplyScissor(canvas,scissorRect,cmd);Label(status_.empty() ? "Use Location Zones for places, quest givers and vendors." : status_.substr(0,130),p.x+18,p.y+s.y-24,12,theme::Muted,cmd);
         const auto cp=closeButton.GetPos(),cs=closeButton.GetSize();theme::DrawButton(cp.x,cp.y,cs.x,cs.y,"X",{true,closeButton.GetState()==wi::gui::FOCUS,false},14,cmd);
         if (tour_.Active() && !colourPicker_.IsOpen()) { tour_.Render(canvas,*this,cmd); return; }
         for(auto* c:controls_)c->RenderTooltip(canvas,cmd);colourPicker_.Render(canvas,cmd);

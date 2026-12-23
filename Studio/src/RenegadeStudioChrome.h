@@ -4,6 +4,7 @@
 #include <array>
 #include <string>
 #include <functional>
+#include <memory>
 #include <cstdint>
 #include <vector>
 #include <unordered_set>
@@ -63,6 +64,16 @@ namespace renegade::studio
         icons::Tooltip iconTooltip_;
         bool primaryStyle_ = false;
         bool accentOutlineStyle_ = false;
+    };
+
+    class MaterialSampleButton final : public RenegadeButton
+    {
+    public:
+        wi::Resource sample;
+        wi::Color tint = wi::Color::White();
+        bool swatch = false;
+        bool Contains(float x, float y) const noexcept;
+        void Render(const wi::Canvas& canvas, wi::graphics::CommandList cmd) const override;
     };
 
     class RenegadeCheckBox : public wi::gui::CheckBox
@@ -367,6 +378,8 @@ namespace renegade::studio
             std::string typeLabel;
             wi::Resource thumbnail;
             bool directory = false;
+            std::string previewSource;
+            bool previewAttempted = false;
         };
 
         void Create();
@@ -457,6 +470,9 @@ namespace renegade::studio
         [[nodiscard]] float InspectorWidth() const noexcept;
         [[nodiscard]] float DrawerHeight() const noexcept;
         [[nodiscard]] int ActiveBottomTab() const noexcept { return activeBottomTab_; }
+        [[nodiscard]] wi::ecs::Entity MaterialPress() const noexcept { return materialPress_; }
+        void DrawMaterialGhost(wi::ecs::Entity material, float x, float y,
+            wi::graphics::CommandList cmd) const;
         [[nodiscard]] bool ConsumedPointerThisFrame() const noexcept;
         [[nodiscard]] bool AssetBrowserDragCandidate() const noexcept
         {
@@ -476,9 +492,11 @@ namespace renegade::studio
         // Asset Browser's selection, scrolling, filtering or drag ownership.
         [[nodiscard]] float LayoutWidth() const noexcept { return width_; }
         [[nodiscard]] float LayoutHeight() const noexcept { return height_; }
+        void SetTextureTarget(std::string label) { textureTarget_ = std::move(label); }
+        [[nodiscard]] bool PickingTexture() const noexcept { return !textureTarget_.empty(); }
         [[nodiscard]] bool AssetBrowserFoldersVisible() const noexcept
         {
-            return assetBrowserFoldersVisible_;
+            return assetBrowserFoldersVisible_ && !PickingTexture();
         }
         [[nodiscard]] std::size_t AssetBrowserFolderScrollRow() const noexcept
         {
@@ -537,8 +555,8 @@ namespace renegade::studio
         bool physicsWorkspaceActive_=false;
         float width_ = 1920.0f;
         float height_ = 1080.0f;
-        float hierarchyWidth_ = 320.0f;
-        float inspectorWidth_ = 360.0f;
+        float hierarchyWidth_ = ui::DefaultScenePanels(1920.f).hierarchy;
+        float inspectorWidth_ = ui::DefaultScenePanels(1920.f).inspector;
         float assistantDockWidth_ = 0.0f;
         float drawerHeight_ = 238.0f;
         bool layoutInitialized_ = false;
@@ -546,6 +564,8 @@ namespace renegade::studio
         int hoveredSplitter_ = 0;
         int activeTool_ = 1;
         int activeBottomTab_ = -1;
+        std::shared_ptr<struct StudioMaterialGallery> materialGallery_;
+        wi::ecs::Entity materialPress_ = wi::ecs::INVALID_ENTITY;
         int HitMenuItem(const XMFLOAT4& pointer) const noexcept;
         void InvokeMenuItem(int menu,int item);
         ui::ReleaseAction menuGesture_;
@@ -562,10 +582,14 @@ namespace renegade::studio
         bool pointerConsumed_ = false;
         wi::Resource brandLockup_;
         std::vector<HierarchyRow> hierarchyRows_;
+        std::array<std::size_t, static_cast<std::size_t>(HierarchyCategory::Count)>
+            hierarchyCategoryCounts_{};
         std::vector<VisibleHierarchyItem> visibleHierarchyRows_;
         std::vector<AssetFolderRow> assetBrowserFolders_;
         std::vector<std::size_t> visibleAssetFolderRows_;
         std::vector<AssetCard> assetBrowserAssets_;
+        void UpdateTextureSamples();
+        std::shared_ptr<struct TexturePreviewQueue> texturePreviews_;
         std::unordered_set<std::string> collapsedAssetFolders_;
         std::unordered_set<std::uint64_t> collapsedHierarchyEntities_;
         std::unordered_set<std::uint64_t> initializedHierarchyDisclosureEntities_;
@@ -585,6 +609,7 @@ namespace renegade::studio
         std::string selectionName_;
         std::string hierarchyFilter_;
         std::string assetBrowserCurrentPath_ = "Content";
+        std::string textureTarget_;
         std::string assetBrowserSelectedPath_;
         bool assetBrowserFoldersVisible_ = true;
         float fpsSampleTime_ = 0.0f;
@@ -642,6 +667,11 @@ namespace renegade::studio
     class CreatorAssetStudioChrome : public RenegadeStudioChrome
     {
     public:
+        // Null requests an external import. Negative coordinates use the pending
+        // slot. A drop always resolves the slot from the visible button bounds.
+        std::function<bool(const bridge::AssetCatalogueEntry*, float, float)> materialTextureAction;
+        void OpenTextureBrowser(const std::string& label);
+        void CloseTextureBrowser();
         CreatorAssetStudioChrome()
         {
             current_ = this;
@@ -754,6 +784,7 @@ namespace renegade::studio
             const std::string&,
             float,
             float)> creatorAssetDropped_;
+        std::string previousTextureSearch_;
         CreatorAssetSearchField creatorAssetSearch_;
         CreatorAssetTextInputField creatorAssetTags_;
         CreatorAssetComboBox creatorAssetStateCombo_;

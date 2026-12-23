@@ -160,20 +160,22 @@ namespace renegade::studio
 
     void StudioRenderPath::LayoutGate7RenderControls(const float fieldWidth, float& y)
     {
-        const auto section = [fieldWidth, &y](wi::gui::Widget& widget)
+        bool open = true;
+        const auto section = [this, fieldWidth, &y, &open](size_t index, wi::gui::Label& label)
         {
-            widget.SetPos(XMFLOAT2(12.0f, y));
-            widget.SetSize(XMFLOAT2(fieldWidth, 20.0f));
-            y += 24.0f;
+            label.SetVisible(false);
+            open = LayoutRenderSection(index, label.GetText(), fieldWidth, y);
         };
-        const auto full = [fieldWidth, &y](wi::gui::Widget& widget)
+        const auto full = [fieldWidth, &y, &open](wi::gui::Widget& widget)
         {
+            widget.SetVisible(open);
+            if (!open) return;
             widget.SetPos(XMFLOAT2(12.0f, y));
             widget.SetSize(XMFLOAT2(fieldWidth, 28.0f));
             y += 32.0f;
         };
 
-        section(renderRayTracingLabel_);
+        section(9, renderRayTracingLabel_);
         full(renderRayTracingCapability_);
         full(renderRaytracedShadowsEnabled_);
         full(renderRaytracedReflectionsEnabled_);
@@ -184,7 +186,7 @@ namespace renegade::studio
         full(renderRaytracedDiffuseQuality_);
         full(renderSurfelGiEnabled_);
 
-        section(renderPathTraceLabel_);
+        section(10, renderPathTraceLabel_);
         full(renderPathTraceStatus_);
         full(renderPathTraceToggle_);
         full(renderPathTraceSamples_);

@@ -197,23 +197,26 @@ namespace renegade::studio
         const float fieldWidth,
         float& y)
     {
-        const auto section = [fieldWidth, &y](wi::gui::Widget& widget)
+        bool open = true;
+        const auto section = [this, fieldWidth, &y, &open](size_t index, wi::gui::Label& label)
         {
-            widget.SetPos(XMFLOAT2(12.0f, y));
-            widget.SetSize(XMFLOAT2(fieldWidth, 20.0f));
-            y += 24.0f;
+            label.SetVisible(false);
+            open = LayoutRenderSection(index, label.GetText(), fieldWidth, y);
         };
-        const auto full = [fieldWidth, &y](wi::gui::Widget& widget)
+        const auto full = [fieldWidth, &y, &open](wi::gui::Widget& widget)
         {
+            widget.SetVisible(open);
+            if (!open) return;
             widget.SetPos(XMFLOAT2(12.0f, y));
             widget.SetSize(XMFLOAT2(fieldWidth, 28.0f));
             y += 32.0f;
         };
 
-        section(renderLightmapBakeLabel_);
+        section(11, renderLightmapBakeLabel_);
+        renderLightmapBakeStatus_.SetVisible(open);
         renderLightmapBakeStatus_.SetPos(XMFLOAT2(12.0f, y));
         renderLightmapBakeStatus_.SetSize(XMFLOAT2(fieldWidth, 42.0f));
-        y += 46.0f;
+        if (open) y += 46.0f;
         full(renderLightmapResolution_);
         full(renderLightmapUvSource_);
         full(renderLightmapBlockCompression_);
@@ -221,6 +224,7 @@ namespace renegade::studio
         full(renderLightmapStop_);
         full(renderLightmapClear_);
 
+        renderLightmapPreview_.SetVisible(open && renderPreviewReady_);
         renderLightmapPreview_.SetPos(XMFLOAT2(12.0f, y));
         renderLightmapPreview_.SetSize(XMFLOAT2(
             fieldWidth,
@@ -228,7 +232,7 @@ namespace renegade::studio
         if (renderLightmapPreview_.IsVisible())
             y += renderLightmapPreview_.GetSize().y + 8.0f;
 
-        section(renderVertexAoBakeLabel_);
+        section(12, renderVertexAoBakeLabel_);
         full(renderVertexAoBakeStatus_);
         full(renderVertexAoRayCount_);
         full(renderVertexAoRayLength_);
@@ -270,6 +274,7 @@ namespace renegade::studio
             renderLightmapClear_.SetEnabled(false);
             renderVertexAoCompute_.SetEnabled(false);
             renderVertexAoClear_.SetEnabled(false);
+            renderPreviewReady_ = false;
             renderLightmapPreview_.SetVisible(false);
             return;
         }
@@ -349,9 +354,9 @@ namespace renegade::studio
             wi::Resource empty;
             renderLightmapPreview_.SetImage(empty);
         }
-        if (renderLightmapPreview_.IsVisible() != previewVisible)
+        if (renderPreviewReady_ != previewVisible)
         {
-            renderLightmapPreview_.SetVisible(previewVisible);
+            renderPreviewReady_ = previewVisible;
             LayoutRenderWorkspace();
         }
     }

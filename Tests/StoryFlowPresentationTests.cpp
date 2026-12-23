@@ -1,4 +1,5 @@
 #include "renegade/bridge/StoryFlowAuthoringModel.h"
+#include "../Studio/src/StoryFlowJourneyTimeline.h"
 #include "../Studio/src/StoryFlowOverviewPolicy.h"
 #include "../Studio/src/StoryFlowTitleDraft.h"
 #include <cmath>
@@ -392,6 +393,80 @@ int main()
     StoryFlowAuthoringModel journeyAuthoringModel;
     if (!journeyAuthoringModel.Load(journeyFlow, ProjectId, error))
         return Fail(temporary.path, "Journey authoring model did not load");
+    {
+        StoryFlowJourneyTimeline board;
+        using Change = StoryFlowJourneyTimeline::Change;
+        auto presentation = BuildDeterministicStoryFlowLayout(
+            journeyAuthoringModel, ProjectId, FlowDocumentId);
+        const auto rebuild = [&]() {
+            return board.Build(journeyAuthoringModel, presentation, error) &&
+                board.Cards().size() == journeyFlow.nodes.size();
+        };
+        const auto arrange = [&](const StableId& id, Change change) {
+            return board.Arrange(*journeyAuthoringModel.FindNode(id), change, presentation) && rebuild();
+        };
+        if (!rebuild() ||
+            board.Tracks().front().cardNodeIds != std::vector<StableId>{LevelOneId, LevelTwoId} ||
+            board.FindCard(ScreenNodeId)->trackIndex == 0 ||
+            arrange(GameStartId, Change::Include) || arrange(LevelOneId, Change::Earlier) ||
+            !arrange(ScreenNodeId, Change::Include) || !arrange(ScreenNodeId, Change::Earlier) ||
+            !arrange(LevelOneId, Change::Exclude))
+            return Fail(temporary.path, "Journey included a menu by default or lost a story edit");
+        for (auto& item : presentation.journeyCards)
+            if (item.nodeId == ScreenNodeId) item.artworkHidden = true;
+        StoryFlowLayoutDocument restored;
+        if (!WriteStoryFlowLayout(layoutPath, presentation, error) ||
+            !ReadStoryFlowLayout(layoutPath, ProjectId, FlowDocumentId, restored, error) ||
+            !ReconcileStoryFlowLayout(journeyAuthoringModel, ProjectId, FlowDocumentId, restored, error))
+            return Fail(temporary.path, "could not persist story order and artwork visibility");
+        presentation = restored;
+        if (!rebuild() ||
+            board.Tracks().front().cardNodeIds != std::vector<StableId>{ScreenNodeId, LevelTwoId} ||
+            !std::any_of(restored.journeyCards.begin(), restored.journeyCards.end(),
+                [](const auto& card) { return card.nodeId == ScreenNodeId && card.artworkHidden; }) ||
+            !arrange(ScreenNodeId, Change::Later) ||
+            !arrange(LevelTwoId, Change::Exclude) || !arrange(ScreenNodeId, Change::Exclude) ||
+            !board.Tracks().front().cardNodeIds.empty() || !arrange(LevelOneId, Change::Include) ||
+            board.Tracks().front().cardNodeIds != std::vector<StableId>{LevelOneId})
+            return Fail(temporary.path, "saved or empty storyboard lost a card or its artwork state");
+        StoryFlowNodeView library;
+        library.kind = FlowNodeKind::Screen;
+        library.screenDocumentId = StaleNodeId;
+        library.id = StoryFlowJourneyTimeline::LibraryKey(library.screenDocumentId);
+        if (!board.Arrange(library, Change::Include, presentation) ||
+            !board.Build(journeyAuthoringModel, presentation, error) ||
+            board.Arrange(library, Change::Include, presentation) ||
+            !board.Arrange(library, Change::Earlier, presentation) ||
+            !WriteStoryFlowLayout(layoutPath, presentation, error) ||
+            !ReadStoryFlowLayout(layoutPath, ProjectId, FlowDocumentId, restored, error) ||
+            !ReconcileStoryFlowLayout(journeyAuthoringModel, ProjectId, FlowDocumentId, restored, error) ||
+            !board.Build(journeyAuthoringModel, restored, error) ||
+            board.Tracks().front().cardNodeIds != std::vector<StableId>{library.id, LevelOneId} ||
+            restored.nodes.size() != journeyFlow.nodes.size() ||
+            !board.Arrange(library, Change::Exclude, restored) || !restored.journeyLibraryOrder.empty())
+            return Fail(temporary.path, "library card changed Graph or lost saved position");
+        restored.journeyLibraryOrder.emplace("not-an-id", 1);
+        if (ValidateStoryFlowLayout(restored, ProjectId, FlowDocumentId, error))
+            return Fail(temporary.path, "invalid library identity accepted");
+
+        auto adopted = BuildDeterministicStoryFlowLayout(journeyAuthoringModel, ProjectId, FlowDocumentId);
+        adopted.journeyLibraryOrder.emplace(ScreenDocumentId, 1);
+        if (!ReconcileStoryFlowLayout(journeyAuthoringModel, ProjectId, FlowDocumentId, adopted, error) ||
+            !adopted.journeyLibraryOrder.empty() || !board.Build(journeyAuthoringModel, adopted, error) ||
+            board.Tracks().front().cardNodeIds.front() != ScreenNodeId)
+            return Fail(temporary.path, "adding a pinned screen to Graph duplicated it or lost its rank");
+        StoryFlowNodeView overlay;
+        overlay.kind = FlowNodeKind::Screen;
+        overlay.screenPathHint = "Content/Screens/Loading.renegade-screen";
+        if (!AutomaticOverlay(overlay) || !StoryFlowJourneyTimeline::Eligible(overlay))
+            return Fail(temporary.path, "loading screen excluded from Main Journey");
+        overlay.screenPathHint = "Content/Screens/HUD.renegade-screen";
+        if (!StoryFlowJourneyTimeline::Eligible(overlay))
+            return Fail(temporary.path, "HUD excluded from Main Journey");
+        presentation.journeyCards.front().storyOrder = -2;
+        if (ValidateStoryFlowLayout(presentation, ProjectId, FlowDocumentId, error))
+            return Fail(temporary.path, "invalid story order accepted");
+    }
     StoryFlowJourneyModel journey;
     if (!journey.Build(journeyAuthoringModel, error) ||
         journey.Cards().size() != journeyFlow.nodes.size() ||

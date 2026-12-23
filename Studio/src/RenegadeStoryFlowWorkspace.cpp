@@ -22,22 +22,22 @@ namespace
     constexpr float Padding = 18.0f;
     constexpr float NodeWidth = 210.0f;
     constexpr float NodeHeight = 112.0f;
-    constexpr float JourneyCardWidth = 164.0f;
-    constexpr float JourneyCardHeight = 214.0f;
-    constexpr float JourneyColumnSpacing = 176.0f;
-    constexpr float JourneyTrackTop = 22.0f;
-    constexpr float JourneyBranchCardWidth = 214.0f;
-    constexpr float JourneyBranchCardHeight = 72.0f;
-    constexpr float JourneyBranchColumnSpacing = 228.0f;
-    constexpr float JourneyBranchIndent = 244.0f;
-    constexpr float JourneyBranchTrackTop = 310.0f;
-    constexpr float JourneyBranchTrackSpacing = 92.0f;
+    constexpr float JourneyCardWidth = 252.0f;
+    constexpr float JourneyCardHeight = 390.0f;
+    constexpr float JourneyColumnSpacing = 282.0f;
+    constexpr float JourneyTrackTop = 52.0f;
+    constexpr float JourneyBranchCardWidth = 220.0f;
+    constexpr float JourneyBranchCardHeight = 42.0f;
+    constexpr float JourneyBranchColumnSpacing = 238.0f;
+    constexpr float JourneyBranchIndent = 235.0f;
+    constexpr float JourneyBranchTrackTop = 517.0f;
+    constexpr float JourneyBranchTrackSpacing = 58.0f;
     constexpr float MinZoom = 0.05f;
     constexpr float MaxZoom = 1.18f;
 
-    constexpr wi::Color Surface(7, 11, 14, 255);
-    constexpr wi::Color Raised(13, 19, 23, 255);
-    constexpr wi::Color Border(38, 52, 61, 255);
+    constexpr wi::Color Surface(19, 19, 22, 255);
+    constexpr wi::Color Raised(29, 30, 34, 255);
+    constexpr wi::Color Border(54, 55, 62, 255);
     constexpr wi::Color Text(244, 244, 244, 255);
     constexpr wi::Color Muted(132, 143, 149, 255);
     constexpr wi::Color InspectorSecondary(205, 214, 220, 255);
@@ -82,17 +82,39 @@ namespace
     wi::Color JourneyRoleColor(
         const renegade::studio::JourneyBranchRole role)
     {
-        using renegade::studio::JourneyBranchRole;
-        switch (role)
+        const auto key = renegade::studio::JourneyKeyFor(role);
+        return wi::Color(key.red, key.green, key.blue, 255);
+    }
+
+
+    std::string DestinationHint(const renegade::bridge::FlowNode& node)
+    {
+        using Kind = renegade::bridge::FlowNodeKind;
+        switch (node.kind)
         {
-        case JourneyBranchRole::Options: return wi::Color(143, 73, 205, 255);
-        case JourneyBranchRole::LoadSave: return wi::Color(53, 166, 174, 255);
-        case JourneyBranchRole::Failure: return wi::Color(205, 67, 61, 255);
-        case JourneyBranchRole::Detached: return wi::Color(210, 157, 62, 255);
-        case JourneyBranchRole::Custom: return wi::Color(65, 158, 230, 255);
-        case JourneyBranchRole::Main:
-        default: return wi::Color(113, 205, 111, 255);
+        case Kind::GameStart: return "The game begins here. Change the first destination below to choose what players see first.";
+        case Kind::Level: return "Double-click to build your level. Its outcomes decide where the player goes on success, failure or pause.";
+        case Kind::Quit: return "Closes the game. This is an ending and needs no outgoing route.";
+        case Kind::CompleteGame: return "Finishes the game successfully. No outgoing route is needed.";
+        case Kind::ReturnToMainMenu: return "Returns to the main menu. No outgoing route is needed.";
+        default: break;
         }
+        const auto& p = node.screenPathHint;
+        if (p == "Content/Screens/Title.renegade-screen")
+            return "Double-click to edit your title screen. The Continue action takes players to the destination below.";
+        if (p == "Content/Screens/MainMenu.renegade-screen")
+            return "Double-click to design your menu. Each action below connects a button to another part of your game.";
+        if (p == "Content/Screens/HUD.renegade-screen")
+            return "Drawn over gameplay. Double-click to edit the HUD. It needs no navigation route.";
+        if (p == "Content/Screens/Loading.renegade-screen")
+            return "Shown automatically during loading. Double-click to change the artwork and hints.";
+        if (p == "Content/Screens/NewGame.renegade-screen")
+            return "Use the Start action to choose your first playable level. Double-click to edit the introduction.";
+        if (p == "Content/Screens/Pause.renegade-screen")
+            return "Opens when play is paused. Keep a route back to gameplay so the player can resume.";
+        if (p == "Content/Screens/Credits.renegade-screen")
+            return "Double-click to add your team and acknowledgements. Keep a way back to the menu.";
+        return "Double-click to design this screen. Choose destinations below or drag a wire in Graph to connect a button.";
     }
 
     void DrawResourceCover(const wi::Resource& resource,
@@ -126,7 +148,7 @@ namespace
             bounds.x, bounds.y, bounds.z, bounds.w);
         params.blendFlag = wi::enums::BLENDMODE_ALPHA;
         params.sampleFlag = wi::image::SAMPLEMODE_CLAMP;
-        params.drawRect = sourceRect;
+        params.enableDrawRect(sourceRect);
         wi::image::Draw(&resource.GetTexture(), params, cmd);
     }
 
@@ -225,6 +247,7 @@ namespace renegade::studio
         reconnectRouteId_.clear();
         projectRoot_.clear();
         journeyThumbnailResources_.clear();
+        RefreshScreenPreviews();
         journeyCardObjects_.clear();
         journeyLaneObjects_.clear();
         collapsedJourneyTracks_.clear();
@@ -281,9 +304,11 @@ namespace renegade::studio
         model_ = nullptr;
         layout_ = nullptr;
         journeyModel_.Clear();
+        libraryViews_.clear();
         journeyCardObjects_.clear();
         journeyLaneObjects_.clear();
         journeyThumbnailResources_.clear();
+        RefreshScreenPreviews();
         collapsedJourneyTracks_.clear();
         pendingJourneyExitIndex_ = MaxJourneyInspectorExits;
         pendingJourneyDestinationIndex_ = 0;
@@ -578,36 +603,28 @@ namespace renegade::studio
         return XMFLOAT4(p.x, p.y, NodeWidth * zoom, NodeHeight * zoom);
     }
 
+    XMFLOAT4 RenegadeStoryFlowWorkspace::JourneyCardCanvasBounds(
+        const bridge::StoryFlowJourneyCard& card) const noexcept
+    {
+        const float sequence = static_cast<float>(card.sequenceIndex);
+        if (card.trackIndex == 0)
+            return {sequence * JourneyColumnSpacing, JourneyTrackTop,
+                    JourneyCardWidth, JourneyCardHeight};
+        const auto* offset = FindJourneyLayout(card.nodeId);
+        return {JourneyBranchIndent + sequence * JourneyBranchColumnSpacing +
+                    (offset ? offset->offsetX : 0.f),
+                JourneyBranchTrackTop + static_cast<float>(card.trackIndex - 1) *
+                    JourneyBranchTrackSpacing + (offset ? offset->offsetY : 0.f),
+                JourneyBranchCardWidth, JourneyBranchCardHeight};
+    }
+
     XMFLOAT4 RenegadeStoryFlowWorkspace::JourneyCardScreenBounds(
         const bridge::StoryFlowJourneyCard& card) const noexcept
     {
-        const auto* offset = FindJourneyLayout(card.nodeId);
-        const bool mainCard = card.trackIndex == 0;
-        std::size_t trackStartColumn = card.columnIndex - card.sequenceIndex;
-        const auto track = std::find_if(
-            journeyModel_.Tracks().begin(), journeyModel_.Tracks().end(),
-            [&](const bridge::StoryFlowJourneyTrack& item)
-            {
-                return item.index == card.trackIndex;
-            });
-        if (track != journeyModel_.Tracks().end())
-            trackStartColumn = track->startColumn;
-        const float x = mainCard
-            ? static_cast<float>(card.columnIndex) * JourneyColumnSpacing
-            : std::max(JourneyBranchIndent,
-                static_cast<float>(trackStartColumn) * JourneyColumnSpacing) +
-                static_cast<float>(card.sequenceIndex) * JourneyBranchColumnSpacing;
-        const float y = mainCard
-            ? JourneyTrackTop
-            : JourneyBranchTrackTop +
-                static_cast<float>(card.trackIndex - 1) * JourneyBranchTrackSpacing;
-        const XMFLOAT2 position = CanvasToScreen(x, y);
+        const auto box = JourneyCardCanvasBounds(card);
+        const auto position = CanvasToScreen(box.x, box.y);
         const float zoom = layout_ ? layout_->journeyCanvas.zoom : 1.0f;
-        return XMFLOAT4(
-            position.x + (offset ? offset->offsetX * zoom : 0.0f),
-            position.y + (offset ? offset->offsetY * zoom : 0.0f),
-            (mainCard ? JourneyCardWidth : JourneyBranchCardWidth) * zoom,
-            (mainCard ? JourneyCardHeight : JourneyBranchCardHeight) * zoom);
+        return {position.x, position.y, box.z * zoom, box.w * zoom};
     }
 
     wi::graphics::Rect
@@ -658,14 +675,8 @@ namespace renegade::studio
 
     float RenegadeStoryFlowWorkspace::GraphWidth() const noexcept
     {
-        if (layout_ && layout_->activeView == bridge::StoryFlowViewMode::Journey)
-        {
-            const auto shell = renegade::studio::ComputeJourneyShellLayout(
-                width_ + translation.x, height_);
-            return std::max(1.0f, shell.inspector.x - translation.x);
-        }
-        const float reserved = std::min(InspectorWidth, width_ * 0.42f);
-        return std::max(1.0f, width_ - reserved);
+        const auto shell = ComputeJourneyShellLayout(width_ + translation.x, height_);
+        return std::max(1.0f, shell.inspector.x - translation.x);
     }
 
     bool RenegadeStoryFlowWorkspace::PointerInsideGraph(const XMFLOAT4& p) const noexcept
@@ -719,7 +730,7 @@ namespace renegade::studio
 
     void RenegadeStoryFlowWorkspace::EnsureSelectionValid()
     {
-        if (model_ && !selectedNodeId_.empty() && !model_->FindNode(selectedNodeId_))
+        if (model_ && !selectedNodeId_.empty() && !JourneyNode(selectedNodeId_))
             selectedNodeId_.clear();
         if (model_ && !selectedRouteId_.empty() && !model_->FindRoute(selectedRouteId_))
             selectedRouteId_.clear();
@@ -735,6 +746,8 @@ namespace renegade::studio
         const bridge::StoryFlowViewMode view)
     {
         if (!layout_ || layout_->activeView == view) return;
+        if (view == bridge::StoryFlowViewMode::Graph &&
+            StoryFlowJourneyTimeline::IsLibraryKey(selectedNodeId_)) SelectNode({});
         if (view == bridge::StoryFlowViewMode::Journey && !selectedRouteId_.empty())
         {
             const auto* route = FindDocumentRoute(selectedRouteId_);
@@ -757,16 +770,17 @@ namespace renegade::studio
 
     bool RenegadeStoryFlowWorkspace::RebuildJourneyProjection()
     {
-        if (!model_ || !model_->IsLoaded())
+        if (!model_ || !model_->IsLoaded() || !layout_)
         {
             journeyModel_.Clear();
             journeyCardObjects_.clear();
             journeyLaneObjects_.clear();
             journeyThumbnailResources_.clear();
+            RefreshScreenPreviews();
             return false;
         }
         std::string error;
-        if (!journeyModel_.Build(*model_, error))
+        if (!journeyModel_.Build(*model_, *layout_, error))
         {
             SetStatus("JOURNEY PROJECTION ERROR // " + error);
             return false;
@@ -817,39 +831,6 @@ namespace renegade::studio
         }
     }
 
-    std::string RenegadeStoryFlowWorkspace::JourneyCardSubtitle(
-        const bridge::StoryFlowNodeView& node) const
-    {
-        try
-        {
-            if (node.kind == bridge::FlowNodeKind::Level)
-            {
-                const std::string stem = std::filesystem::u8path(node.scenePathHint)
-                    .stem().generic_u8string();
-                return stem.empty() ? "GOVERNED LEVEL" : stem;
-            }
-            if (bridge::IsStarterPlayerHud(node))
-                return "GAMEPLAY OVERLAY // AUTO";
-            if (node.kind == bridge::FlowNodeKind::Screen)
-            {
-                const std::string stem = std::filesystem::u8path(node.screenPathHint)
-                    .stem().generic_u8string();
-                return stem.empty() ? "GOVERNED SCREEN" : stem;
-            }
-        }
-        catch (...)
-        {
-        }
-        switch (node.kind)
-        {
-        case bridge::FlowNodeKind::GameStart: return "PROJECT ENTRY";
-        case bridge::FlowNodeKind::CompleteGame: return "TERMINAL OUTCOME";
-        case bridge::FlowNodeKind::ReturnToMainMenu: return "RETURN DESTINATION";
-        case bridge::FlowNodeKind::Quit: return "APPLICATION EXIT";
-        default: return {};
-        }
-    }
-
     void RenegadeStoryFlowWorkspace::RefreshJourneyThumbnailResources()
     {
         journeyThumbnailResources_.clear();
@@ -857,9 +838,11 @@ namespace renegade::studio
             return;
         for (const auto& card : journeyModel_.Cards())
         {
+            if (card.trackIndex != 0) continue;
+            if (const auto* slot = FindJourneyLayout(card.nodeId); slot && slot->artworkHidden)
+                continue;
             const auto* node = model_->FindNode(card.nodeId);
-            if (!node || (node->kind != bridge::FlowNodeKind::Level &&
-                    node->kind != bridge::FlowNodeKind::Screen))
+            if (!node || node->kind != bridge::FlowNodeKind::Level)
                 continue;
             std::string relativePath;
             std::string resolvedPath;
@@ -873,46 +856,6 @@ namespace renegade::studio
                         "' is invalid: " + error,
                     wi::backlog::LogLevel::Warning);
                 continue;
-            }
-            if (resolvedPath.empty() &&
-                node->kind == bridge::FlowNodeKind::Screen && session_)
-            {
-                std::string screenPath;
-                bridge::ScreenDocument screen;
-                if (bridge::ResolveRuntimeScreenDocumentPath(
-                        projectRoot_, session_->ProjectId(),
-                        node->screenDocumentId, node->screenPathHint,
-                        screenPath, error) &&
-                    bridge::ReadScreenDocument(
-                        screenPath, session_->ProjectId(), screen, error))
-                {
-                    const bridge::ScreenWidget* largestImage = nullptr;
-                    float largestArea = 0.0f;
-                    for (const auto& widget : screen.widgets)
-                    {
-                        if (!widget.visible ||
-                            widget.kind != bridge::ScreenWidgetKind::Image ||
-                            widget.resourcePath.empty())
-                            continue;
-                        const float area = widget.rect.width * widget.rect.height;
-                        if (area > largestArea)
-                        {
-                            largestArea = area;
-                            largestImage = &widget;
-                        }
-                    }
-                    if (largestImage)
-                    {
-                        std::string screenResource;
-                        if (bridge::ResolveScreenResourcePath(
-                                projectRoot_, largestImage->resourcePath,
-                                screenResource, error))
-                        {
-                            resolvedPath = std::move(screenResource);
-                            relativePath = largestImage->resourcePath;
-                        }
-                    }
-                }
             }
             if (resolvedPath.empty()) continue;
             wi::Resource resource = wi::resourcemanager::Load(resolvedPath);
@@ -936,12 +879,17 @@ namespace renegade::studio
             layout_->activeView != bridge::StoryFlowViewMode::Journey)
             return;
         const wi::graphics::Rect journeyClip = JourneyCanvasScissorRect();
-        std::size_t visibleLane = 0;
+        screenPreviews_.BeginUpdate();
+        std::size_t visibleLane = 1;
         for (const auto& track : journeyModel_.Tracks())
         {
             auto laneIt = journeyLaneObjects_.find(track.index);
-            if (laneIt == journeyLaneObjects_.end() || track.cardNodeIds.empty())
+            if (laneIt == journeyLaneObjects_.end()) continue;
+            if (track.mainTrack || track.cardNodeIds.empty())
+            {
+                laneIt->second->SetVisible(false);
                 continue;
+            }
             if (hideDetached_ && track.detached)
             {
                 laneIt->second->SetVisible(false);
@@ -964,55 +912,32 @@ namespace renegade::studio
             if (minX > maxX || minY > maxY)
                 continue;
             auto& lane = *laneIt->second;
-            JourneyBranchRole role = track.mainTrack
-                ? JourneyBranchRole::Main
-                : (track.detached
-                    ? JourneyBranchRole::Detached
-                    : JourneyBranchRole::Custom);
-            if (!track.sourceRouteId.empty())
-            {
-                const auto* sourceRoute = FindDocumentRoute(track.sourceRouteId);
-                if (sourceRoute)
-                    role = JourneyRoleForOutcome(sourceRoute->outcome, track.detached);
-            }
-            else if (track.detached && !track.cardNodeIds.empty())
-            {
-                const auto* first = FindDocumentNode(track.cardNodeIds.front());
-                if (first)
-                {
-                    const JourneyBranchRole inferred =
-                        JourneyRoleForOutcome(first->name, false);
-                    if (inferred != JourneyBranchRole::Custom)
-                        role = inferred;
-                }
-            }
-            const float laneX = track.mainTrack
-                ? translation.x + 18.0f
-                : std::min(minX - 22.0f,
-                    CanvasToScreen(JourneyBranchIndent, 0.0f).x - 22.0f);
+            const auto role = journeyModel_.TrackRole(track.index);
+            const float laneX = translation.x + 18.0f;
+            const float margin = std::min(3.0f, layout_->journeyCanvas.zoom * 5.0f);
             const float laneRight = translation.x + GraphWidth() - 18.0f;
             lane.SetBounds(XMFLOAT4(
                 laneX,
-                minY - (track.mainTrack ? 34.0f : 4.0f),
+                minY - margin,
                 std::max(1.0f, laneRight - laneX),
-                std::max(1.0f, maxY - minY +
-                    (track.mainTrack ? 52.0f : 8.0f))));
-            lane.SetPresentation(
-                visibleLane++, track.mainTrack, track.detached, role,
-                collapsedJourneyTracks_.find(track.index) !=
-                    collapsedJourneyTracks_.end(), {});
+                std::max(1.0f, maxY - minY + 2.0f * margin)));
+            const bool closed = collapsedJourneyTracks_.count(track.index) != 0;
+            const auto* first = model_->FindNode(track.cardNodeIds.front());
+            const std::string title = closed && first ? Shorten(first->name, 25)
+                : minX > laneX + 119 ? JourneyKeyFor(role).label : "";
+            lane.SetPresentation(visibleLane++, track.mainTrack, track.detached, role, closed, title);
             lane.SetVisible(true);
             lane.Update(canvas, dt);
             lane.scissorRect = journeyClip;
         }
         for (const auto& card : journeyModel_.Cards())
         {
-            const auto* node = model_->FindNode(card.nodeId);
+            const auto* node = JourneyNode(card.nodeId);
             const auto objectIt = journeyCardObjects_.find(card.nodeId);
             if (!node || objectIt == journeyCardObjects_.end())
                 continue;
             if ((hideDetached_ && !card.reachableFromStart &&
-                    !bridge::IsStarterPlayerHud(*node)) ||
+                    !AutomaticOverlay(*node)) ||
                 collapsedJourneyTracks_.find(card.trackIndex) !=
                     collapsedJourneyTracks_.end())
             {
@@ -1021,7 +946,10 @@ namespace renegade::studio
             }
             bool hasError = false;
             bool hasWarning = !card.reachableFromStart &&
-                !bridge::IsStarterPlayerHud(*node);
+                !AutomaticOverlay(*node);
+            hasError = brokenScreens_.count(node->id) != 0 ||
+                (StoryFlowJourneyTimeline::IsLibraryKey(node->id) && node->screenPathHint.empty());
+            hasWarning = hasWarning || deadEnds_.count(node->id) != 0;
             for (const auto& diagnostic : model_->Diagnostics())
             {
                 if (diagnostic.nodeId != node->id)
@@ -1036,41 +964,48 @@ namespace renegade::studio
             if (thumbnailIt != journeyThumbnailResources_.end())
                 thumbnail = thumbnailIt->second;
             auto& object = *objectIt->second;
-            object.SetBounds(JourneyCardScreenBounds(card));
+            const auto bounds = JourneyCardScreenBounds(card);
+            object.SetBounds(bounds);
+            const wi::graphics::Texture* preview = nullptr;
+            if (card.trackIndex == 0 && node->kind == bridge::FlowNodeKind::Screen && session_ &&
+                (node->id == selectedNodeId_ ||
+                    (bounds.x < journeyClip.right && bounds.x + bounds.z > journeyClip.left &&
+                     bounds.y < journeyClip.bottom && bounds.y + bounds.w > journeyClip.top)))
+            {
+                screenPreviews_.Request(projectRoot_, session_->ProjectId(),
+                    node->screenDocumentId, node->screenPathHint);
+                preview = screenPreviews_.Find(node->screenDocumentId);
+            }
             object.SetPresentation(
                 node->kind,
                 card.sequenceIndex,
                 node->name,
-                JourneyCardSubtitle(*node),
-                node->outgoingRouteIds.size(),
                 node->id == selectedNodeId_,
                 hasError,
                 hasWarning,
                 card.trackIndex == 0,
-                layout_->journeyCanvas.zoom >= 0.82f,
-                (node->kind == bridge::FlowNodeKind::Level ||
-                    node->kind == bridge::FlowNodeKind::Screen) &&
-                    !projectRoot_.empty(),
-                std::move(thumbnail));
+                card.trackIndex == 0 && node->kind == bridge::FlowNodeKind::Level && !projectRoot_.empty(),
+                std::move(thumbnail), preview);
             object.SetVisible(true);
             object.Update(canvas, dt);
             object.scissorRect = journeyClip;
         }
+        screenPreviews_.EndUpdate();
     }
 
-    void RenegadeStoryFlowWorkspace::ChooseLevelThumbnail(
+    void RenegadeStoryFlowWorkspace::ChooseJourneyArtwork(
         const bridge::StableId& nodeId)
     {
         const auto* node = model_ ? model_->FindNode(nodeId) : nullptr;
-        if (!node || (node->kind != bridge::FlowNodeKind::Level &&
-                node->kind != bridge::FlowNodeKind::Screen))
+        const auto* card = journeyModel_.FindCard(nodeId);
+        if (!node || !card || card->trackIndex != 0 || node->kind != bridge::FlowNodeKind::Level)
         {
-            SetStatus("THUMBNAIL REJECTED // SELECT A LEVEL OR SCREEN CARD");
+            SetStatus("Select a level to add artwork.");
             return;
         }
         if (projectRoot_.empty() || !session_ || !session_->IsLoaded())
         {
-            SetStatus("THUMBNAIL REJECTED // PROJECT RESOURCE ROOT UNAVAILABLE");
+            SetStatus("Open a project to add artwork.");
             return;
         }
         SelectNode(nodeId);
@@ -1081,7 +1016,7 @@ namespace renegade::studio
             session_->Document().envelope.documentId;
         wi::helper::FileDialogParams params;
         params.type = wi::helper::FileDialogParams::OPEN;
-        params.description = "Choose Journey Level Thumbnail";
+        params.description = "Choose Main Journey artwork";
         params.extensions = {"jpg", "jpeg", "png", "bmp", "tga"};
         wi::helper::FileDialog(
             params,
@@ -1094,33 +1029,149 @@ namespace renegade::studio
                     session_->Document().envelope.documentId != expectedFlowId ||
                     model_->FindNode(nodeId) == nullptr)
                 {
-                    SetStatus("THUMBNAIL CANCELLED // STORY FLOW CONTEXT CHANGED");
+                    SetStatus("Artwork cancelled because the project changed.");
                     return;
                 }
-                const auto imported = journeyThumbnailService_.Import(
-                    expectedRoot, nodeId, selectedPath);
-                if (!imported.succeeded)
-                {
-                    SetStatus("THUMBNAIL FAILED // " + imported.message);
-                    return;
-                }
-                const auto old = journeyThumbnailResources_.find(nodeId);
-                if (old != journeyThumbnailResources_.end() && old->second.IsValid())
-                    old->second.SetOutdated();
-                wi::Resource resource = wi::resourcemanager::Load(imported.resolvedPath);
-                if (!resource.IsValid())
-                {
-                    journeyThumbnailResources_.erase(nodeId);
-                    SetStatus(
-                        "THUMBNAIL IMPORTED // PREVIEW LOAD FAILED // " +
-                        imported.relativePath);
-                    return;
-                }
-                journeyThumbnailResources_[nodeId] = std::move(resource);
-                SetStatus("JOURNEY THUMBNAIL UPDATED // PROJECT RESOURCE COMMITTED");
+                ImportJourneyArtwork(nodeId, selectedPath);
             });
     }
 
+    void RenegadeStoryFlowWorkspace::ImportJourneyArtwork(
+        const bridge::StableId& nodeId, const std::string& selectedPath)
+    {
+        const auto* card = journeyModel_.FindCard(nodeId);
+        auto* slot = FindJourneyLayout(nodeId);
+        const auto* node = model_ ? model_->FindNode(nodeId) : nullptr;
+        if (!node || node->kind != bridge::FlowNodeKind::Level ||
+            !card || !slot || card->trackIndex != 0 || selectedPath.empty()) return;
+        // Reject an unreadable replacement before changing the managed file.
+        const auto source = wi::resourcemanager::Load(selectedPath);
+        if (!source.IsValid() || !source.GetTexture().IsValid())
+        {
+            SetStatus("Choose a valid image.");
+            return;
+        }
+        const auto imported = journeyThumbnailService_.Import(projectRoot_, nodeId, selectedPath);
+        if (!imported.succeeded)
+        {
+            SetStatus("Artwork import failed. " + imported.message);
+            return;
+        }
+        slot->artworkHidden = false;
+        const auto old = journeyThumbnailResources_.find(nodeId);
+        if (old != journeyThumbnailResources_.end() && old->second.IsValid())
+            old->second.SetOutdated();
+        auto resource = wi::resourcemanager::Load(imported.resolvedPath);
+        if (!resource.IsValid())
+        {
+            journeyThumbnailResources_.erase(nodeId);
+            SetStatus("Artwork imported. Preview unavailable.");
+        }
+        else
+        {
+            journeyThumbnailResources_[nodeId] = std::move(resource);
+            SetStatus("Main Journey artwork saved.");
+        }
+        NotifyLayoutChanged();
+    }
+
+    void RenegadeStoryFlowWorkspace::SetArtworkHidden(bool hidden)
+    {
+        const auto* card = journeyModel_.FindCard(selectedNodeId_);
+        auto* slot = FindJourneyLayout(selectedNodeId_);
+        const auto* node = model_ ? model_->FindNode(selectedNodeId_) : nullptr;
+        if (!node || node->kind != bridge::FlowNodeKind::Level ||
+            !slot || !card || card->trackIndex != 0) return;
+        slot->artworkHidden = hidden;
+        RefreshJourneyThumbnailResources();
+        NotifyLayoutChanged();
+        SetStatus(hidden ? "Artwork hidden." :
+            (journeyThumbnailResources_.count(selectedNodeId_) ?
+                "Artwork restored." : "Artwork unavailable. Choose another image."));
+    }
+
+    void RenegadeStoryFlowWorkspace::ArrangeJourney(StoryFlowJourneyTimeline::Change change)
+    {
+        const auto* node = JourneyNode(selectedNodeId_);
+        if (!node || !layout_ || !journeyModel_.Arrange(*node, change, *layout_)) return;
+        if (!RebuildJourneyProjection()) return;
+        if (!journeyModel_.FindCard(selectedNodeId_)) SelectNode({});
+        FitToContent();
+        SetStatus("Journey updated. Routes unchanged.");
+    }
+
+    const bridge::StoryFlowNodeView* RenegadeStoryFlowWorkspace::JourneyNode(
+        const bridge::StableId& id) const
+    {
+        if (!StoryFlowJourneyTimeline::IsLibraryKey(id))
+            return model_ ? model_->FindNode(id) : nullptr;
+        auto it = libraryViews_.find(id);
+        return it == libraryViews_.end() ? nullptr : &it->second;
+    }
+
+    void RenegadeStoryFlowWorkspace::SetJourneyLibrary(
+        const std::vector<bridge::ScreenLibraryEntry>& screens)
+    {
+        libraryViews_.clear();
+        for (const auto& screen : screens)
+        {
+            if (screen.documentId.empty() || !screen.available) continue;
+            const auto key = StoryFlowJourneyTimeline::LibraryKey(screen.documentId);
+            auto& item = libraryViews_[key];
+            item.kind = bridge::FlowNodeKind::Screen;
+            item.name = screen.name;
+            item.id = key;
+            item.screenDocumentId = screen.documentId;
+            item.screenPathHint = screen.pathHint;
+        }
+        // A deleted document must still be removable from a saved timeline.
+        if (!layout_) return;
+        for (const auto& pin : layout_->journeyLibraryOrder)
+        {
+            const auto key = StoryFlowJourneyTimeline::LibraryKey(pin.first);
+            if (libraryViews_.count(key)) continue;
+            auto& missing = libraryViews_[key];
+            missing.kind = bridge::FlowNodeKind::Screen;
+            missing.name = "Missing screen";
+            missing.id = key;
+            missing.screenDocumentId = pin.first;
+        }
+    }
+
+    bool RenegadeStoryFlowWorkspace::PinJourneyScreen(const bridge::ScreenLibraryEntry& entry)
+    {
+        if (!model_ || !layout_ || !entry.available || entry.documentId.empty()) return false;
+        for (const auto& node : model_->Nodes())
+            if (node.kind == bridge::FlowNodeKind::Screen && node.screenDocumentId == entry.documentId)
+                return IncludeJourneyScreen(node.id);
+
+        const auto id = StoryFlowJourneyTimeline::LibraryKey(entry.documentId);
+        const auto* screen = JourneyNode(id);
+        if (!screen) return false;
+        SetActiveView(bridge::StoryFlowViewMode::Journey);
+        if (!journeyModel_.FindCard(id))
+        {
+            if (!journeyModel_.Arrange(*screen, StoryFlowJourneyTimeline::Change::Include, *layout_) ||
+                !RebuildJourneyProjection()) return false;
+        }
+        SelectNode(id);
+        FitToContent();
+        SetStatus("Screen shown in Main Journey.");
+        return true;
+    }
+
+    bool RenegadeStoryFlowWorkspace::IncludeJourneyScreen(const bridge::StableId& nodeId)
+    {
+        const auto* node = model_ ? model_->FindNode(nodeId) : nullptr;
+        const auto* card = journeyModel_.FindCard(nodeId);
+        if (!layout_ || !card || !node || node->kind != bridge::FlowNodeKind::Screen) return false;
+        SetActiveView(bridge::StoryFlowViewMode::Journey);
+        SelectNode(nodeId);
+        if (card->trackIndex != 0) ArrangeJourney(StoryFlowJourneyTimeline::Change::Include);
+        else FitToContent();
+        const auto* placed = journeyModel_.FindCard(nodeId);
+        return placed && placed->trackIndex == 0;
+    }
     void RenegadeStoryFlowWorkspace::RememberOrActivateNodeClick(
         const bridge::StoryFlowNodeView& node,
         const XMFLOAT4& pointer)
@@ -1154,38 +1205,14 @@ namespace renegade::studio
         float maxY = std::numeric_limits<float>::lowest();
         if (layout_->activeView == bridge::StoryFlowViewMode::Journey)
         {
+            minX = minY = 0;
             for (const auto& card : journeyModel_.Cards())
             {
-                const auto* offset = FindJourneyLayout(card.nodeId);
-                const bool mainCard = card.trackIndex == 0;
-                std::size_t trackStartColumn = card.columnIndex - card.sequenceIndex;
-                const auto track = std::find_if(
-                    journeyModel_.Tracks().begin(), journeyModel_.Tracks().end(),
-                    [&](const bridge::StoryFlowJourneyTrack& item)
-                    {
-                        return item.index == card.trackIndex;
-                    });
-                if (track != journeyModel_.Tracks().end())
-                    trackStartColumn = track->startColumn;
-                const float x = (mainCard
-                    ? static_cast<float>(card.columnIndex) * JourneyColumnSpacing
-                    : std::max(JourneyBranchIndent,
-                        static_cast<float>(trackStartColumn) * JourneyColumnSpacing) +
-                        static_cast<float>(card.sequenceIndex) * JourneyBranchColumnSpacing) +
-                    (offset ? offset->offsetX : 0.0f);
-                const float y = (mainCard
-                    ? JourneyTrackTop
-                    : JourneyBranchTrackTop +
-                        static_cast<float>(card.trackIndex - 1) *
-                            JourneyBranchTrackSpacing) +
-                    (offset ? offset->offsetY : 0.0f);
-                const float cardWidth = mainCard
-                    ? JourneyCardWidth : JourneyBranchCardWidth;
-                const float cardHeight = mainCard
-                    ? JourneyCardHeight : JourneyBranchCardHeight;
-                minX = std::min(minX, x); minY = std::min(minY, y);
-                maxX = std::max(maxX, x + cardWidth);
-                maxY = std::max(maxY, y + cardHeight);
+                const auto box = JourneyCardCanvasBounds(card);
+                minX = std::min(minX, box.x);
+                minY = std::min(minY, box.y);
+                maxX = std::max(maxX, box.x + box.z);
+                maxY = std::max(maxY, box.y + box.w);
             }
         }
         else
@@ -1199,8 +1226,11 @@ namespace renegade::studio
             }
         }
         if (minX > maxX || minY > maxY) return;
+        const bool journey = layout_->activeView == bridge::StoryFlowViewMode::Journey;
+        const auto shell = ComputeJourneyShellLayout(width_ + translation.x, height_);
+        const float reserve = journey ? shell.storyOverview.height + 20.f : 0.f;
         const auto fitted = FitOverview(minX, minY, maxX, maxY,
-            GraphWidth(), height_ - HeaderHeight, 2 * Padding, MaxZoom);
+            GraphWidth(), height_ - HeaderHeight - reserve, journey ? 26.f : 2 * Padding, MaxZoom);
         auto& activeCanvas = ActiveCanvas();
         activeCanvas.zoom = fitted.zoom;
         activeCanvas.panX = fitted.panX - Padding;
@@ -1304,12 +1334,11 @@ namespace renegade::studio
         {
             const auto* card = journeyModel_.FindCard(model_->GameStartNodeId());
             if (!card) return;
-            const auto* offset = FindJourneyLayout(card->nodeId);
-            x = static_cast<float>(card->columnIndex) * JourneyColumnSpacing +
-                (offset ? offset->offsetX : 0.0f);
-            y = JourneyTrackTop + (offset ? offset->offsetY : 0.0f);
-            width = JourneyCardWidth;
-            height = JourneyCardHeight;
+            const auto box = JourneyCardCanvasBounds(*card);
+            x = box.x;
+            y = box.y;
+            width = box.z;
+            height = box.w;
         }
         else
         {
@@ -1333,6 +1362,14 @@ namespace renegade::studio
         if (const auto* card = journeyModel_.FindCard(nodeId))
             collapsedJourneyTracks_.erase(card->trackIndex);
         SelectNode(nodeId);
+        if (layout_->activeView == bridge::StoryFlowViewMode::Journey)
+        {
+            if (const auto* card = journeyModel_.FindCard(nodeId); card && card->trackIndex == 0)
+            {
+                FitToContent();
+                return;
+            }
+        }
         const auto bounds = NodeBounds(nodeId);
         const float zoom = ActiveCanvas().zoom;
         if (bounds.z <= 0 || bounds.w <= 0 || zoom <= 0) return;
@@ -1350,7 +1387,7 @@ namespace renegade::studio
     void RenegadeStoryFlowWorkspace::SelectAndFocusNode(
         const bridge::StableId& nodeId)
     {
-        if (!model_ || !layout_ || !model_->FindNode(nodeId)) return;
+        if (!model_ || !layout_ || !JourneyNode(nodeId)) return;
         hideDetached_ = false;
         if (const auto* card = journeyModel_.FindCard(nodeId))
             collapsedJourneyTracks_.erase(card->trackIndex);
@@ -1378,8 +1415,11 @@ namespace renegade::studio
             {
                 return static_cast<char>(std::tolower(character));
             });
-        for (const auto& node : model_->Nodes())
+        for (const auto& card : journeyModel_.Cards())
         {
+            const auto* candidate = JourneyNode(card.nodeId);
+            if (!candidate) continue;
+            const auto& node = *candidate;
             std::string loweredName = node.name;
             std::transform(loweredName.begin(), loweredName.end(),
                 loweredName.begin(), [](const unsigned char character)
@@ -1474,6 +1514,32 @@ namespace renegade::studio
             if (nodeActivated_ && !selectedNodeId_.empty())
                 nodeActivated_(selectedNodeId_);
         });
+        using Change = StoryFlowJourneyTimeline::Change;
+        const auto prepare = [](RenegadeButton& button, const char* text, const char* tip)
+        {
+            button.Create(text);
+            button.SetText(text);
+            button.SetRenderTextSize(11);
+            button.SetTooltip(tip);
+        };
+        prepare(journeyMembership_, "Add to Main Journey", "Change where this card appears without changing game routes.");
+        prepare(journeyEarlier_, "Earlier", "Move one place earlier in the story.");
+        prepare(journeyLater_, "Later", "Move one place later in the story.");
+        prepare(journeyArtwork_, "Add artwork", "Choose a screenshot or illustration for this card.");
+        prepare(journeyVisibility_, "Remove", "Hide or restore this image. The project copy is kept.");
+        journeyMembership_.OnClick([this](const wi::gui::EventArgs&)
+        {
+            const auto* card = journeyModel_.FindCard(selectedNodeId_);
+            if (card) ArrangeJourney(card->trackIndex == 0 ? Change::Exclude : Change::Include);
+        });
+        journeyEarlier_.OnClick([this](const wi::gui::EventArgs&) { ArrangeJourney(Change::Earlier); });
+        journeyLater_.OnClick([this](const wi::gui::EventArgs&) { ArrangeJourney(Change::Later); });
+        journeyArtwork_.OnClick([this](const wi::gui::EventArgs&) { ChooseJourneyArtwork(selectedNodeId_); });
+        journeyVisibility_.OnClick([this](const wi::gui::EventArgs&)
+        {
+            if (const auto* slot = FindJourneyLayout(selectedNodeId_))
+                SetArtworkHidden(!slot->artworkHidden);
+        });
         addJourneyActionButton_.Create("Story Flow Add Journey Action");
         addJourneyActionButton_.SetText("+ ADD ACTION");
         addJourneyActionButton_.SetRenderTextSize(11);
@@ -1564,6 +1630,11 @@ namespace renegade::studio
             static_cast<wi::gui::Widget*>(&applyNodeButton_),
             static_cast<wi::gui::Widget*>(&deleteNodeButton_),
             static_cast<wi::gui::Widget*>(&openDestinationButton_),
+                 static_cast<wi::gui::Widget*>(&journeyMembership_),
+                 static_cast<wi::gui::Widget*>(&journeyEarlier_),
+                 static_cast<wi::gui::Widget*>(&journeyLater_),
+                 static_cast<wi::gui::Widget*>(&journeyArtwork_),
+                 static_cast<wi::gui::Widget*>(&journeyVisibility_),
             static_cast<wi::gui::Widget*>(&addJourneyActionButton_),
             static_cast<wi::gui::Widget*>(&routeOutcomeInput_),
             static_cast<wi::gui::Widget*>(&routeEntryInput_),
@@ -1611,10 +1682,10 @@ namespace renegade::studio
             layout_->activeView == bridge::StoryFlowViewMode::Journey;
         const float nodeY0 = journeyView
             ? generalY + 22.0f
-            : translation.y + HeaderHeight + 232.0f;
+            : translation.y + HeaderHeight + 26.0f;
         const float routeY0 = journeyView
             ? generalY + 22.0f
-            : translation.y + 350.0f;
+            : translation.y + HeaderHeight + 26.0f;
         levelHudCombo_.SetPos(XMFLOAT2(inspectorX, nodeY0 + 77.0f));
         levelHudCombo_.SetSize(XMFLOAT2(fieldWidth, 28.0f));
         contextCycle_.SetPos(XMFLOAT2(inspectorX,nodeY0+112.0f));
@@ -1669,7 +1740,7 @@ namespace renegade::studio
         reconnectRouteButton_.SetSize(XMFLOAT2(fieldWidth * 0.52f - 3.0f, 28.0f));
         deleteRouteButton_.SetPos(XMFLOAT2(inspectorX, routeY0 + 152.0f));
         deleteRouteButton_.SetSize(XMFLOAT2(fieldWidth, 28.0f));
-        const float addY = translation.y + HeaderHeight + 356.0f;
+        const float addY = translation.y + HeaderHeight + 236.0f;
         addCompleteButton_.SetPos(XMFLOAT2(inspectorX, addY));
         addCompleteButton_.SetSize(XMFLOAT2(fieldWidth, 27.0f));
         addReturnButton_.SetPos(XMFLOAT2(inspectorX, addY + 35.0f));
@@ -1715,9 +1786,10 @@ namespace renegade::studio
         deleteNodeButton_.SetEnabled(
             nodeSelected && graphMode &&
             selectedNode->kind != bridge::FlowNodeKind::GameStart);
-        const bool activatableNode = nodeSelected &&
+        const bool libraryCard = loaded && StoryFlowJourneyTimeline::IsLibraryKey(selectedNodeId_);
+        const bool activatableNode = libraryCard || (nodeSelected &&
             (selectedNode->kind == bridge::FlowNodeKind::Level ||
-                selectedNode->kind == bridge::FlowNodeKind::Screen);
+             selectedNode->kind == bridge::FlowNodeKind::Screen));
         openDestinationButton_.SetVisible(
             activatableNode && layout_->activeView == bridge::StoryFlowViewMode::Journey);
         openDestinationButton_.SetEnabled(
@@ -1725,7 +1797,38 @@ namespace renegade::studio
         const bool journeyMode = loaded &&
             layout_->activeView == bridge::StoryFlowViewMode::Journey;
         const auto* selectedNodeView = journeyMode && model_
-            ? model_->FindNode(selectedNodeId_) : nullptr;
+            ? JourneyNode(selectedNodeId_) : nullptr;
+        const auto* story = selectedNodeView && StoryFlowJourneyTimeline::Eligible(*selectedNodeView)
+            ? journeyModel_.FindCard(selectedNodeId_) : nullptr;
+        const bool mainCard = story && story->trackIndex == 0;
+        const auto* slot = mainCard ? FindJourneyLayout(selectedNodeId_) : nullptr;
+        const bool hidden = slot && slot->artworkHidden;
+        const bool hasArt = mainCard && journeyThumbnailResources_.count(selectedNodeId_) != 0;
+        const bool canChoose = mainCard && selectedNodeView->kind == bridge::FlowNodeKind::Level &&
+            !projectRoot_.empty();
+        const float left = translation.x + GraphWidth() + 14;
+        const float width = std::max(90.f, width_ - GraphWidth() - 28.f);
+        const float row = translation.y + 163 + std::clamp(height_ * .16f, 100.f, 150.f);
+        const auto place = [&](RenegadeButton& button, float x, float y, float span, bool visible)
+        {
+            button.SetVisible(visible);
+            button.SetPos(XMFLOAT2(left + x, y));
+            button.SetSize(XMFLOAT2(std::max(1.f, span), 26));
+        };
+        const float step = width * .28f;
+        place(journeyEarlier_, 0, row, step - 4, mainCard);
+        place(journeyLater_, step, row, step - 4, mainCard);
+        journeyEarlier_.SetEnabled(mainCard && story->sequenceIndex > 0);
+        journeyLater_.SetEnabled(mainCard && story->sequenceIndex + 1 <
+            journeyModel_.Tracks().front().cardNodeIds.size());
+        const float start = mainCard ? 2 * step : 0;
+        place(journeyMembership_, start, row, width - start, story != nullptr);
+        journeyMembership_.SetText(libraryCard ? "Remove card" : (mainCard ? "To branches" : "Add to Main Journey"));
+        const float artWidth = hidden || hasArt ? width * .64f : width;
+        place(journeyArtwork_, 0, row - 35, artWidth - (hidden || hasArt ? 4 : 0), canChoose);
+        journeyArtwork_.SetText(hasArt ? "Replace artwork" : "Add artwork");
+        place(journeyVisibility_, artWidth, row - 35, width - artWidth, canChoose && (hidden || hasArt));
+        journeyVisibility_.SetText(hidden ? "Restore" : "Remove");
         const std::size_t inspectorExitCapacity = height_ < 800.0f
             ? std::size_t{3} : MaxJourneyInspectorExits;
         const std::size_t journeyExitCount = std::min<std::size_t>(
@@ -1780,6 +1883,11 @@ namespace renegade::studio
             static_cast<wi::gui::Widget*>(&applyNodeButton_),
             static_cast<wi::gui::Widget*>(&deleteNodeButton_),
             static_cast<wi::gui::Widget*>(&openDestinationButton_),
+                 static_cast<wi::gui::Widget*>(&journeyMembership_),
+                 static_cast<wi::gui::Widget*>(&journeyEarlier_),
+                 static_cast<wi::gui::Widget*>(&journeyLater_),
+                 static_cast<wi::gui::Widget*>(&journeyArtwork_),
+                 static_cast<wi::gui::Widget*>(&journeyVisibility_),
             static_cast<wi::gui::Widget*>(&addJourneyActionButton_),
             static_cast<wi::gui::Widget*>(&routeOutcomeInput_),
             static_cast<wi::gui::Widget*>(&routeEntryInput_),
@@ -1831,6 +1939,11 @@ namespace renegade::studio
             static_cast<const wi::gui::Widget*>(&applyNodeButton_),
             static_cast<const wi::gui::Widget*>(&deleteNodeButton_),
             static_cast<const wi::gui::Widget*>(&openDestinationButton_),
+                 static_cast<const wi::gui::Widget*>(&journeyMembership_),
+                 static_cast<const wi::gui::Widget*>(&journeyEarlier_),
+                 static_cast<const wi::gui::Widget*>(&journeyLater_),
+                 static_cast<const wi::gui::Widget*>(&journeyArtwork_),
+                 static_cast<const wi::gui::Widget*>(&journeyVisibility_),
             static_cast<const wi::gui::Widget*>(&addJourneyActionButton_),
             static_cast<const wi::gui::Widget*>(&routeOutcomeInput_),
             static_cast<const wi::gui::Widget*>(&routeEntryInput_),
@@ -2001,6 +2114,15 @@ namespace renegade::studio
             return;
         }
 
+        // A missing exit can be intentional in a sandbox. Flag it for review
+        // without changing runtime validity or creating an automatic route.
+        deadEnds_.clear();
+        brokenScreens_.clear();
+        for (const auto& node : model_->Nodes())
+            if (node.reachableFromStart && node.outgoingRouteIds.empty() &&
+                !AutomaticOverlay(node) && !IsTerminalKind(node.kind))
+                deadEnds_.emplace(node.id, node.name);
+
         bridge::StoryFlowRuntimeRoute runtimeRoute;
         std::string routeError;
         if (!bridge::ResolveStoryFlowRuntimeRoute(
@@ -2008,24 +2130,27 @@ namespace renegade::studio
         {
             runtimeValidationReady_ = false;
             runtimeValidationMessage_ = routeError;
-            return;
         }
 
         bridge::StoryFlowScreenReferenceService service;
         for (const auto& node : session_->Document().nodes)
         {
-            if (node.kind != bridge::FlowNodeKind::Screen)
-                continue;
+            if (node.kind != bridge::FlowNodeKind::Screen) continue;
             const auto audit = service.AuditScreenOutcomes(
                 projectRoot_, session_->ProjectId(), session_->Document(), node.id);
             if (!audit.succeeded)
             {
+                std::string reason = audit.message;
+                if (!audit.unroutedButtonActionIds.empty())
+                    reason = "Connect the button action '" + audit.unroutedButtonActionIds.front() + "' in Graph.";
+                else if (!audit.invalidRouteOutcomes.empty())
+                    reason = "This screen no longer has action '" + audit.invalidRouteOutcomes.front() + "'. Check its route.";
+                if (runtimeValidationReady_) runtimeValidationMessage_ = node.name + " - " + reason;
                 runtimeValidationReady_ = false;
-                runtimeValidationMessage_ =
-                    "Screen '" + node.name + "': " + audit.message;
-                return;
+                brokenScreens_.emplace(node.id, reason);
+                deadEnds_.erase(node.id);
             }
-            if(audit.localInventoryActionCount)runtimeValidationMessage_=audit.message;
+            if(runtimeValidationReady_ && audit.localInventoryActionCount)runtimeValidationMessage_=audit.message;
         }
     }
 
@@ -2464,14 +2589,13 @@ namespace renegade::studio
             {
                 const auto* node = model_->FindNode(card.nodeId);
                 const auto objectIt = journeyCardObjects_.find(card.nodeId);
-                if (!node ||
-                    (node->kind != bridge::FlowNodeKind::Level &&
-                        node->kind != bridge::FlowNodeKind::Screen) ||
-                    objectIt == journeyCardObjects_.end())
+                if (!node || node->kind != bridge::FlowNodeKind::Level ||
+                    objectIt == journeyCardObjects_.end() || !objectIt->second->IsVisible())
                     continue;
-                if (Contains(objectIt->second->ThumbnailButtonBounds(), pointer))
+                const auto hit = objectIt->second->ThumbnailButtonBounds();
+                if (card.trackIndex == 0 && hit.z > 0 && Contains(hit, pointer))
                 {
-                    ChooseLevelThumbnail(node->id);
+                    ChooseJourneyArtwork(node->id);
                     return;
                 }
             }
@@ -2532,13 +2656,20 @@ namespace renegade::studio
                 : "BRANCH LANE // EXPANDED");
             return;
         }
-        for (const auto& node : model_->Nodes())
+        for (const auto& item : journeyModel_.Cards())
         {
+            const auto* candidate = JourneyNode(item.nodeId);
+            if (!candidate) continue;
+            const auto& node = *candidate;
+            const auto object = journeyCardObjects_.find(node.id);
+            if (object == journeyCardObjects_.end() || !object->second->IsVisible()) continue;
             const XMFLOAT4 bounds = NodeBounds(node.id);
             if (bounds.z <= 0.0f || !Contains(bounds, pointer)) continue;
             SelectNode(node.id);
             RememberOrActivateNodeClick(node, pointer);
             if (secondsSincePreviousNodeClick_ >= 999.0f) return;
+            if (const auto* card = journeyModel_.FindCard(node.id); card && card->trackIndex == 0)
+                return;
             nodeDragging_ = true;
             draggedNodeId_ = node.id;
             nodeDragPointerAnchor_ = XMFLOAT2(pointer.x, pointer.y);
@@ -2587,27 +2718,33 @@ namespace renegade::studio
         // its native lane/card projection in this shared presentation workspace.
         if (layout_->activeView == bridge::StoryFlowViewMode::Journey)
         {
-            const float branchHeaderY =
-                CanvasToScreen(0.0f, JourneyBranchTrackTop).y - 38.0f;
-            Rect(translation.x + 18.0f, branchHeaderY,
-                std::max(1.0f, graphWidth - 36.0f), 30.0f,
-                wi::Color(13, 21, 28, 246), cmd);
-            Rect(translation.x + 18.0f, branchHeaderY,
-                std::max(1.0f, graphWidth - 36.0f), 1.0f, Border, cmd);
-            Rect(translation.x + 18.0f, branchHeaderY + 29.0f,
-                std::max(1.0f, graphWidth - 36.0f), 1.0f, Border, cmd);
-            Label("02", translation.x + 30.0f,
-                branchHeaderY + 8.0f, 9, InspectorSecondary, cmd);
-            Label("ALTERNATE BRANCHES", translation.x + 60.0f,
-                branchHeaderY + 7.0f, 10, Text, cmd);
+            ApplyScissor(canvas, JourneyCanvasScissorRect(), cmd);
+            const float branchHeaderY = CanvasToScreen(0.0f, JourneyBranchTrackTop).y;
+            const float rowGap = (JourneyBranchTrackTop - JourneyTrackTop - JourneyCardHeight)
+                * layout_->journeyCanvas.zoom;
+            if (rowGap >= 21 && journeyModel_.Tracks().size() > 1)
+                Label("BRANCHES", translation.x + 28, branchHeaderY - rowGap * .5f - 6, 11, Muted, cmd);
             for (const auto& track : journeyModel_.Tracks())
             {
                 const auto laneIt = journeyLaneObjects_.find(track.index);
                 if (laneIt != journeyLaneObjects_.end())
                     laneIt->second->Render(canvas, cmd);
             }
+            const auto origin = CanvasToScreen(0, JourneyTrackTop);
+            const float zoom = layout_->journeyCanvas.zoom;
+            if (zoom * JourneyTrackTop >= 14)
+                Label("MAIN JOURNEY", translation.x + 28, origin.y - std::min(26.f, 50 * zoom), 12, Text, cmd);
+            if (!journeyModel_.Tracks().empty() && journeyModel_.Tracks().front().cardNodeIds.empty())
+                Label("Select a level or screen below to add it to Main Journey.",
+                    translation.x + 28, origin.y + 12, 12, Muted, cmd);
             for (const auto& card : journeyModel_.Cards())
             {
+                if (card.trackIndex == 0 && card.sequenceIndex > 0 && zoom >= .4f)
+                {
+                    const auto box = JourneyCardScreenBounds(card);
+                    Label(">", box.x - (JourneyColumnSpacing - JourneyCardWidth) * zoom * .5f - 4,
+                        box.y + box.w * .5f - 8, 13, wi::Color(246, 141, 67, 255), cmd);
+                }
                 const auto objectIt = journeyCardObjects_.find(card.nodeId);
                 if (objectIt != journeyCardObjects_.end())
                     objectIt->second->Render(canvas, cmd);
@@ -2642,28 +2779,10 @@ namespace renegade::studio
                 maximumColumn = std::max(maximumColumn, card.columnIndex + 1);
             for (const auto& track : journeyModel_.Tracks())
             {
-                JourneyBranchRole role = track.mainTrack
-                    ? JourneyBranchRole::Main
-                    : (track.detached ? JourneyBranchRole::Detached
-                        : JourneyBranchRole::Custom);
-                if (!track.sourceRouteId.empty())
-                {
-                    const auto* route = FindDocumentRoute(track.sourceRouteId);
-                    if (route)
-                        role = JourneyRoleForOutcome(route->outcome, track.detached);
-                }
-                else if (track.detached && !track.cardNodeIds.empty())
-                {
-                    const auto* first = FindDocumentNode(track.cardNodeIds.front());
-                    if (first)
-                    {
-                        const JourneyBranchRole inferred =
-                            JourneyRoleForOutcome(first->name, false);
-                        if (inferred != JourneyBranchRole::Custom)
-                            role = inferred;
-                    }
-                }
-                const float y = barTop + static_cast<float>(track.index) * 10.0f;
+                const auto role = journeyModel_.TrackRole(track.index);
+                const float step = (overview.height - 39.0f) /
+                    std::max(1.0f, static_cast<float>(journeyModel_.Tracks().size()));
+                const float y = barTop + static_cast<float>(track.index) * step;
                 for (const auto& nodeId : track.cardNodeIds)
                 {
                     const auto* card = journeyModel_.FindCard(nodeId);
@@ -2673,7 +2792,7 @@ namespace renegade::studio
                             static_cast<float>(maximumColumn));
                     const float w = std::max(5.0f,
                         barWidth / static_cast<float>(maximumColumn) - 2.0f);
-                    Rect(x, y, w, 6.0f, JourneyRoleColor(role), cmd);
+                    Rect(x, y, w, std::min(6.f, step * .75f), JourneyRoleColor(role), cmd);
                 }
             }
             const float visibleFraction = std::clamp(
@@ -2695,33 +2814,68 @@ namespace renegade::studio
                 wi::Color(103, 171, 219, 220), cmd);
         }
         const float inspectorX = graphRight + 14.0f;
-        if (layout_->activeView == bridge::StoryFlowViewMode::Graph)
+        const auto* selectedView = JourneyNode(selectedNodeId_);
+        const auto* selectedCard = journeyModel_.FindCard(selectedNodeId_);
+        const bool previewingUI = layout_->activeView == bridge::StoryFlowViewMode::Journey &&
+            selectedView && selectedView->kind == bridge::FlowNodeKind::Screen &&
+            selectedCard && selectedCard->trackIndex == 0;
+        const auto* screenImage = previewingUI ? screenPreviews_.Find(selectedView->screenDocumentId) : nullptr;
+        const XMFLOAT4 screenBox(inspectorX, translation.y + 154.f,
+            std::max(1.f, inspectorWidth - 28.f), std::clamp(height_ * .16f, 100.f, 150.f));
+        const auto drawUI = [&]()
         {
-            Label("INSPECTOR", inspectorX,
-                translation.y + HeaderHeight + 14.0f, 12, Text, cmd);
+            if (screenImage && screenImage->IsValid())
+            {
+                Label("Hover to enlarge", screenBox.x + screenBox.z - 94, screenBox.y - 24,
+                    10, InspectorSecondary, cmd);
+                RenegadeStoryFlowJourneyCard::DrawScreenPreview(*screenImage, screenBox, cmd);
+            }
+            else
+                Label(screenImage ? "Screen preview unavailable" : "Loading screen preview",
+                    screenBox.x + 12, screenBox.y + 12, 12, InspectorSecondary, cmd);
+        };
+        if (layout_->activeView == bridge::StoryFlowViewMode::Journey &&
+            selectedView && StoryFlowJourneyTimeline::IsLibraryKey(selectedNodeId_))
+        {
+            const float top = translation.y + 108.f;
+            const float h = std::clamp(height_ * .16f, 100.f, 150.f);
+            Label(Shorten(selectedView->name, 32), inspectorX, top, 14, Text, cmd);
+            Label("LIBRARY SCREEN", inspectorX, top + 22, 10, InspectorSecondary, cmd);
+            drawUI();
+            Label("This card shows a screen from the library.", inspectorX,
+                top + h + 107, 11, InspectorSecondary, cmd);
+            Label("Removing it keeps the screen file.", inspectorX,
+                top + h + 125, 11, InspectorSecondary, cmd);
         }
-        if (const auto* node = FindDocumentNode(selectedNodeId_))
+        else if (const auto* node = FindDocumentNode(selectedNodeId_))
         {
             if (layout_->activeView == bridge::StoryFlowViewMode::Graph)
             {
-                Label(KindLabel(node->kind), inspectorX,
-                    translation.y + HeaderHeight + 35.0f, 10,
-                    node->kind == bridge::FlowNodeKind::GameStart
-                        ? Accent : InspectorSecondary, cmd);
-                Label("STABLE ID // " + Shorten(node->id, 30), inspectorX,
-                    translation.y + HeaderHeight + 181.0f,
-                    10, InspectorSecondary, cmd);
-                if (node->kind == bridge::FlowNodeKind::Level)
+                Label(Shorten(node->name, 22), inspectorX, translation.y + 113, 14, Text, cmd);
+                Label(KindLabel(node->kind), inspectorX, translation.y + 137, 10,
+                    node->kind == bridge::FlowNodeKind::GameStart ? Accent : InspectorSecondary, cmd);
+                Label("ID  " + Shorten(node->id, 32), inspectorX, translation.y + 159, 10, InspectorSecondary, cmd);
+                if (node->kind == bridge::FlowNodeKind::Level || node->kind == bridge::FlowNodeKind::Screen)
                 {
-                    Label("SCENE // " + Shorten(node->scenePathHint, 35), inspectorX,
-                        translation.y + HeaderHeight + 201.0f,
-                        10, InspectorSecondary, cmd);
+                    const auto& path = node->kind == bridge::FlowNodeKind::Level ? node->scenePathHint : node->screenPathHint;
+                    Label(Shorten(path, 38), inspectorX, translation.y + 179, 10, InspectorSecondary, cmd);
                 }
-                else if (node->kind == bridge::FlowNodeKind::Screen)
+                if (node->kind != bridge::FlowNodeKind::Level)
                 {
-                    Label("SCREEN // " + Shorten(node->screenPathHint, 35), inspectorX,
-                        translation.y + HeaderHeight + 201.0f,
-                        10, InspectorSecondary, cmd);
+                    const auto* view = model_->FindNode(node->id);
+                    const auto note = brokenScreens_.count(node->id) ? brokenScreens_.at(node->id) :
+                        IsTerminalKind(node->kind) ? DestinationHint(*node) :
+                        node->kind == bridge::FlowNodeKind::GameStart ?
+                            "Drag the orange Start output to the first screen or level players should see." :
+                        view && AutomaticOverlay(*view) ? DestinationHint(*node) :
+                            "Drag a button output onto empty space to choose where it leads. Zoom in to read the button names.";
+                    float lineY = translation.y + HeaderHeight + 119;
+                    for (const auto& line : WrapInspectorText(note, InspectorWrapCharacterLimit(inspectorWidth - 38, 12)))
+                    {
+                        if (lineY > translation.y + HeaderHeight + 180) break;
+                        Label(line, inspectorX, lineY, 12, InspectorSecondary, cmd);
+                        lineY += 17;
+                    }
                 }
             }
             else
@@ -2734,37 +2888,61 @@ namespace renegade::studio
                 const float previewY = inspectorTop + 46.0f;
                 const float previewHeight = std::clamp(
                     height_ * 0.16f, 100.0f, 150.0f);
+                const auto* storyCard = journeyModel_.FindCard(node->id);
+                const bool onTimeline = storyCard && storyCard->trackIndex == 0;
+                const bool showScreen = onTimeline && node->kind == bridge::FlowNodeKind::Screen;
+                const float mediaHeight = previewHeight - (onTimeline && !showScreen ? 31.f : 0.f);
                 RoundedRect(inspectorX, previewY,
                     std::max(1.0f, width_ - GraphWidth() - 28.0f),
-                    previewHeight, 5.0f, wi::Color(15, 25, 33, 255), cmd);
+                    mediaHeight, 5.0f, wi::Color(38, 39, 45, 255), cmd);
                 const auto preview = journeyThumbnailResources_.find(node->id);
-                if (preview != journeyThumbnailResources_.end())
+                if (showScreen)
+                    drawUI();
+                else if (preview != journeyThumbnailResources_.end())
                 {
                     DrawResourceCover(preview->second,
                         XMFLOAT4(inspectorX, previewY,
                             std::max(1.0f, width_ - GraphWidth() - 28.0f),
-                            previewHeight), cmd);
+                            mediaHeight), cmd);
+                }
+                else if (onTimeline && !brokenScreens_.count(node->id) && !deadEnds_.count(node->id))
+                {
+                    Label("MAIN JOURNEY", inspectorX + 12, previewY + 10, 11, Text, cmd);
+                    Label("Add a screenshot or illustration.", inspectorX + 12, previewY + 31,
+                        12, InspectorSecondary, cmd);
                 }
                 else
                 {
-                    Rect(inspectorX, previewY + previewHeight * 0.58f,
-                        std::max(1.0f, width_ - GraphWidth() - 28.0f),
-                        previewHeight * 0.42f,
-                        wi::Color(7, 16, 21, 235), cmd);
-                    Label("GOVERNED THUMBNAIL",
-                        inspectorX +
-                            std::max(1.0f, width_ - GraphWidth() - 28.0f) * 0.5f,
-                        previewY + previewHeight * 0.48f,
-                        10, InspectorSecondary, cmd);
+                    const float hintWidth = std::max(1.f, inspectorWidth - 54.f);
+                    Label("HOW IT WORKS", inspectorX + 12, previewY + 10, 11, wi::Color(255, 154, 78, 255), cmd);
+                    float lineY = previewY + 31;
+                    const auto* current = model_->FindNode(node->id);
+                    auto help = DestinationHint(*node);
+                    if (brokenScreens_.count(node->id))
+                        help = brokenScreens_.at(node->id);
+                    else if (current && !current->reachableFromStart && !AutomaticOverlay(*current))
+                        help = "Unreachable from Game Start. Connect an action to this destination in Graph.";
+                    else if (deadEnds_.count(node->id))
+                        help = "No outgoing route. If play should continue, connect an outcome in Graph or add an action below.";
+                    for (const auto& line : WrapInspectorText(help, InspectorWrapCharacterLimit(hintWidth,12)))
+                    {
+                        if (lineY + 14 > previewY + mediaHeight) break;
+                        Label(line, inspectorX + 12, lineY, 12, InspectorSecondary, cmd);
+                        lineY += 16;
+                    }
                 }
+
                 const float tabsY = previewY + previewHeight + 9.0f;
                 Rect(inspectorX, tabsY + 27.0f,
                     std::max(1.0f, width_ - GraphWidth() - 28.0f),
                     1.0f, Border, cmd);
-                Label("DESTINATION DETAILS", inspectorX + 4.0f,
-                    tabsY + 6.0f, 11, Text, cmd);
-                Rect(inspectorX + 4.0f, tabsY + 26.0f,
-                    118.0f, 2.0f, wi::Color(65, 158, 230, 255), cmd);
+                if (const auto* view = model_->FindNode(node->id);
+                    !view || !StoryFlowJourneyTimeline::Eligible(*view))
+                {
+                    Label("DESTINATION DETAILS", inspectorX + 4.0f, tabsY + 6.0f, 11, Text, cmd);
+                    Rect(inspectorX + 4.0f, tabsY + 26.0f,
+                        118.0f, 2.0f, wi::Color(246, 141, 67, 255), cmd);
+                }
                 const float generalY = tabsY + 45.0f;
                 Label("GENERAL", inspectorX, generalY, 12, Text, cmd);
                 Label("Type", inspectorX, generalY + 60.0f,
@@ -2801,7 +2979,7 @@ namespace renegade::studio
                         route->outcome, false);
                     RoundedRect(inspectorX + 2.0f, y + 7.0f,
                         8.0f, 8.0f, 4.0f, JourneyRoleColor(role), cmd);
-                    Label(Shorten(route->outcome, 14),
+                    Label(route->outcome == bridge::GameStartOutcome ? "Start" : Shorten(route->outcome, 14),
                         inspectorX + 19.0f, y + 4.0f, 10, Text, cmd);
                     Label("->", inspectorX + 111.0f, y + 4.0f,
                         10, InspectorSecondary, cmd);
@@ -2815,7 +2993,9 @@ namespace renegade::studio
                 }
                 if (count == 0)
                 {
-                    const std::string emptyState = IsTerminalKind(node->kind)
+                    const std::string emptyState = nodeView && AutomaticOverlay(*nodeView)
+                        ? "Automatic overlay. No route needed."
+                        : IsTerminalKind(node->kind)
                         ? "Terminal destination - no outgoing actions."
                         : (node->kind == bridge::FlowNodeKind::Screen &&
                             !journeyAddActionAvailable_)
@@ -2827,36 +3007,17 @@ namespace renegade::studio
                     Label(emptyState, inspectorX,
                         exitsY + 31.0f, 10, InspectorSecondary, cmd);
                 }
-                if (height_ >= 850.0f)
-                {
-                    const float notesY = exitsY +
-                        (count == 0 ? 62.0f : 34.0f +
-                            static_cast<float>(count) * 31.0f);
-                    Label("NOTES", inspectorX, notesY, 12, Text, cmd);
-                    RoundedRect(inspectorX, notesY + 18.0f,
-                        std::max(1.0f, width_ - GraphWidth() - 28.0f),
-                        58.0f, 4.0f, wi::Color(13, 21, 27, 255), cmd);
-                    Label("Production notes are not yet stored",
-                        inspectorX + 9.0f, notesY + 29.0f,
-                        10, InspectorSecondary, cmd);
-                    Label("for this destination.",
-                        inspectorX + 9.0f, notesY + 46.0f,
-                        10, InspectorSecondary, cmd);
-                }
             }
         }
         else if (layout_->activeView == bridge::StoryFlowViewMode::Graph)
         {
             if (const auto* route = FindDocumentRoute(selectedRouteId_))
             {
-                Label("ROUTE", inspectorX,
-                    translation.y + HeaderHeight + 35.0f, 12, Text, cmd);
-                Label("ID // " + Shorten(route->id, 31), inspectorX,
-                    translation.y + HeaderHeight + 235.0f,
-                    10, InspectorSecondary, cmd);
-                Label("CONDITIONS // " + std::to_string(route->conditions.size()), inspectorX,
-                    translation.y + HeaderHeight + 255.0f,
-                    10, InspectorSecondary, cmd);
+                Label("Route", inspectorX, translation.y + 113, 14, Text, cmd);
+                Label("ID  " + Shorten(route->id, 32), inspectorX,
+                    translation.y + 143, 10, InspectorSecondary, cmd);
+                Label("Conditions  " + std::to_string(route->conditions.size()), inspectorX,
+                    translation.y + 164, 10, InspectorSecondary, cmd);
             }
             else
             {
@@ -2867,7 +3028,7 @@ namespace renegade::studio
         }
         else
         {
-            Label("SELECT A JOURNEY CARD", inspectorX,
+            Label("Select a card to see what it does", inspectorX,
                 translation.y + 112.0f, 11, InspectorSecondary, cmd);
         }
         const auto* inspectedGraphNode=FindDocumentNode(selectedNodeId_);
@@ -2877,25 +3038,19 @@ namespace renegade::studio
         if(editingGraphHudEvents)
         {
             Label("HUD EVENT RULES // LEVEL CONTEXT", inspectorX,
-                translation.y+HeaderHeight+78.0f,11,Text,cmd);
+                translation.y+HeaderHeight+327.0f,11,Text,cmd);
             const auto brief=WrapInspectorText(ReadableStatus(statusMessage_),
                 InspectorWrapCharacterLimit(
                     std::max(1.0f,width_-GraphWidth()-28.0f),10));
             for(std::size_t index=0;index<std::min<std::size_t>(brief.size(),3);++index)
                 Label(brief[index],inspectorX,
-                    translation.y+HeaderHeight+100.0f+index*16.0f,
+                    translation.y+HeaderHeight+349.0f+index*16.0f,
                     10,InspectorSecondary,cmd);
         }
         if (layout_->activeView == bridge::StoryFlowViewMode::Graph && !editingGraphHudEvents)
         {
-            Label("ADD TERMINAL DESTINATION", inspectorX,
-                translation.y + HeaderHeight + 334.0f, 11, Text, cmd);
-            Label("LEVEL/SCREEN CREATION USES GOVERNED", inspectorX,
-                translation.y + HeaderHeight + 460.0f,
-                9, InspectorSecondary, cmd);
-            Label("LIFECYCLE CONTROLS", inspectorX,
-                translation.y + HeaderHeight + 477.0f,
-                9, InspectorSecondary, cmd);
+            Label("ADD AN ENDING", inspectorX,
+                translation.y + HeaderHeight + 214.0f, 11, Text, cmd);
         }
         // The lower graph inspector is mutually exclusive: either Level
         // HUD rules or terminal/validation/status. Rendering both covered
@@ -2915,10 +3070,10 @@ namespace renegade::studio
         float validationY = layout_->activeView == bridge::StoryFlowViewMode::Journey
             ? translation.y + height_ -
                 (height_ >= 850.0f ? 235.0f : 150.0f)
-            : translation.y + HeaderHeight + 498.0f;
+            : translation.y + HeaderHeight + 354.0f;
         const bool runtimeIssue = !runtimeValidationReady_;
         const std::size_t diagnosticCount =
-            model_->Diagnostics().size() + (runtimeIssue ? 1u : 0u);
+            model_->Diagnostics().size() + deadEnds_.size() + std::max<std::size_t>(runtimeIssue ? 1u : 0u, brokenScreens_.size());
         const std::size_t validationWrapLimit =
             InspectorWrapCharacterLimit(inspectorContentWidth, 11);
         std::vector<std::pair<std::string, wi::Color>> validationLines;
@@ -2927,6 +3082,12 @@ namespace renegade::studio
             for (auto& line : WrapInspectorText(
                     runtimeValidationMessage_, validationWrapLimit))
                 validationLines.emplace_back(std::move(line), Error);
+        }
+        for (const auto& node : model_->Nodes())
+        {
+            if (!deadEnds_.count(node.id)) continue;
+            validationLines.emplace_back(Shorten(node.name, 21) + " has no exit. Check in Graph.", Warning);
+            if (validationLines.size() > 4) break;
         }
         if (!model_->Diagnostics().empty())
         {
@@ -3030,6 +3191,25 @@ namespace renegade::studio
         }
         }
         ApplyScissor(canvas,scissorRect,cmd);
+        // Enlarge the same saved frame beside the Inspector without
+        // activating the screen's controls or obscuring the hover target.
+        if (IsEnabled() && screenImage && screenImage->IsValid() &&
+            Contains(screenBox, wi::input::GetPointer()))
+        {
+            const auto& desc = screenImage->GetDesc();
+            const float ratio = std::min({1.f, (graphWidth - 48.f) / desc.width,
+                (height_ - HeaderHeight - 52.f) / desc.height});
+            if (ratio > 0)
+            {
+                const float width = desc.width * ratio, height = desc.height * ratio;
+                const float left = graphRight - width - 20;
+                const float top = translation.y + HeaderHeight + 22.f;
+                RoundedRect(left - 7, top - 7, width + 14, height + 14, 7.f, Border, cmd);
+                RoundedRect(left - 6, top - 6, width + 12, height + 12, 6.f, Raised, cmd);
+                RenegadeStoryFlowJourneyCard::DrawScreenPreview(*screenImage,
+                    {left, top, width, height}, cmd);
+            }
+        }
         RenderAuthoringControls(canvas, cmd);
     }
 }

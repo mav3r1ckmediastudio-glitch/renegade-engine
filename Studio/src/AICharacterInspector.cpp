@@ -32,7 +32,7 @@ namespace renegade::studio
                 descriptor_.id = AICharacterSectionId;
                 descriptor_.title = "CHARACTER";
                 descriptor_.order = 18;
-                descriptor_.defaultExpanded = true;
+                descriptor_.defaultExpanded = false;
                 descriptor_.headerHeight = 28.0f;
                 descriptor_.spacingAfter = 6.0f;
             }

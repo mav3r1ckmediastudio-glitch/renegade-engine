@@ -31,7 +31,7 @@ namespace renegade::studio
         std::string id;
         std::string title;
         int order = 0;
-        bool defaultExpanded = true;
+        bool defaultExpanded = false;
         float headerHeight = 28.0f;
         float spacingAfter = 4.0f;
     };
@@ -130,6 +130,10 @@ namespace renegade::studio
             std::string_view sectionId,
             bool expanded);
         [[nodiscard]] bool ToggleExpanded(std::string_view sectionId);
+
+        // Transient only. Moving to a different target must not write a
+        // project preference or rely on a hand-maintained list of providers.
+        void SetAllExpanded(bool expanded);
 
         // Visible sections are returned in deterministic descriptor order.
         // Collapsed sections consume header height only. Expanded content is

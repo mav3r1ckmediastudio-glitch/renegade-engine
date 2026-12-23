@@ -47,6 +47,10 @@ namespace renegade::studio
                 buildRoot / "Runtime" / configuration / "RenegadeRuntime.exe");
         }
 
+        // Single-configuration builds put Studio and Runtime side by side.
+        if (configuration == "Studio")
+            candidates.push_back(workingDirectory.parent_path() / "Runtime" / "RenegadeRuntime.exe");
+
         for (const auto& candidate : candidates)
         {
             std::error_code pathError;

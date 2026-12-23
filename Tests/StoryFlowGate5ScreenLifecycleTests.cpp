@@ -103,6 +103,35 @@ namespace
         return result;
     }
 
+    void TestConnectedCreation(const fs::path& root)
+    {
+        StoryFlowNewScreenRequest request;
+        request.projectId = GenerateStableId();
+        request.projectRoot = root.generic_u8string();
+        fs::path flowPath;
+        Check(WriteBaseFlow(root, request.projectId, request.flow, flowPath), "create test flow");
+        request.flowPath = flowPath.generic_u8string();
+        request.screenName = "Connected";
+        request.screenPathHint = "Content/Screens/Connected.renegade-screen";
+        const FlowRoute incoming = request.flow.routes.front();
+        StoryFlowScreenLifecycleService service;
+        auto stale = incoming;
+        stale.id = GenerateStableId();
+        const auto original = ReadBytes(flowPath);
+        Check(!service.CreateConnectedScreen(request, stale).succeeded &&
+            ReadBytes(flowPath) == original && !fs::exists(root / request.screenPathHint),
+            "stale route left files or changed the Flow");
+        const auto result = service.CreateConnectedScreen(request, incoming);
+        std::string error;
+        FlowDocument committed;
+        Check(result.succeeded && ReadFlowDocument(request.flowPath, request.projectId, committed, error) &&
+            committed.routes.size() == 1 && committed.routes.front().id == incoming.id &&
+            committed.routes.front().sourceNodeId == incoming.sourceNodeId &&
+            committed.routes.front().destinationNodeId == result.screenNodeId &&
+            committed.routes.front().destinationEntry == "",
+            "new destination and route were not committed together");
+    }
+
     void TestAtomicTitleCreate(const fs::path& root)
     {
         const StableId projectId = GenerateStableId();
@@ -359,6 +388,7 @@ int main()
         fs::u8path("renegade story flow gate5a " + std::to_string(unique))
     };
 
+    TestConnectedCreation(temporary.path / "connected");
     TestAtomicTitleCreate(temporary.path / "success project");
     TestRollback(temporary.path / "rollback project");
     TestUnsafeAndConflictingDestinations(temporary.path / "conflict project");

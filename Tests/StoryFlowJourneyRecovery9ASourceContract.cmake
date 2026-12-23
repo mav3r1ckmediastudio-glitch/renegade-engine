@@ -119,11 +119,16 @@ forbid_text(project_hub_source "renegade-engine-wordmark.png" "superseded Projec
 forbid_text(studio_cmake_source "renegade-engine-wordmark.png" "superseded packaged wordmark")
 
 # Main cards are neutral rounded image surfaces with shadow. Validation is a
-# footer state mark; only selection may colour the frame blue.
+# footer state mark; only selection may colour the frame orange.
 require_text(card_source "image-led, rounded and shadowed" "approved card presentation")
-require_text(card_source "selected_ ? SelectionBlue : Border" "selection-only blue frame")
+require_text(card_source "selected_ ? SelectionOrange : Border" "selection-only orange frame")
+require_text(card_source "RenderCompact(bounds, cmd)" "compact branches at every zoom")
+require_text(card_source "wi::font::TextSize" "pixel-measured title")
+require_text(chrome_source "JourneyKeyFor(role)" "visible branch colour key")
+require_text(render_path_source "guide_.Start(" "replayable Story Flow guide")
+require_text(render_path_source "destinationComposer_.Offer(" "drop-to-connect destination chooser")
 require_text(card_source "bounds.y + 5.0f" "card drop shadow")
-require_text(card_source "image.drawRect = sourceRect" "thumbnail cover crop inside rounded card")
+require_text(card_source "image.enableDrawRect(sourceRect)" "thumbnail cover crop inside rounded card")
 forbid_text(card_source "TypeColor" "type-coloured card frames")
 
 # Alternate role colour is owned by lanes and shared with Inspector bullets.
@@ -143,7 +148,11 @@ require_text(integration_source "storyFlow.PlaceNewNodeAtViewportCentre(createdN
 require_text(workspace_source "offset->offsetX += delta.x; offset->offsetY += delta.y;" "persisted Journey placement")
 require_text(render_path_source "graphEditor_.PlaceNewNodeAtViewportCentre(nodeId);" "measured native Graph placement")
 require_text(chrome_source "zoomRequested_(0.05f + fraction * (1.18f - 0.05f))" "functional fixed zoom slider")
-require_text(workspace_source "layout_->journeyCanvas.zoom >= 0.82f," "readable detail cutoff independent of overview zoom")
+require_text(card_source "if (!mainCard_)" "separate branch presentation")
+require_text(card_source "Click to add artwork" "empty portrait artwork affordance")
+require_text(workspace_source "card.trackIndex != 0" "branch artwork exclusion")
+forbid_text(card_source "RenderBranchCard" "image-led branch cards")
+forbid_text(workspace_source "layout_->journeyCanvas.zoom >= 0.82f," "hidden overview artwork")
 require_text(workspace_source "FitOverview(minX, minY, maxX, maxY," "shared whole-content fit policy")
 require_text(chrome_source "wi::input::IsDoubleClicked()" "overview double-click recovery")
 require_text(render_path_source "fitButton_.SetVisible(active);" "persistent native Fit/Home recovery")

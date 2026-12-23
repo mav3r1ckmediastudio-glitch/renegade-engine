@@ -11,6 +11,7 @@
 #include "RenegadeStudioChrome.h"
 #include "StoryFlowTitleDraft.h"
 #include "renegade/bridge/FlowService.h"
+#include "renegade/bridge/StoryFlowAuthoringModel.h"
 #include "renegade/bridge/StoryFlowScreenLifecycleService.h"
 
 namespace renegade::studio
@@ -26,6 +27,7 @@ namespace renegade::studio
             Closed,
             Level,
             Screen,
+            Connect,
         };
 
         void Create()
@@ -80,12 +82,25 @@ namespace renegade::studio
                     destinationName_.SetValue(titleDraft_.text);
             });
 
+            destinations_.Create("Choose where this action goes");
+            // The native popup filter is an editable field with its own background.
+            destinations_.SetColor(wi::Color(49, 50, 59, 255));
+            destinations_.SetTooltip("Type to filter the list, or scroll to see more destinations.");
+            destinations_.SetRenderTextSize(13);
+            destinations_.SetMaxVisibleItemCount(8);
+            destinations_.SetVisible(false);
+            destinations_.SetEnabled(false);
+            destinations_.OnSelect([this](const wi::gui::EventArgs&)
+            {
+                if (mode_ == Mode::Connect) UpdateChoice();
+            });
             create_.Create("Story Flow Create Destination");
             create_.SetText("CREATE");
             create_.SetTooltip(
                 "Create this governed destination and add it to the current Journey.");
             create_.OnClick([this](const wi::gui::EventArgs&)
             {
+                if (mode_ == Mode::Connect) { confirm_ = true; return; }
                 const std::string name = LiveName();
                 if (mode_ == Mode::Level && createLevel_)
                     createLevel_(name);
@@ -115,8 +130,8 @@ namespace renegade::studio
             });
 
             close_.Create("Story Flow Close Add Destination");
-            close_.SetText("X");
-            close_.SetTooltip("Close Add Destination.");
+            close_.SetText("Cancel");
+            close_.SetTooltip("Cancel without changing the route.");
             close_.OnClick([this](const wi::gui::EventArgs&)
             {
                 SetMode(Mode::Closed);
@@ -144,6 +159,7 @@ namespace renegade::studio
             // Wicked renders registrations back-to-front. Register interactive
             // controls before the sheet so the sheet is behind its controls.
             gui.AddWidget(&close_);
+            gui.AddWidget(&destinations_);
             gui.AddWidget(&openSelected_);
             gui.AddWidget(&adopt_);
             gui.AddWidget(&create_);
@@ -157,6 +173,7 @@ namespace renegade::studio
         {
             if (!attached_) return;
             gui.RemoveWidget(&close_);
+            gui.RemoveWidget(&destinations_);
             gui.RemoveWidget(&openSelected_);
             gui.RemoveWidget(&adopt_);
             gui.RemoveWidget(&create_);
@@ -171,14 +188,17 @@ namespace renegade::studio
             const float workspaceTop,
             const float viewportWidth)
         {
+            anchorX_ = workspaceLeft;
+            anchorY_ = workspaceTop;
+            anchorWidth_ = viewportWidth;
             const float sheetWidth = std::clamp(viewportWidth - 36.0f, 360.0f, 520.0f);
             const float x = workspaceLeft + 18.0f;
             const float y = workspaceTop + 16.0f;
             SetPos(XMFLOAT2(x, y));
             SetSize(XMFLOAT2(sheetWidth, 154.0f));
 
-            close_.SetPos(XMFLOAT2(x + sheetWidth - 38.0f, y + 12.0f));
-            close_.SetSize(XMFLOAT2(26.0f, 24.0f));
+            close_.SetPos(XMFLOAT2(x + sheetWidth - 88.0f, y + 12.0f));
+            close_.SetSize(XMFLOAT2(72.0f, 24.0f));
 
             destinationName_.SetPos(XMFLOAT2(x + 18.0f, y + 48.0f));
             destinationName_.SetSize(XMFLOAT2(sheetWidth - 36.0f, 28.0f));
@@ -192,10 +212,94 @@ namespace renegade::studio
             adopt_.SetSize(XMFLOAT2(132.0f, 26.0f));
             openSelected_.SetPos(XMFLOAT2(x + sheetWidth - 148.0f, buttonY));
             openSelected_.SetSize(XMFLOAT2(130.0f, 26.0f));
+            if (mode_ == Mode::Connect) UpdateChoice();
+        }
+
+        struct Choice
+        {
+            bridge::FlowRoute route;
+            bridge::StableId destination;
+            bridge::FlowNodeKind kind = bridge::FlowNodeKind::GameStart;
+            std::string name;
+        };
+
+        bool Connecting() const { return mode_ == Mode::Connect; }
+
+        void Offer(const bridge::FlowRoute& route, const bridge::StoryFlowAuthoringModel& model)
+        {
+            const auto* source = model.FindNode(route.sourceNodeId);
+            if (!source) return;
+            choice_ = {};
+            choice_.route = route;
+            caption_ = source->name + "  /  " + (route.outcome == bridge::GameStartOutcome ? "Start" : route.outcome);
+            current_.clear();
+            if (auto* existing = model.FindNode(route.destinationNodeId)) current_ = existing->name;
+            destinations_.ClearItems();
+            options_.clear();
+            auto add = [this](std::string label, bridge::FlowNodeKind kind, bridge::StableId target = {})
+            {
+                destinations_.AddItem(label);
+                options_.emplace_back(kind, std::move(target));
+            };
+            using Kind = bridge::FlowNodeKind;
+            add("Choose a destination...", Kind::GameStart);
+            add("+ New screen", Kind::Screen);
+            add("+ New level", Kind::Level);
+            add("+ Ending   /   Complete game", Kind::CompleteGame);
+            add("+ Ending   /   Return to main menu", Kind::ReturnToMainMenu);
+            add("+ Ending   /   Quit game", Kind::Quit);
+            for (const auto& node : model.Nodes())
+            {
+                if (node.kind == Kind::GameStart || bridge::IsStarterPlayerHud(node) ||
+                    node.screenPathHint == "Content/Screens/Loading.renegade-screen" ||
+                    node.id == route.destinationNodeId || node.id == source->id) continue;
+                const char* prefix = node.kind == Kind::Screen ? "Screen" :
+                    node.kind == Kind::Level ? "Level" : "Ending";
+                add(std::string(prefix) + "   /   " + node.name, node.kind, node.id);
+            }
+            destinations_.SetSelectedWithoutCallback(0);
+            destinationName_.SetValue("");
+            titleDraft_ = {};
+            SetMode(Mode::Connect);
+        }
+
+        bool TakeChoice(Choice& result)
+        {
+            if (!Connecting() || !confirm_) return false;
+            confirm_ = false;
+            const int index = destinations_.GetSelected();
+            if (index < 1 || size_t(index) >= options_.size()) return false;
+            choice_.kind = options_[index].first;
+            choice_.destination = options_[index].second;
+            choice_.name = LiveName();
+            if (NeedsName() && choice_.name.find_first_not_of(" \t\r\n") == std::string::npos)
+            {
+                destinationName_.SetPlaceholder("Enter a name before creating the destination");
+                return false;
+            }
+            result = choice_;
+            SetMode(Mode::Closed);
+            return true;
         }
 
         void SetMode(const Mode mode)
         {
+            if (mode != mode_)
+            {
+                confirm_ = false;
+                destinations_.SetVisible(false);
+                destinations_.SetEnabled(false);
+                if (Connecting())
+                {
+                    choice_ = {};
+                    destinationName_.SetValue("");
+                    destinationName_.SetPlaceholder("Destination name...");
+                    create_.SetTooltip("Create this destination and add it to the Journey.");
+                    SetSize({GetSize().x, 154});
+                }
+                mode_ = mode;
+                SetLayout(anchorX_, anchorY_, anchorWidth_);
+            }
             if (mode == Mode::Screen && titleDraft_.text.empty() &&
                 titleDraft_.UseTemplate(DefaultTitle(selectedTemplate_)))
                 destinationName_.SetValue(titleDraft_.text);
@@ -216,6 +320,7 @@ namespace renegade::studio
             openSelected_.SetEnabled(active && CanOpenSelection());
             close_.SetVisible(active);
             close_.SetEnabled(active);
+            if (Connecting()) UpdateChoice();
         }
 
         void SetWorkspaceActive(const bool active)
@@ -295,10 +400,29 @@ namespace renegade::studio
                 translation.y,
                 scale.x,
                 scale.y,
-                wi::Color(14, 20, 25, 255));
+                wi::Color(36, 37, 43, 255));
             surface.blendFlag = wi::enums::BLENDMODE_ALPHA;
             wi::image::Draw(nullptr, surface, cmd);
 
+            if (Connecting())
+            {
+                auto clip = [](const std::string& value) {
+                    if (value.size() <= 46) return value;
+                    size_t end = 43;
+                    while (end && (value[end]&0xc0) == 0x80) --end;
+                    return value.substr(0, end) + "...";
+                };
+                DrawLabel(current_.empty() ? "Connect an action" : "Change destination",
+                    translation.x + 18, translation.y + 12, 16, wi::Color(255,153,75,255), cmd);
+                DrawLabel(clip(caption_), translation.x + 18, translation.y + 39,
+                    13, wi::Color(243,243,245,255), cmd);
+                DrawLabel(current_.empty() ? "No destination yet" : "Currently goes to " + clip(current_),
+                    translation.x + 18, translation.y + 59, 12, wi::Color(194,197,207,255), cmd);
+                DrawLabel(NeedsName() ? "Saves the new file and pending flow edits." :
+                    "Choose where this action leads.",
+                    translation.x + 18, translation.y + 175, 11, wi::Color(194,197,207,255), cmd);
+                return;
+            }
             DrawLabel("ADD DESTINATION", translation.x + 18.0f,
                 translation.y + 15.0f, 10, wi::Color(239, 242, 243, 255), cmd);
             DrawLabel(mode_ == Mode::Screen ? "SCREEN" : "LEVEL",
@@ -357,6 +481,39 @@ namespace renegade::studio
             wi::font::Draw(value, params, cmd);
         }
 
+        bool NeedsName() const
+        {
+            const int selected = destinations_.GetSelected();
+            return selected == 1 || selected == 2;
+        }
+        void UpdateChoice()
+        {
+            const auto p = GetPos();
+            const float width = GetSize().x;
+            SetSize({width, 208});
+            const bool active = workspaceActive_ && Connecting();
+            destinations_.SetVisible(active);
+            destinations_.SetEnabled(active);
+            destinations_.SetPos({p.x + 18, p.y + 84});
+            destinations_.SetSize({width - 36, 28});
+            destinationName_.SetVisible(active && NeedsName());
+            destinationName_.SetEnabled(active && NeedsName());
+            destinationName_.SetPos({p.x + 78, p.y + 125});
+            destinationName_.SetSize({width - 96, 28});
+            adopt_.SetVisible(false);
+            openSelected_.SetVisible(false);
+            create_.SetEnabled(active && destinations_.GetSelected() > 0);
+            create_.SetTooltip("Only the selected action will change.");
+            create_.SetText(NeedsName() ? "Create and connect" : current_.empty() ? "Connect" : "Change destination");
+            create_.SetPos({p.x + width - 177, p.y + 167});
+            create_.SetSize({159, 29});
+        }
+        float anchorX_ = 96, anchorY_ = 192, anchorWidth_ = 800;
+        bool confirm_ = false;
+        Choice choice_;
+        std::string caption_, current_;
+        RenegadeComboBox destinations_;
+        std::vector<std::pair<bridge::FlowNodeKind, bridge::StableId>> options_;
         RenegadeTextInputField destinationName_;
         RenegadeComboBox screenTemplate_;
         RenegadeButton create_;

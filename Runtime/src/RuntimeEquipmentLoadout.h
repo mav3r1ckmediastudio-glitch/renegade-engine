@@ -67,6 +67,21 @@ namespace renegade::runtime
             return result;
         }
         std::vector<ProjectileRequest> resolvedProjectiles, pendingProjectiles;
+        // Both shots use the firearm's Attack state. AlternateUse on the
+        // animation side remains AimIn, so aiming never launches a shot.
+        bool pendingAltFire = false;
+        bool WantsAlternateShot(const bridge::GameplayInputFrame& input) const noexcept {
+            return input.altFirePressed && authored && ready &&
+                std::any_of(primary.equipment.actions.begin(),primary.equipment.actions.end(),[](const auto& action){
+                    return action.action==bridge::EquipmentAction::PrimaryUse && action.animationAction=="Attack" &&
+                        !action.activeWhileHeld && !action.holdUntilRelease;
+                }) &&
+                std::any_of(resolvedProjectiles.begin(), resolvedProjectiles.end(), [](const auto& shot) {
+                    return shot.action == bridge::EquipmentAction::AlternateUse &&
+                        (shot.fireMode == bridge::EquipmentFireMode::Projectile ||
+                         shot.fireMode == bridge::EquipmentFireMode::Hitscan);
+                });
+        }
         std::vector<ProjectileRequest> TakeProjectileRequests() {
             std::vector<ProjectileRequest> result;
             result.swap(pendingProjectiles);
@@ -139,7 +154,7 @@ namespace renegade::runtime
             primary = std::move(p);
             offHand = std::move(o);
             resolvedProjectiles = std::move(resolved);
-            scheduledProjectiles.clear();projectileSequence={};
+            scheduledProjectiles.clear();projectileSequence={};pendingAltFire=false;
             ready = true;
             return true;
         }
@@ -291,7 +306,7 @@ namespace renegade::runtime
             RefreshOffHandBlockPresentation();
             if (!authored) return input;
             auto output = Route(input, equipped);
-            output.firePressed = output.reloadPressed = output.toggleEquipmentPressed = false;
+            output.firePressed = output.altFirePressed = output.reloadPressed = output.toggleEquipmentPressed = false;
             if (!ready || !std::isfinite(dt) || dt <= 0) return output;
             bool releaseOwned=false, recoveryOwned=false;
             for(const auto& c:actions.Channels())
@@ -367,7 +382,7 @@ namespace renegade::runtime
                         equipped ? "Unequip" : "Equip");
                 else if (equipped && input.reloadPressed && reloadAllowed)
                     begin(bridge::EquipmentAction::Reload, "Reload");
-                else if (equipped && (input.firePressed || queuedStrike.pending)) {
+                else if (equipped && (input.firePressed || queuedStrike.pending || WantsAlternateShot(input))) {
                     if (chargePairsAvailable && HasChargeRelease()) {
                         if(begin(bridge::EquipmentAction::Charge, "Charge")) {
                             projectileChargeSeconds=0;
@@ -378,7 +393,10 @@ namespace renegade::runtime
                             }
                         }
                     }
-                    else begin(bridge::EquipmentAction::PrimaryUse, "Attack");
+                    else if (begin(bridge::EquipmentAction::PrimaryUse, "Attack")) {
+                        // Latch only on acceptance, never from a later press during windup.
+                        pendingAltFire = WantsAlternateShot(input);
+                    }
                 }
             }
             if (!input.fireDown) actions.Release(primary.equipment.assetId, bridge::EquipmentHand::Primary);
@@ -410,8 +428,10 @@ namespace renegade::runtime
                     stagedReloadDispatched=true;
                     continue;
                 }
+                const bool alternate = event.action == bridge::EquipmentAction::PrimaryUse && pendingAltFire;
+                const auto bindingAction = alternate ? bridge::EquipmentAction::AlternateUse : event.action;
                 for (const auto& request : resolvedProjectiles)
-                    if (request.action == event.action)
+                    if (request.action == bindingAction)
                     {
                         auto snapshot=request;
                         if(event.action==bridge::EquipmentAction::Release && snapshot.projectile.fullChargeSeconds>0) {
@@ -425,6 +445,7 @@ namespace renegade::runtime
                 dispatched = true;
                 releasePresentation = event.action == bridge::EquipmentAction::Release;
                 output.firePressed = event.action == bridge::EquipmentAction::PrimaryUse;
+                output.altFirePressed = alternate;
                 output.reloadPressed = event.action == bridge::EquipmentAction::Reload;
                 output.toggleEquipmentPressed = event.action == bridge::EquipmentAction::Equip ||
                     event.action == bridge::EquipmentAction::Unequip;

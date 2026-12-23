@@ -3,6 +3,7 @@
 #include "renegade/bridge/ScreenCreatorResourceService.h"
 #include "StudioApplication.h"
 #include "ZoneScriptEditor.h"
+#include "ProjectScriptEditor.h"
 #include "renegade/bridge/WorldNavigationService.h"
 #include "renegade/bridge/ScriptLibraryService.h"
 #include <algorithm>
@@ -12,6 +13,27 @@ using namespace DirectX;
 
 namespace renegade::studio
 {
+    static ZoneScriptEditor& ProjectEditor()
+    {
+        static ZoneScriptEditor editor;
+        return editor;
+    }
+
+    bool OpenAttachedScript(const bridge::StableId& id, std::function<void()> refresh, std::string& error)
+    {
+        auto* session = bridge::StudioSession::Current();
+        if (!session || !session->Projects().HasProject() || !session->Scripts().Document()) return false;
+        const auto* attachment = bridge::FindScriptAttachment(*session->Scripts().Document(), id);
+        if (!attachment) { error = "This attachment is no longer available."; return false; }
+        const auto root = session->Projects().CurrentProject().rootPath;
+        auto changed = [session,root,refresh = std::move(refresh)] {
+            if (bridge::StudioSession::Current() == session && session->Projects().HasProject() &&
+                session->Projects().CurrentProject().rootPath == root && refresh)
+                refresh();
+        };
+        return ProjectEditor().Open(GetActiveWindow(),root,*attachment,{},std::move(changed),error,false);
+    }
+
     namespace zones = bridge::zones;
     namespace
     {
@@ -211,7 +233,7 @@ namespace renegade::studio
         auto* attachment = bridge::FindScriptAttachment(*scripts.Document(),instance);
         if (!attachment) return;
         RefreshStatus();
-        static ZoneScriptEditor editor;
+        auto& editor = ProjectEditor();
         if (!editor.Open(GetActiveWindow(),root,*attachment,zone,[this] { QueueInspectorRefresh(); },error)) fail();
     }
 

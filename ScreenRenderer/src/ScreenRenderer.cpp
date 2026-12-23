@@ -1,4 +1,5 @@
 #include <set>
+#include "renegade/bridge/ScreenPackArtwork.h"
 #include "renegade/bridge/WorldNavigationService.h"
 #include <fstream>
 #include <random>
@@ -123,6 +124,37 @@ namespace
         wi::image::Draw(texture, params, cmd);
     }
 
+    struct PackFrame
+    {
+        wi::Resource high;
+        renegade::bridge::ScreenPackArtwork art;
+    };
+
+    void DrawPackImage(const wi::Resource& image,const PackFrame& frame,
+        const renegade::bridge::ScreenRect& rect,float logicalScale,float dpi,
+        wi::Color colour,wi::graphics::CommandList cmd)
+    {
+        using renegade::bridge::ScreenSliceAxis;
+        const auto& base=image.GetTexture().GetDesc();
+        const bool hd=frame.high.IsValid() && (rect.width*dpi>base.width || rect.height*dpi>base.height);
+        const auto& texture=hd?frame.high.GetTexture():image.GetTexture();
+        const auto& e=frame.art.edges;
+        const auto& d=texture.GetDesc();
+        const float density=hd?2.f:1.f;
+        const auto u=ScreenSliceAxis(float(d.width),e[0]*density,e[2]*density);
+        const auto v=ScreenSliceAxis(float(d.height),e[1]*density,e[3]*density);
+        const auto x=ScreenSliceAxis(rect.width,e[0]*logicalScale,e[2]*logicalScale);
+        const auto y=ScreenSliceAxis(rect.height,e[1]*logicalScale,e[3]*logicalScale);
+        for (int j=0;j<3;++j) for (int i=0;i<3;++i)
+        {
+            if (x[i]>=x[i+1] || y[j]>=y[j+1] || u[i]>=u[i+1] || v[j]>=v[j+1]) continue;
+            wi::image::Params params(rect.x+x[i],rect.y+y[j],x[i+1]-x[i],y[j+1]-y[j],colour);
+            params.enableDrawRect({u[i],v[j],u[i+1]-u[i],v[j+1]-v[j]});
+            params.blendFlag=wi::enums::BLENDMODE_ALPHA;
+            wi::image::Draw(&texture,params,cmd);
+        }
+    }
+
     // Keep native text editing, caret, selection and clipboard mechanics while
     // Renegade supplies the exact authored text/background appearance.
     class ScreenEditableText final : public wi::gui::TextInputField
@@ -152,6 +184,12 @@ namespace
     public:
         renegade::bridge::ScreenWidget authored;
         std::unordered_map<ScreenInteractionState, wi::Resource> resources;
+        std::unordered_map<ScreenInteractionState,PackFrame> pack;
+        wi::Resource selectedArtwork;
+        PackFrame selectedFrame;
+        std::string soundRoot, hoverSound, pressSound;
+        renegade::bridge::ScreenClickSounds::Key soundKey;
+        bool hovering=false;
         const wi::graphics::Texture* cameraTexture=nullptr;
         wi::Resource videoResource;
         wi::video::VideoInstance videoInstance;
@@ -309,7 +347,25 @@ namespace
             if(dt<=0){wi::gui::Widget::Update(canvas,dt);return;}
             consumedText=false;
             if(authored.kind!=renegade::bridge::ScreenWidgetKind::TextInput)
-            {wi::gui::Button::Update(canvas,dt);return;}
+            {
+                wi::gui::Button::Update(canvas,dt);
+                if (!hoverSound.empty())
+                {
+                    const bool over=IsEnabled() && IsVisible() &&
+                        (GetState()==wi::gui::FOCUS || GetState()==wi::gui::ACTIVE);
+                    if (!hovering && over && GetState()==wi::gui::FOCUS)
+                    {
+                        std::string error;
+                        const auto& overrides=renegade::bridge::ProjectClickSounds(soundRoot).buttons;
+                        const auto setting=overrides.find(soundKey);
+                        if ((setting==overrides.end() || !setting->second.empty()) &&
+                            !renegade::bridge::PlayScreenClick(soundRoot,hoverSound,error))
+                            wi::backlog::post(error,wi::backlog::LogLevel::Warning);
+                    }
+                    hovering=over;
+                }
+                return;
+            }
             wi::gui::Widget::Update(canvas,dt);
             const bool before=input.GetState()==wi::gui::ACTIVE;
             if(before)
@@ -385,7 +441,7 @@ namespace
             // Deactivate means click-release in native Button mechanics.
             // Dormant instances cancel the gesture without emitting an action.
             if(authored.kind==renegade::bridge::ScreenWidgetKind::TextInput)input.Deactivate();consumedText=false;
-            state=wi::gui::IDLE;priority_change=false;keyboardFocused=false;
+            state=wi::gui::IDLE;priority_change=false;keyboardFocused=false;hovering=false;
         }
 
         ScreenInteractionState Interaction() const noexcept
@@ -444,6 +500,16 @@ namespace
             const wi::Resource* image = (accessibility.contrast!=0 &&
                 authored.kind!=renegade::bridge::ScreenWidgetKind::Image) || resource == resources.end() ?
                 nullptr : &resource->second;
+            const auto variant=pack.find(interaction);
+            const auto* frame=variant==pack.end()?nullptr:&variant->second;
+            // Selection belongs to persistent controls, never to a momentary button click.
+            if (image && selectedArtwork.IsValid() && authored.kind==renegade::bridge::ScreenWidgetKind::Toggle &&
+                std::get<bool>(authored.control.value) && !keyboardFocused &&
+                (interaction==ScreenInteractionState::Normal || interaction==ScreenInteractionState::Hover))
+            {
+                image=&selectedArtwork;
+                frame=&selectedFrame;
+            }
             const auto surfaceColor = previewColour.value_or(image != nullptr && image->IsValid() ?
                 visual.imageTint : visual.background);
             renegade::bridge::ScreenRect imageRect{
@@ -464,6 +530,9 @@ namespace
                     params.blendFlag=wi::enums::BLENDMODE_ADDITIVE;
                 wi::image::Draw(mediaTexture,params,cmd);
             }
+            else if (frame && image && image->IsValid() && !authored.video)
+                DrawPackImage(*image,*frame,imageRect,geometryScale,canvas.GetDPIScaling(),
+                    ToWickedColor(surfaceColor,style.opacity),cmd);
             else if (!authored.video || hideVideoForCameraOverride || transparency==renegade::bridge::VideoTransparency::Opaque) DrawSurface(image,imageRect.x,imageRect.y,imageRect.width,imageRect.height,
                 std::max(0.0f,radius-border),ToWickedColor(surfaceColor,style.opacity),cmd);
 
@@ -1106,6 +1175,22 @@ namespace renegade::screen
         ActivateSink activateSink,
         std::string& error, ControlSink controlSink,DragSink dragSink)
     {
+        return LoadResources(authoredDocument,projectRoot,renderPath,std::move(activateSink),
+            error,std::move(controlSink),std::move(dragSink),nullptr);
+    }
+
+    bool ScreenRenderer::LoadPackPreview(const bridge::ScreenDocument& doc,
+        const std::string& root,wi::RenderPath2D& path,
+        const std::unordered_map<std::string,std::string>& files,std::string& error)
+    {
+        return LoadResources(doc,root,path,{},error,{},{},&files);
+    }
+
+    bool ScreenRenderer::LoadResources(const bridge::ScreenDocument& authoredDocument,
+        const std::string& projectRoot,wi::RenderPath2D& renderPath,
+        ActivateSink activateSink,std::string& error,ControlSink controlSink,DragSink dragSink,
+        const std::unordered_map<std::string,std::string>* files)
+    {
         bridge::ScreenDocument document;
         if(!bridge::ResolveScreenTheme(projectRoot,authoredDocument,document,error))return false;
         Reset(renderPath);
@@ -1126,7 +1211,7 @@ namespace renegade::screen
         // preview reload, then share the retained Wicked resource handles.
         std::unordered_map<std::string, wi::Resource> resourceCache;
         resourceCache.reserve(32);
-        const auto loadResource = [&projectRoot, &error, &resourceCache](
+        const auto loadResource = [&projectRoot, &error, &resourceCache, files](
             const std::string& resourcePath, wi::Resource& resource)
         {
             if (resourcePath.empty()) return true;
@@ -1136,7 +1221,8 @@ namespace renegade::screen
                 return true;
             }
             std::string resolved;
-            if (!bridge::ResolveScreenResourcePath(
+            if (files && files->count(resourcePath)) resolved=files->at(resourcePath);
+            else if (!bridge::ResolveScreenResourcePath(
                     projectRoot, resourcePath, resolved, error))
                 return false;
             resource = wi::resourcemanager::Load(resolved);
@@ -1207,6 +1293,31 @@ namespace renegade::screen
                     Reset(renderPath);
                     return false;
                 }
+                bridge::ScreenPackArtwork art;
+                if (bridge::ScreenPackArtwork::Parse(path,art))
+                {
+                    auto& frame=surface->pack[interaction];
+                    frame.art=art;
+                    if (!loadResource(bridge::ScreenPackArtwork::High(path),frame.high))
+                    { Reset(renderPath); return false; }
+                    if (interaction==ScreenInteractionState::Normal && art.button)
+                    {
+                        if (widget.kind==bridge::ScreenWidgetKind::Toggle)
+                        {
+                            surface->selectedFrame.art=art;
+                            if (!loadResource(art.Texture("selected"),surface->selectedArtwork) ||
+                                !loadResource(art.Texture("selected",true),surface->selectedFrame.high))
+                            { Reset(renderPath);return false; }
+                        }
+                        if (!files)
+                        {
+                            surface->soundRoot=projectRoot;
+                            surface->soundKey={document.envelope.documentId,widget.id};
+                            surface->pressSound=art.folder+"button_press.wav";
+                            surface->hoverSound=art.folder+"hover.wav";
+                        }
+                    }
+                }
                 surface->resources.emplace(interaction, std::move(resource));
             }
 
@@ -1244,7 +1355,9 @@ namespace renegade::screen
             {
                 const auto id=widget.id;auto* rawSurface=surface.get();
                 surface->changeControl=[this,id](const bridge::GameplayAttributeValue& value){
-                    return IsWidgetInteractive(id)&&impl_->controlSink&&impl_->controlSink(id,value);
+                    if (!IsWidgetInteractive(id) || !impl_->controlSink || !impl_->controlSink(id,value)) return false;
+                    if (std::holds_alternative<bool>(value)) PlayButtonClick(id);
+                    return true;
                 };
                 if(widget.kind==bridge::ScreenWidgetKind::TextInput)
                 {
@@ -1527,10 +1640,16 @@ namespace renegade::screen
     void ScreenRenderer::PlayButtonClick(const bridge::StableId& id)
     {
         const auto found=impl_->byId.find(id);
-        if(found==impl_->byId.end() || found->second->authored.kind!=bridge::ScreenWidgetKind::Button) return;
+        if(found==impl_->byId.end()) return;
+        const auto kind=found->second->authored.kind;
+        if (kind!=bridge::ScreenWidgetKind::Button &&
+            !(kind==bridge::ScreenWidgetKind::Toggle && !found->second->pressSound.empty())) return;
         const auto& sounds=bridge::ProjectClickSounds(impl_->projectRoot);
         std::string error;
-        if(!bridge::PlayScreenClick(impl_->projectRoot,sounds.Resolve({impl_->document.envelope.documentId,id}),error))
+        const bridge::ScreenClickSounds::Key key{impl_->document.envelope.documentId,id};
+        const auto clip=sounds.buttons.count(key) || !sounds.projectDefault.empty() ?
+            sounds.Resolve(key) : found->second->pressSound;
+        if(!bridge::PlayScreenClick(impl_->projectRoot,clip,error))
             wi::backlog::post("UI click sound: "+error,wi::backlog::LogLevel::Warning);
     }
 

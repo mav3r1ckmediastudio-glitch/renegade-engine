@@ -136,6 +136,31 @@ int main()
         return Fail(temporary.path, "authoring session did not open cleanly");
     }
 
+    // Empty-space drop: redirect an output to a new ending atomically.
+    StableId endId;
+    if (!session.ConnectDestination(completeRoute, endId, FlowNodeKind::Quit, error) ||
+        endId.empty() || session.UndoCount() != 1 ||
+        !FindRoute(session.Document(), completeRoute.id) ||
+        FindRoute(session.Document(), completeRoute.id)->destinationNodeId != endId)
+        return Fail(temporary.path, "connected ending lost route identity");
+    StableId staleId;
+    if (session.ConnectDestination(completeRoute, staleId, FlowNodeKind::CompleteGame, error) ||
+        !staleId.empty() || session.UndoCount() != 1)
+        return Fail(temporary.path, "stale destination offer replaced a changed route");
+    if (!session.Undo(error) || session.IsDirty() || FindNode(session.Document(),endId) ||
+        !session.Redo(error) || !FindNode(session.Document(),endId) || !session.Undo(error))
+        return Fail(temporary.path, "ending and route must undo together");
+    FlowRoute extra;
+    extra.sourceNodeId = levelId;
+    extra.outcome = "finish_bonus";
+    StableId target = completeId;
+    if (!session.ConnectDestination(extra, target, FlowNodeKind::GameStart, error) ||
+        session.Document().routes.size() != 3 || !session.Undo(error))
+        return Fail(temporary.path, "could not connect an existing ending");
+    target = startId;
+    if (session.ConnectDestination(extra, target, FlowNodeKind::GameStart, error) || session.IsDirty())
+        return Fail(temporary.path, "Game Start accepted an incoming wire");
+
     if (!session.RenameNode(levelId, "Level Prime", error) ||
         !session.IsDirty() || !session.CanUndo() ||
         FindNode(session.Document(), levelId) == nullptr ||

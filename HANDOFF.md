@@ -1,3 +1,960 @@
+# PR 216 terrain and offline help checks (22 December 2026)
+
+Studio Debug job `158042598257` at `18de77c50d0a0fb1d7a751b6480f6b7c4710c2c0`
+failed two maximum-terrain GPU checks and three assistant checks.
+
+- `1c2b4fe1302ecd268f8e338635044459c1931290` changes
+  `EngineBridge/src/VegetationService.cpp`, `Tests/GrassPaletteProof.h` and
+  `Tests/RiverTerrainFollowProof.cpp`. The stock grass scene embeds a DDS.
+  External-reference saves lost the image and retained a missing file path.
+  New stock grass uses the shipped PNG before copying materials. Older stock
+  references recover even when an empty handle survives. Tests cover missing
+  and resolved textures, project names and the initial on-disk texture.
+  The GPU check now prints the failed slot and path.
+- `644d5644088db805924d9f49463d0991e2b924d6` changes
+  `Tools/assistant_knowledge/{creator_topics,facts,grass_brush_guide,workflows}.json`
+  and `Tests/assistant_knowledge/{readiness_questions,readiness_answer_terms}.json`.
+  It adds eight creator answers and matching questions, updates grass selection
+  and river labels, and refreshes evidence against the Studio source.
+
+Local Windows x64 checks used incremental MSVC Release builds with existing
+engine objects, staged stock content, DX12 on an RTX 4070 Ti and
+`RENEGADE_HOSTED_HEADLESS_GRAPHICS=1`. The original loader failed the new
+grass check. Both earlier failing scenes reopened with the corrected loader.
+
+- `terrain-test.exe` (RenegadeTerrainTests) passed terrain and Jolt contact.
+- `cmake -DRENEGADE_RIVER_PROOF=<exe> -DRENEGADE_RIVER_OUTPUT_ROOT=<fresh-dir> -DRENEGADE_RIVER_MODE=<mode> [fixture options] -P Tests/RunRiverDefaultRecovery.cmake`
+  passed `grass-palette`, `maximum-expanded-first` and `maximum-linked-first`.
+  For each maximum mode, pass a separate `-DRENEGADE_MAXIMUM_FIXTURE=<file>`
+  and reuse it for `maximum-render` with `-DRENEGADE_TERRAIN_PREVIEW_CHECKPOINT=-2`
+  and `1` respectively. Both passed with 1,089 chunks and 4,356 bindings over
+  three preview rebuilds. The original scene and executable hash checks remain enabled.
+- `python Tests/AssistantRiverKnowledgeTests.py --repo . --db <scratch-db>`,
+  `python Tests/AssistantPackagedKnowledgeTests.py --repo . --output <scratch-dir>`
+  and `python Tests/AssistantWorkflowSuite.py --repo . --output <other-scratch-dir>`
+  passed, including 108 workflow suite tests.
+- `git diff --check` passed. No CI timeout or workflow changes.
+
+Next, confirm all four GitHub jobs on the pushed PR head, particularly both
+maximum GPU checks under hosted WARP. Full clean CI and independent release
+verification remain pending. This documentation commit only changes `HANDOFF.md`.
+
+# Studio workflow update for review (22 December 2026)
+
+Review candidate `8039633c51ea4a46320a058b3b2711c48da9b9f5` includes the complete
+Studio, editor systems and weapon work from 20 to 22 December. Its base is
+`bd25930e5f9888f342952a7166a7a637c8ccde14`. This follow-up changes only
+`HANDOFF.md`. The 43 review commits retain the original order. Private fixture
+names have been generalised and commit references in the notes point to
+their review counterparts. Historical local checks used the corresponding
+local sources. No project scenes, private assets or QA executables are included.
+
+## Scope and review checks
+
+- Run `git diff --name-status bd25930..8039633` for the complete list of 184
+  files across Studio, EngineBridge, Runtime, ScreenRenderer, tests, particle
+  assets, build and packaging tools, and documentation.
+- `git diff --check bd25930..8039633` passed. For all 43 pairs,
+  `git diff --name-only <local-revision> <review-revision>` showed differences
+  only within this handoff, `docs/ARCHITECTURE.md`, `docs/FEATURE_MATRIX.csv`
+  and `docs/Renegade-Scene-Save-Issue.md`. All other tracked files, including
+  the engine pins, matched. The CSV has 116 distinct feature IDs and 16
+  fields per row.
+- Exported `git archive --format=tar 8039633` and supplied the two shader
+  inputs for the sky checks from Wicked Engine at the pinned `82557d4`.
+  Ran `cmake -DRENEGADE_SOURCE_DIR=<export> -P <contract>` for every
+  `Tests/*SourceContract.cmake` in that export. All 62 passed.
+- `cmake -DRENEGADE_PARTICLE_ROOT=<studio>/Content/Particles -P cmake/VerifyParticleStarters.cmake`
+  verified eight starter effects and 62 files in the local Studio staging area.
+- Ran the existing Windows binaries `Phase6Gate2InputTests.exe`,
+  `EquipmentAssetTests.exe`, `InventoryUiInputPolicyTests.exe`,
+  `RuntimeProjectileSessionTests.exe`, `FirstPersonAssemblySettingsTests.exe`,
+  `RenegadeStudioUiPolicyTests.exe` and `RenegadeEditorPointLookupFocusedTests.exe`
+  with isolated application settings. All seven exited 0.
+
+## Outstanding review
+
+Check clean Windows x64 builds and independent verification on the PR head.
+Exercise scene save and reload on disposable copies, weapon import through
+live play with both triggers and a shared magazine, and the packaged starter
+libraries. Existing local evidence and limitations follow. Character scaling,
+retargeting and patrol behaviour remain separate issues. No character
+workflow fix or release sign-off is claimed here.
+
+# Weapon Editor shot setup (22 December 2026)
+
+Implementation `ab6f29b794e4f433b537416d15e85d84658ba684` on `feature/weapon-shot-setup` follows
+`cef2c5467f7dcbf0d2559a59b4ff0ace6f180ae8`. This handoff is a separate documentation commit.
+The usual source drive was unavailable. A new local worktree starts at the
+last guided import handoff. No push, packaged build replacement, owner
+game edit or Wicked change.
+
+## Creator workflow
+
+Open a fitted firearm and use **Firing & effects**. Choose Primary or
+Alt fire. Place or move the firepoint on the barrel, choose the muzzle
+flash and firing sound, select or create a projectile and click **Test shot**.
+The viewport returns to the fitted camera after placement. The preview
+checks animation, flashes, audio and the shot path. **Equip & test**
+checks actual gameplay and impacts. Save the level to keep its loadout.
+
+Advanced retains precise timing, damage, range, trigger and barrel controls
+and access to the full FX editor. Flash style and default sound are shared.
+Timed sounds take priority and the quick sound control edits only the first
+such cue. The aimed animation has its own flash cues. The new optional
+`muzzleFlashPreview.onlyFiredBarrels` matches firing flashes to scheduled
+launches. Legacy files keep all animation cues until an explicit choice
+or quick setup edit. See the player fire section in the weapon guide.
+
+## Implementation files
+
+- `Runtime/src/RuntimeApplication.cpp`
+- `Runtime/src/RuntimeWeaponEffects.h`
+- `Studio/src/WeaponEditor/CleanUI.h`
+- `Studio/src/WeaponEditor/FiringPanel.h`
+- `Studio/src/WeaponEditor/MuzzleFlash.h`
+- `Studio/src/WeaponEditor/ShotSetup.h`
+- `Studio/src/WeaponEditor/UpdateWeapon.inc`
+- `Studio/src/WeaponEditor/WeaponMarkers.h`
+- `Studio/src/WeaponEditor/WeaponPublish.inc`
+- `Studio/src/WeaponEditor/WeaponSetupGuide.h`
+- `Studio/src/WeaponEditor/WeaponWorkspace.cpp`
+- `docs/ARCHITECTURE.md`
+- `docs/FEATURE_MATRIX.csv`
+- `docs/NPC_WEAPON_LOOT_AND_GIBS.md`
+
+## Local verification
+
+Windows x64 DX12, incremental Release using the existing stock assets.
+Commands are relative to the private QuillQA folder except where specified.
+Harnesses, instrumented executables, assets and disposable copies of the
+sample level stay outside source control.
+
+- `.\make.cmd shotrelease Studio\RenegadeStudio.exe` and `.\make.cmd routed Runtime\RenegadeRuntime.exe` returned 0. Existing SupportGrip conversion and Runtime ignored-result warnings remain.
+- `.\make.cmd shotcheck Studio\ShotCheck.exe` and `.\make.cmd routeprobe Runtime\RoutePlayer.exe` built the instrumented test binaries successfully.
+- `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\shotverify.ps1` passed gameplay input persistence, equipment, inventory UI, runtime projectile session, first-person assembly, Studio UI policy, EditorPointLookupWorkProbe and 62/62 contracts.
+- `RenegadeStudio.exe dx12 startup-smoke` from the Studio output directory exited 0 with isolated settings.
+- With `GUN=10000` and `NO_POINT=1`, `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\shotrun.ps1 ShotA ShotSandbox 252 1296 759 no` began with no firepoint. The test clicked a barrel, chose a flash and WAV, created a round, tested a shot, opened Advanced and returned. Visual checks at 1280 x 720 included idle, placement and firing. ShotGuide used a separate FBX, selected hands, placed markers, fitted the weapon and reached the Equip & test step. ShotTimed preserved two sound timings through an edit, checked Undo/Redo, cancelled placement and played sound with no flash.
+- ShotFinal saved an equipped weapon. ShotCheckSaved reopened its point, stock flash, Pulse.wav and test round. Across 15 sampled poses the animated flash matched the moving socket after the recoil correction. `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\easeplay.ps1 ShotFinal` accepted two launches of the selected asset, spent two rounds from 15 and reloaded to 15.
+- With `GUN=10000`, `SECOND_POINT=1` and `SAVE_ROUTE=1`, `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\shotrun.ps1 Route1 ShotPair 252 1296 759 no` added the second muzzle in Alt fire. It suppressed the other barrel's flash, then saved both Fire cues. With `GUN=10000` and `PAIR=1`, `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\shotrun.ps1 RoutePair ShotPair 252 1296 759 no` reopened and exercised primary, alternate, alternating and paired shots. Flash positions followed the selected barrels.
+- `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\routeplay.ps1 ShotPair` exited 0 after 1100 frames. Aimed alternate fire launched from Muzzle 2 without a flash when only Fire had cues. A separate disposable copy added both ADS Fire cues to its setup file. `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\routeplay.ps1 ShotAimed` exited 0 after 1100 frames. Frames 60, 445 and 615 logged matching launch and flash names Muzzle 1, Muzzle 2 and Muzzle 1. Ammo moved from 15 to 12. `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\prod.ps1 ShotPair` ran the regular player for 240 frames and exited 0.
+- `git diff --cached --check` passed before the implementation commit.
+
+## Limits and next task
+
+Desktop automation drove native controls with synthetic pointer input,
+programmatic combo selections and supplied dialog responses. Audio was
+verified through playback state only. The WAV test does not cover every
+OGG codec. The prior custom-rig limitations below still apply. The local
+build used existing dependencies. No clean CI build, independent usability
+review or release sign-off. Review the exact implementation commit with
+`docs/VERIFICATION_CHECKLIST.md`. Have a new creator test a custom model,
+listen to SFX, compare regular and aimed shots, and check in-level impacts
+and existing multi-barrel setups before integrating with the main UI branch.
+
+# Guided weapon import and player testing (22 December 2026)
+
+Implementation `2aafd7d2664a00c029b178b8ae7f2a78eea15f34` on `feature/studio-ui-refresh-20261220`
+follows `1d1a348fff1f0ce927875baaecdc42c11786578d`. This follow-up
+changes HANDOFF.md only. Local work only. No push, alpha replacement,
+owner project modification or Wicked change.
+
+## Creator workflow
+
+Use Weapon Editor > Import a weapon model and choose hands. The included
+sets fit a separate model using a starting pose and an estimate for
+obvious unit mismatches. The six-step pistol guide covers grip, optional
+support, optional muzzle, fit, firing and Equip & test. Save the level
+after testing to keep the loadout. Independent draft saves, named project
+reopen, portable copies, manual marker placement, animation mapping and
+fine controls remain accessible. Guide me replays the tour. See
+docs/NPC_WEAPON_LOOT_AND_GIBS.md.
+
+## Files changed by the implementation
+
+- `Studio/src/StudioApplication.cpp`
+- `Studio/src/StudioTestGame.cpp`
+- `Studio/src/WeaponEditor/CleanUI.h`
+- `Studio/src/WeaponEditor/EditorHelp.h`
+- `Studio/src/WeaponEditor/FiringPanel.h`
+- `Studio/src/WeaponEditor/MuzzleFlash.h`
+- `Studio/src/WeaponEditor/UpdateWeapon.inc`
+- `Studio/src/WeaponEditor/WeaponMarkers.h`
+- `Studio/src/WeaponEditor/WeaponPublish.inc`
+- `Studio/src/WeaponEditor/WeaponSetupGuide.h`
+- `Studio/src/WeaponEditor/WeaponWorkspace.cpp`
+- `Studio/src/WeaponEditor/WeaponWorkspace.h`
+- `Studio/src/WeaponEditor/WorkspaceSession.inc`
+- `docs/ARCHITECTURE.md`
+- `docs/FEATURE_MATRIX.csv`
+- `docs/NPC_WEAPON_LOOT_AND_GIBS.md`
+
+## Local Windows x64 DX12 verification
+
+Incremental Release build with the private stock content and the isolated
+Ninja build tree on DESIGN. Commands below are relative to the local
+QuillQA harness unless specified otherwise. QA instrumentation, fixtures
+and licensed assets are outside the repository.
+
+- `make.cmd stock Studio\\RenegadeStudio.exe Runtime\\RenegadeRuntime.exe suite Studio\\RenegadeStudioUiPolicyTests.exe` returned 0. Existing SupportGrip numeric conversion warnings remain.
+- `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\\check.ps1` passed input persistence, equipment, inventory UI, runtime projectile and assembly settings tests, Studio UI policy, EditorPointLookupWorkProbe and 62/62 contracts.
+- From the Studio output folder `RenegadeStudio.exe dx12 startup-smoke` exited 0.
+- `python qa.py EaseFinal`, `python easeqa.py`, `make.cmd qa Studio\\QuillCheck.exe`, then `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\\run.ps1 finalwalk EaseFinal 1150 1296 759 no` ran a private copy of a separate FBX through the editor. The harness supplies a filename and confirmation responses, drives native widgets with simulated pen input, and records the actual scene. The missed grip retry, marker, suggested scale, hand fit, forward muzzle and shot preview were exercised. The requested and equipped IDs matched. Undo cleared the assignment and Redo restored it. The real Test Game snapshot launched the normal Runtime for 180 measured frames. The Studio process exited 0. A trailing optional log read in the outer diagnostic wrapper returned 1 when the error file was absent.
+- `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\\easeplay.ps1 Ease03` loaded a serialized level with no equipment override. Runtime input traces showed two accepted hitscan requests at damage 10, ammo 15 to 14 to 13, then 15 after reload. `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\\prod.ps1 Ease03` ran the same equipped scene with the unmodified Runtime for 240 frames and exited 0.
+- The 1280 x 720 runs named01 and draft01 saved and reopened a named project weapon and separate draft with the same muzzle, magazine and firing values. cancel01 declined replacement of another primary. The assignment path did not run. The stock SG553 and knife opened. A mixed-unit standalone test GLB changed from 28.3 m to 0.283 m. An assembled test GLB initially faced away from the camera. The corrected assembly04 run framed it, detected the view direction and matched nine actions including Idle, Fire and Reload. The two mapping controls now render above the background. The last changes after finalwalk concern the assembled/custom camera, mapping widget order and its help.
+- `git diff --check` passed.
+
+## Limits and next verification
+
+File picker and modal responses were automated. No independent beginner
+test, clean build, full custom rig matrix, hosted CI or packaged game
+release verification is claimed. Initial publication of large animated
+weapons is synchronous and can take tens of seconds. Estimates assume
+upright models. The deliberately re-exported skinned GLB showed a
+displaced slide despite corrected overall scale. Its slide had a bind scale\nof 100 and an Idle scale of 1. Automatic scaling does not rewrite animation\ntracks. Check original multi-part
+imports, skinning and source clip transforms before approving those
+assets. The sample project test HUD also reports pre-existing missing
+bindings.
+
+Have a different reviewer use docs/VERIFICATION_CHECKLIST.md against the
+implementation commit. Check a cold packaged launch, physical input,
+custom wrists and multi-barrel rigs, NPC cues, save and reopen, existing
+off-hand conflicts and Build Game. Keep release verification open.
+
+# Weapon Editor firing controls (22 December 2026)
+
+Local implementation `f078786917b63d364caf69b4bc30bdb100d65218` on
+`feature/studio-ui-refresh-20261220` follows `f9c4b3420bd06f9322a712306bc1718a5013086b`.
+This follow-up changes HANDOFF.md only. No push, alpha replacement,
+owner project edit or Wicked change.
+
+## Scope
+
+- Open a player firearm and choose **Firing**. Primary supports single and
+  automatic fire. Alt fire defaults off and fires once per press with V
+  by default. Rebind through the project input map. Right mouse still aims
+  where the weapon has a sight track. Both triggers use the same magazine.
+- Configure hitscan damage and range or select a travelling projectile per
+  shot. Barrel choice and release markers follow the selected tab. Adjust
+  capacity, minimum interval and partial reloads on Magazine.
+- Saved setups keep pending edits. Save changes updates linked equipment.
+  Staged updates validate both old and new dependencies, including removal
+  of an alternate projectile. The preview frames the restored fit, leaves
+  recoil space and clears the shot path when changing tabs. See
+  docs/NPC_WEAPON_LOOT_AND_GIBS.md and docs/ARCHITECTURE.md.
+
+## Changed files
+
+- `EngineBridge/include/renegade/bridge/GameplayInputService.h`
+- `EngineBridge/include/renegade/bridge/PlayerViewAnimation.h`
+- `EngineBridge/src/GameplayInputService.cpp`
+- `Runtime/src/RuntimeApplication.cpp`
+- `Runtime/src/RuntimeEquipmentLoadout.h`
+- `Studio/src/WeaponEditor/CasingPreview.h`
+- `Studio/src/WeaponEditor/CleanUI.h`
+- `Studio/src/WeaponEditor/FiringPanel.h`
+- `Studio/src/WeaponEditor/UpdateWeapon.inc`
+- `Studio/src/WeaponEditor/WeaponMarkers.h`
+- `Studio/src/WeaponEditor/WeaponPublish.inc`
+- `Studio/src/WeaponEditor/WeaponSetupGuide.h`
+- `Studio/src/WeaponEditor/WeaponWorkspace.cpp`
+- `Tests/EquipmentAssetTests.cpp`
+- `Tests/Phase6Gate2InputTests.cpp`
+- `docs/ARCHITECTURE.md`
+- `docs/FEATURE_MATRIX.csv`
+- `docs/NPC_WEAPON_LOOT_AND_GIBS.md`
+
+## Verification on DESIGN
+
+Windows x64 DX12 Release in the existing incremental Ninja build. The local
+QuillQA working folder holds separate test drivers, logs and disposable
+projects. No private stock files or instrumented executables are in Git.
+All 15 changed source and test files matched the checkout at commit time.
+
+- In QuillQA, `python build.py` prepared the shadow build. The Studio
+  sources in the build tree and changed bridge headers matched the checkout.
+  `.\make.cmd stock Studio\RenegadeStudio.exe Runtime\RenegadeRuntime.exe suite Studio\RenegadeStudioUiPolicyTests.exe`
+  returned 0. Studio SHA256 `B8384ADC8C8226CD80E27127E34DC2F9ABD8A5E675D6E00D4720D34F08349616`.
+  Runtime SHA256 `0A473EC6E0B09E674D0F1586D5DB2FDE7329EB064A1D3562A68E3C38DBA0D2BF`.
+  From Studio, `.\RenegadeStudio.exe dx12 startup-smoke` exited 0.
+- `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\check.ps1`
+  passed Phase6Gate2InputTests, EquipmentAssetTests, InventoryUiInputPolicyTests,
+  RuntimeProjectileSessionTests, FirstPersonAssemblySettingsTests, Studio UI
+  policy, the existing EditorPointLookupWorkProbe executable and 62 of 62 source
+  contracts (60 direct, two with mirrored pinned shader inputs).
+- Editor test build used `python verify.py`, `.\make.cmd qa Studio\QuillCheck.exe`
+  and `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\finalcheck.ps1`.
+  The driver enters the native workspace via the preset choice, taps controls
+  with pen input and supplies numbers via the field callback. The linked
+  save test calls the same updater as Save changes. All five final sessions
+  exited 0. Inspected 1280 x 720 captures including pistolFix79, pistolFix102,
+  pistolFix130, rifleFix79 and offFix79. The M9 shot created a travelling
+  visual and the SG553 created a hitscan trail. Switching tabs cleared both.
+  The disabled M9 and stock SG553 reopened with no alternate projectile.
+  The earlier editOne and editTwo runs rejected negative and fractional
+  capacities, retained the equipment ID, saved 17 then 19 rounds and reused
+  the fitted model on the second save. The M9 project showed its Z override.
+- `python trace.py`, `python exercise.py` and `.\make.cmd rt Runtime\QuillPlayer.exe`
+  built the instrumented Runtime driver. QuillQA's `rt.ps1 Pistol` and
+  `rt.ps1 Gallery` drove primary, alternate and primary attacks for 650
+  frames. The M9 fired 12 damage at 80 m, launched its saved projectile and
+  returned to primary. SG553 fired 10/100 m, 42/35 m and 10/100 m. Both
+  counted down from 24 to 21. The exported and reinstalled M9 fired the
+  remapped projectile from the sight pose in `exercise.ps1 Pistol` with
+  USE_COPY set to its new equipment ID. Holding primary repeated and the
+  partial reload was suppressed when disabled.
+- `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\exercise.ps1 Barrel`
+  and `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\offplay.ps1`
+  checked the single-shot M9 with alternate fire on and off. At frames 444
+  and 446 the sight remained active. Enabled consumed 18 to 17 rounds,
+  disabled held at 18. A held primary shot consumed one round. Partial
+  reload restored 19. Production `prod.ps1` launched the ordinary
+  `RenegadeRuntime.exe dx12 --project $f` against the generated equipped
+  scenes with startup flow cleared. All four production launches exited 0
+  after 240 frames. The recorded shots use injected input in the separate
+  test executable. Duplicate run copies were pruned after byte comparison,
+  retaining the scene overrides and logs.
+- `git diff --cached --check` passed.
+
+## Remaining review
+
+An earlier fresh-project QuillCheck launch faulted with 0xc0000005 in
+nvwgf2umx.dll before the weapon probe started. A retry and a fresh SG553
+installation passed. No root cause established. The copied sample project
+test menu also reports an unrelated unconnected Story Flow button.
+The first disable test exposed the missing old projectile during staging.
+The fix passed disableFix and offFix, including Runtime input checks.
+The private SG553 has no AimIn pair. The M9 proved aimed fire.
+
+Have a different reviewer verify the implementation commit with
+docs/VERIFICATION_CHECKLIST.md. Repeat cold project opens, use physical
+mouse and keyboard through Test Game, verify the guided workflow including
+a custom multi-barrel setup and check a clean packaged Build Game.
+No clean build, hosted CI, distribution or release gate claim.
+
+# Stock vegetation thumbnail brush (22 December 2026)
+
+Local candidate `0255d2f041d9ca8e764f4cac6f09702617b4a2fe` on
+`feature/studio-ui-refresh-20261220` follows `41060e5d33405e0f3eecd17d0ebceeb3293c6970`.
+This follow-up commit changes only HANDOFF.md. No push, release, owner
+scene edit or Wicked change.
+
+## Changes
+
+- Vegetation > Grass > Paint grass > Stock offers eight toggle thumbnails.
+  Edit changes the active settings profile while keeping the brush intact.
+  Settings apply to the chosen species across the current terrain.
+- On each stroke Studio snapshots the selection. The bridge validates the
+  set and shares interpolated footprints across independent stock masks.
+  One Undo covers the whole drag. Custom keeps its separate replacement
+  brush. Erase still clears all species under the brush.
+
+## Changed files
+
+- `EngineBridge/include/renegade/bridge/StockGrassBrush.h`
+- `EngineBridge/src/VegetationService.cpp`
+- `Studio/src/TerrainInspectorSections.cpp`
+- `Studio/src/WD01Vegetation.cpp`
+- `Tests/StockPlantProfilesProof.h`
+- `docs/ARCHITECTURE.md`
+- `docs/FEATURE_MATRIX.csv`
+- `docs/MEADOW_GRASS_PRESETS.md`
+
+## Local verification
+
+Windows x64 DX12 Release in the existing shadow Ninja tree. All changed
+production sources matched the worktree. DuneQA holds disposable local
+scripts, projects and the instrumented input driver outside the repository.
+
+- From the build root, `build.cmd` ran `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe Runtime\RenegadeRuntime.exe`.
+  Result 0. Studio SHA256 `3F5BEF1ADA7A0D18D60ECA186088EDA98E8D4F0FF715FA39DF42BDAC75921E96`.
+  From Studio, `.\RenegadeStudioUiPolicyTests.exe` and
+  `.\RenegadeStudio.exe dx12 startup-smoke` exited 0. The existing
+  `..\..\RGNinja\Tests\RenegadeEditorPointLookupFocusedTests.exe` exited
+  0 with EditorPointLookupWorkProbe PASS. From DuneQA, `python contracts.py`
+  passed 60 direct contracts and two more with pinned shaders in a mirror.
+- In DuneQA, `python tests_leaf.py sync` and
+  `.\make.cmd leaves Studio\LeavesProof.exe` linked the registered native
+  RiverTerrainFollowProof source. In Studio with a fresh scratch directory
+  as $out, `$env:RENEGADE_HOSTED_HEADLESS_GRAPHICS='1'` then
+  `.\LeavesProof.exe $out grass-palette` exited 0. Mixed interpolation,
+  invalid selections, independent settings, history, all eight profiles,
+  ground coverage, GPU checks, Custom import and cold reopen passed.
+- In DuneQA, `python leafqa.py FernB` and `.\make.cmd qa Studio\DuneCheck.exe`
+  prepared the isolated Studio run. The QA entry point launched with
+  `.\DuneCheck.exe dx12 character-texture-review` using the vegetation driver.
+  Inspected 1280 x 720 captures of stockB, including the grid at frame 145,
+  Flowers at 184, Clover at 220 and the second drag at 263. Short, Clover
+  and Flowers painted the same 521 vertices in one history entry. Undo
+  removed all three and Redo restored them. Changing Flowers to 0.764 m
+  and density 2.3 retained the 0.25 m grass and 0.12 m clover. Switching
+  Edit to Clover kept all three in the next drag. A separate Studio launch
+  (reloadB) recovered the three saved masks and edited settings. The localB
+  Custom test painted two selected PNGs as one layer and undid/redid it.
+- From DuneQA, `powershell -ExecutionPolicy RemoteSigned -NoProfile -File .\runtest.ps1 FernB`
+  launched `.\RenegadeRuntime.exe dx12 --project $f` for a copy of the
+  saved project with startup flow cleared. Exit 0 after 240 recorded frames.
+- `git diff --cached --check` passed before commit.
+
+## Risks and next review
+
+Each plant adds its own strands at its own density. This small fixture and
+synchronous screenshot runs do not establish performance on a populated
+level. No clean rebuild or hosted CI claim. Have a different reviewer verify
+the implementation hash above using docs/VERIFICATION_CHECKLIST.md, including
+a clean build, a populated terrain at matched camera, quality and VSync, and
+a mixed drag across chunk boundaries. The release gate remains open.
+
+# Dialogue and landscape authoring (22 December 2026)
+
+Local candidate `9a206472e99f3bbcc3648b7eb54af49470139aff` on
+`feature/studio-ui-refresh-20261220` follows `8ac47a9681890690bc34105f0eaba45430027746`.
+No push, release, owner scene edits or Wicked pin changes. This separate
+handoff commit changes only HANDOFF.md.
+
+## Changes
+
+- Dialogue presents the conversation and line editor above an interactive
+  preview. The fixed footer contains save, attachment and test actions. New
+  replaces an unedited example. Search reveals folded matches. Advanced starts
+  closed on a new visit. The footer checks for edits on revision changes.
+- New Raise and Lower strokes ease the radial profile before the existing
+  falloff. Smooth and Flatten retain their weights. Terrain shows grid spacing.
+  Soften banks uses the existing linked river command and never runs on load.
+  Selection follows the parent chain. No new terrain samples or save schema.
+- Vegetation puts the brush next to the model picker and shows totals when
+  the prop document changes. The import grid, model settings, recipes and
+  advanced controls are folded. Empty model pickers give a next step.
+
+## Changed files
+
+- `EngineBridge/src/TerrainService.cpp`
+- `Studio/src/DialogueEditorWindow.cpp`
+- `Studio/src/StudioApplication.cpp`
+- `Studio/src/StudioApplication.h`
+- `Studio/src/TerrainBrushGuidance.h`
+- `Studio/src/TerrainInspectorEntity.h`
+- `Studio/src/TerrainInspectorSections.cpp`
+- `Studio/src/TerrainPropPalette.cpp`
+- `Studio/src/WD01Vegetation.cpp`
+- `Tests/TerrainTests.cpp`
+- `docs/ARCHITECTURE.md`
+- `docs/DIALOGUE_EDITOR.md`
+- `docs/FEATURE_MATRIX.csv`
+- `docs/PHASE3_TERRAIN_AUTHORING.md`
+- `docs/TERRAIN_PROPS_CREATOR_GUIDE.md`
+
+## Local evidence
+
+Windows x64 DX12 Release. Reused the existing shadow Ninja tree and pinned
+objects. The changed Studio and bridge files matched the worktree by content.
+Commands below use paths relative to the build, with $repo the checkout.
+The DuneQA scripts and instrumented main are local disposable review aids.
+They are outside production and are not part of the commit.
+
+- `build.cmd` ran `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe Runtime\RenegadeRuntime.exe`.
+  Studio SHA256 `D54010345C2A4727C3A4CEA791BF79A6FD49BC6997C64F02A3675321D5CC950E`.
+  In Studio, `.\RenegadeStudioUiPolicyTests.exe`, the existing
+  `RenegadeEditorPointLookupFocusedTests.exe` probe from the pinned test build
+  and `.\RenegadeStudio.exe dx12 startup-smoke` all exited zero.
+- In DuneQA, `python contracts.py` passed 60 direct checks and two shader
+  contracts in a temporary mirror with the pinned shader files.
+  `python tests.py sync` and `.\make.cmd check suite` built focused executables.
+  Running DialogueTests, DialogueAssetTests, DialogueDisplayTests,
+  DialogueSavePolicyTests, DialogueScriptingTests, TerrainTests,
+  RiverSplineTests, TerrainPropAuthoringTests and TerrainPropPageTests individually
+  returned zero. The scripting test required the RuntimeDialogue object in the
+  temporary link. From Studio, `..\DuneQA\TerrainPropEditTests.exe ..\DuneQA\proof "$repo\Tests\fixtures\terrain-props\Tree.glb"`
+  also passed with its required fixture. TerrainTests covers nominal, narrow,
+  capped and repeated bank requests and river point resolution.
+- From DuneQA, `python qa.py Pine Blank Fresh Stream Cliff` then
+  `.\make.cmd qa Studio\DuneCheck.exe`. For each case below,
+  `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\run.ps1 <label> <project> <frames> 1296 759 [save]`.
+  The native controller used isolated sample project copies, real scene commands,
+  scripted pointer input and PNG captures at 1280 by 720.
+
+  - `talkNew Blank 96`, `talkTestEnd Fresh 132`, `talkAdvEnd Fresh 78`.
+    Verified blank start, unsaved protection, preview choices, restart, search
+    for captain, add reply, Undo/Redo and saved four-line asset with the new
+    reply. Also inspected `talkWide Fresh 40 1936 1119` at the available desktop size.
+  - `groundEnd Town 78`, `bankEnd Stream 192 ... save`,
+    `bankBase Cliff 192 ... save`, `reBankEnd Stream 46`. A 3 by 3 chunk
+    terrain at 1 m spacing and 8 m river width kept 40,401 vertices and 358,506
+    indices. Bank width 2 to 3.65 m, Undo 2, Redo 3.65, reopen linked at 3.65.
+    RMS of axial second height differences across chunk interiors excluding
+    two boundary rings fell from 0.0623918 to 0.0338384 m. This measures
+    slope variation on the test grid, not all shoreline silhouettes.
+  - `woodTryPine Pine 191 ... save`, `reWoodEnd Pine 78`,
+    `reWoodCam Pine 187`, `woodGrassEnd Town 78`, `woodNone Town 78`.
+    Imported ScotsPine from the bundled woodland library. Add, Generate all,
+    paint, Undo/Redo and reopen showed 744 placements. Checked folded groups,
+    PNG grid access and empty-picker button states. Also exercised heather
+    with 772 placements on the preceding iteration.
+- `powershell -ExecutionPolicy RemoteSigned -NoProfile -File .\runtest.ps1 <level>`
+  for Cliff, Stream and Pine launched `RenegadeRuntime.exe dx12 --project <copy>`
+  with startup flow cleared on each copy, RENEGADE_G13E13_FRAMES=240 and
+  RENEGADE_G13E13_PERF_CSV set. All exited zero. Discarding 60 frames,
+  median host times were 13.3543, 13.3536 and 13.3361 ms respectively.
+  The display-paced smoke runs cannot measure uncapped GPU headroom.
+- `git diff --cached --check` passed. Native review images are in the chat.
+
+## Next verification
+
+Independent review of the implementation hash using docs/VERIFICATION_CHECKLIST.md
+is still required. Use a clean pinned build, an isolated populated owner level
+and matched camera, VSync and quality to review sculpt feel, tapered river points
+and performance. The slope suggestion is based on nominal width. Thin or steep
+sections can still show facets. Inspect custom dialogue displays, NPC attachment
+and actual voice playback in Test Game. These checks and packaged export remain
+open. The unrelated embedded texture save issue was outside this pass.
+
+# Physics Lab, navigation and Script Editor (22 December 2026)
+
+Local implementation `43609cee89831e0fbcb87e57c509985b0fba1397` on
+`feature/studio-ui-refresh-20261220`, based on `9b7902dfb689b9297311ad0636be68f3a0d86aa4`.
+No push, release package, changes to the Wicked pin or writes to user projects.
+
+## Changes
+
+- Cloth is a separate Physics Lab page. Edge pinning uses existing native weights.
+  It requires an independent unrigged mesh. Select a non-flat local axis.
+- Navigation covers the compass, targets and minimap tabs in UI Designer and
+  scene pathfinding. The grid, agent and target shortcuts select the corresponding
+  entities. Status reflects the actual query. Advanced controls start closed.
+- The project Lua editor serves zone, entity action, entity script and global
+  script attachments. Source saves affect all uses of that file. Only zones
+  expose live enter and exit commands, both using saved source.
+
+### Files in the implementation commit
+
+- `EngineBridge/include/renegade/bridge/ClothAuthoring.h`
+- `Studio/src/LuaSyntax.h`
+- `Studio/src/NavigationPages.h`
+- `Studio/src/ProjectScriptEditor.h`
+- `Studio/src/RenegadeNavigationWorkspace.cpp`
+- `Studio/src/RenegadePhysicsLabWorkspace.cpp`
+- `Studio/src/RenegadePhysicsLabWorkspace.h`
+- `Studio/src/S4BScriptAttachmentInspector.cpp`
+- `Studio/src/S4DGlobalScriptInspector.cpp`
+- `Studio/src/ScreenMinimapEditor.h`
+- `Studio/src/ScreenNavigationEditor.h`
+- `Studio/src/StudioApplication.cpp`
+- `Studio/src/ZoneScriptEditor.h`
+- `Studio/src/ZoneStudio.cpp`
+- `Tests/JP01PhysicsLabSourceContract.cmake`
+- `Tests/Phase6NativeNavigationSourceContract.cmake`
+- `Tests/SoftBodyPhysicsTests.cpp`
+- `Tests/StudioUiPolicyTests.cpp`
+- `docs/ARCHITECTURE.md`
+- `docs/FEATURE_MATRIX.csv`
+
+## Local verification
+
+Windows x64 DX12 Release, incremental Ninja build with a local source mirror
+and cached dependencies. Compared all 20 installed files with staged sources,
+including build copies of changed production files. Commands below use the
+build root or its local TrioQA directory. Test drivers, captures and disposable
+sample projects are outside the repository. The production binary contains
+no test input driver.
+
+- Build root `.\build.cmd` built Studio, Studio UI policy tests and Runtime.
+  Studio SHA256 `0B565D4B51DC0DCDCB38BCDD2E889ED27FC4C2A6DEED506D13149D372C1BA267`.
+  From Studio, `.\RenegadeStudioUiPolicyTests.exe` (including Lua token ranges),
+  `..\..\RGNinja\Tests\RenegadeEditorPointLookupFocusedTests.exe`
+  and `.\RenegadeStudio.exe dx12 startup-smoke` with isolated app data exited 0.
+- `python contracts.py` ran `cmake -DRENEGADE_SOURCE_DIR=<root> -P <contract>`
+  for each source contract. 60 passed directly. NightSky and MoonlitCloud
+  passed with missing shader files supplied by the separate local Wicked
+  checkout in a temporary mirror. 62/62 total.
+- `python tests.py sync`, `.\make.cmd check suite` then
+  `.\SoftBodyPhysicsTests.exe`, `.\WorldNavigationTests.exe`,
+  `.\MinimapTests.exe`, `.\Phase6NativeNavigationTests.exe`,
+  `.\S4AScriptMetadataTests.exe`, `.\S4BScriptAuthoringTests.exe` and
+  `.\S4DGlobalScriptAuthoringTests.exe` all exited 0.
+- `python qa.py LuaProof`, `.\make.cmd qa Studio\TrioCheck.exe` and
+  `python qa.py BannerProof`. Used `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\run.ps1`
+  with `luaProof LuaProof 57 1296 759`, `pathWalkProof Grid1 132 1296 759`,
+  `clothProof BannerProof 166 1296 759 save`, `clothReProof BannerProof 64 1296 759`.
+  Grid1 was provisioned with `python qa.py Grid1`. All exited 0. Pen input
+  added cloth to 1,369 vertices, pinning 37. Undo removed the body, redo
+  restored it and a fresh process read 37 pins. A test courtyard produced
+  six path points around a wall after moving the markers and clicking Refresh
+  path. Grid, Agent and Target selected three distinct, correct entities.
+  A fixture initially lacked a source ID. The final fixture supplied it and
+  exercised the real Lua window, Find, Go to line, enter and exit events,
+  invalid draft rejection with line number, text undo after colouring, valid
+  save with byte comparison, non-zone reopen and disk conflict protection.
+- `python hud.py HudProof`, `.\make.cmd hud Studio\TrioHUD.exe` and
+  `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\hud.ps1`
+  with `compassProof 135 1296 759 HudProof`, `miniProof 135 1296 759 HudProof`
+  and `checkProof 29 1296 759 HudProof` exited 0. Pen input switched tabs,
+  added a target, changed map shape and saved. Fresh process confirmed one
+  compass target and a square map. Inspected Studio captures clothReProof60,
+  compassProof24, compassProof76, miniProof48, pathWalkProof128 and the
+  native window capture luaProof34.
+- From Runtime, `.\RenegadeRuntime.exe dx12 --project <BannerRuntime>/Fixture.renegade`
+  used a separate copy of the saved banner project with startup flow cleared
+  and isolated app data. Set `RENEGADE_G13E13_PERF_CSV=<scratch>/cloth.csv`,
+  `RENEGADE_G13E14_STAGE_TRACE=<scratch>/cloth-run.log` and
+  `RENEGADE_G13E13_FRAMES=90`. The probe uses its 720-sample default below
+  its 180-frame minimum. RuntimeBootstrap logged Starter.wiscene with four
+  entities, 720 samples were recorded and the process exited 0.
+
+## Remaining verification
+
+Independent review of the implementation commit using
+`docs/VERIFICATION_CHECKLIST.md` is pending. Exercise the entity and global
+Edit Lua buttons on a project with shared sources, check high-DPI layouts,
+complete the minimap control tour and visually check cloth in motion in a
+real level. These checks used disposable fixtures and an incremental build.
+No clean CI or packaged tester run. No release gate claimed.
+
+# Terrain regression check and Studio Audio (21 December 2026)
+
+Local branch `feature/studio-ui-refresh-20261220`, starting from `8a9dd69948e309696d2ebd1477de1e8a43b9fe30`. No push, packaged build, changes to examples or Wicked changes.
+
+- `b055c557ccda0840a89e335b4a53200ea7089616` corrects the stale JP01 check for per-slot terrain repair. The terrain executable now exercises both clean and edited material states while keeping existing maps and UVs. No terrain production change.
+- `2fc0af39d6212369bd46da636f589e4728d03617` updates the Audio dock, scene selection and history feedback. Global and 3D sources share a picker. The temporary 2D player shows a sampled waveform and progress when available. Advanced and Scene mix start closed. No runtime change or new scene fields.
+
+## Changed files
+
+- `EngineBridge/include/renegade/bridge/AudioClipOverview.h`
+- `Studio/src/RenegadeAudioWorkspace.cpp`
+- `Studio/src/StudioApplication.cpp`
+- `Tests/JP01PhysicsLabSourceContract.cmake`
+- `Tests/Phase6Gate3AudioTests.cpp`
+- `Tests/Phase6Gate3SourceContract.cmake`
+- `Tests/TerrainTests.cpp`
+- `docs/ARCHITECTURE.md`
+- `docs/FEATURE_MATRIX.csv`
+- `docs/PHASE6_GATE3_SPATIAL_AUDIO.md`
+
+## Local verification
+
+Windows x64 Release, DX12. The local incremental Ninja workspace uses a Studio source mirror and cached dependencies. Checked changed Studio sources and the bridge header against the worktree. The instrumented AudioCheck host uses a separate entry point and disposable sample project copies. Local QA scripts, fixtures, profiles and captures remain under the build workspace. The production binary has no QA driver.
+
+- For each `Tests/*SourceContract.cmake` ran `cmake -DRENEGADE_SOURCE_DIR=<source> -P <contract>`. 60/60 passed directly. NightSky and MoonlitCloud both passed in a temporary source mirror with the missing Wicked shader files from the local checkout at pin `82557d439a41d104f559b0d3134d160b7bf6154e`. Total 62/62.
+- In `GenreQA` ran `.\make.cmd audit GenreQA\TerrainTests.exe GenreQA\Phase6Gate3AudioTests.exe` then `.\TerrainTests.exe` and `.\Phase6Gate3AudioTests.exe`. Both passed. Audio includes PCM widths, channel peaks, duration, incomplete frames and format detection.
+- Ran `.\build.cmd` at the build root for Studio, UI policy tests and Runtime. Exit 0. `Studio\RenegadeStudioUiPolicyTests.exe` and `..\RGNinja\Tests\RenegadeEditorPointLookupFocusedTests.exe` passed. From Studio with an isolated profile, `.\RenegadeStudio.exe dx12 startup-smoke` exited 0. Studio SHA256 `2838573FC4A16CDF144DD19774687FC613B0E6199213D8DF5C4D18B4E164BDF2`.
+- In `AudioQA` ran `python qa.py PointerD`, `python qa.py FinalD` and `.\make.cmd qa Studio\AudioCheck.exe`. Used `powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\run.ps1` with `audPenD PointerD 190 1296 759`, `audioDone FinalD 190 1296 759 save` and `audReDone FinalD 190 1616 939`. All exited 0. The pointer test used Wicked pen events for source creation, Preview, Advanced, Loop, Voice output, volume drag (0.475), scene mix and switching sources. It supplied the clip path in place of interacting with the native file picker. Verified immediate hierarchy, gizmo and undo feedback. Reviewed 1280x720 and 1600x900 captures. The 720p mix and routing controls now fit the dock.
+- The 4.48 s stereo 48 kHz WAV survived save/reopen. Ran `python qa.py TestOGG` and the same PowerShell invocation with `.\ogg.ps1 audioOGG TestOGG 190 1296 759 save` and `.\ogg.ps1 audReOGG TestOGG 190 1296 759`. Both exited 0 with the 1.50 s mono 44.1 kHz Vorbis fixture. Verified advancing preview samples, two sources, loop on, start off, volume 0.72, Ambience routing, Cave reverb and Music 0.45 after reopening. Mix undo restored 1 and redo restored 0.45.
+
+## Limits and next task
+
+The playhead test was muted. The waveform uses bounded sampling and may miss short transients. A playable clip with unsupported or inaccessible format metadata falls back to a plain clip card. This is an authoring pass. No claim of packaged playback or independent release acceptance. Follow `docs/VERIFICATION_CHECKLIST.md` on the exact implementation commit, including the native file picker and cancellation, audible 2D and 3D Test Game checks, and a clean packaged run before release.
+
+# UI Designer theme packs (21 December 2026)
+
+Local implementation `8425ef7a6e43d2ac877045f0ef55f3466eecec78` on `19e35b0a179e050a9539d2c20dbe0d2a970e5ed2` on `feature/studio-ui-refresh-20261220`. No push, tester release, example edit or upstream change. See docs/ARCHITECTURE.md for the workflow.
+
+The existing development Studio now has all four original packs. The owner-supplied content stays outside Git. For another build use the optional RENEGADE_UI_PACK_DIR CMake path to an external staging copy or run Tools/Stage-AlphaUiPacks.py with the authorised source archives. The normal local incremental build recipe includes the new code and standalone target. Backups and disposable tests remain in GenreQA in the local build folder.
+
+## Local verification
+
+Windows x64 Release and DX12. The isolated Ninja build uses the current Studio sources and updated bridge and screen renderer objects ahead of cached libraries. The local QA host adds a disposable project, scripted UI input and screen captures. It is separate from the production binaries.
+
+- From the local GenreQA folder, `python restore.py` performed the initial one-time extraction into an absent destination from the 4 December IconFix1 tester archive. Checked artwork against the four pack digests and verified the restored files. `.\env.cmd assets.ps1` exercised the new CMake block in isolation with a clean destination and compared 5,234 files byte for byte. All 64 cue registry WAVs had readable 24-bit stereo PCM headers at 48 kHz. No listening test.
+- From GenreQA, `python build.py` and `.\make.cmd genre Studio\RenegadeStudio.exe Runtime\RenegadeRuntime.exe Studio\RenegadeStudioUiPolicyTests.exe` passed. Checked the compiled source copies against the worktree with `python sync.py` before committing. From the build root `.\build.cmd` returned RESULT 0 after the local recipe update. Studio SHA-256 `722f4ad179c7aedfdda7cdb1876c85ea9655d1284b29ec6caf6ed0b061149377`. Runtime SHA-256 `85fd54f61c32d327a2dd19c353e041c621895c4c96c5faa1d5be406311078337`.
+- From GenreQA, `python tests.py`, `.\make.cmd check GenreQA\ScreenPackTests.exe`, `.\ScreenPackTests.exe` and `.\ScreenPackTests.exe ..\Studio\Content\UI\GenrePacks` passed 33 and 2,813 checks respectively. Includes paired resolutions, selection undo, original actions and focus, injected rollback, external edits, custom artwork and logical image matching. `python regress.py`, `.\make.cmd regress suite -k 0` and `Get-Content suite.txt | ForEach-Object { & ".\$_.exe" }` passed ScreenClickSoundTests, ScreenRendererTests, ScreenAuthoringSessionTests, ScreenLibraryTests, ScreenTests, ScreenCompositionPersistenceTests, ScreenCompositionTests, ScreenUsageTests, ScreenProgressTests. The local regression harness needed the runtime Media Foundation and Shlwapi libraries before linking.
+- From GenreQA, `python qa.py`, `.\make.cmd qa Studio\GenreCheck.exe`, `.\run.ps1 second 110 1936 1119 suite2` and after extending the local restart driver `.\run.ps1 reopen3_ 78 1296 759 suite2` passed 21 and 9 scripted checks. Entered MainMenu from Story Flow. Opened the picker with a workspace hook, simulated point selections and drags. Exercised Fantasy preview, 52 controls across project, restore, new independent button, avatar frame, Cyberpunk matching, save and reopen, next screen, cancel, Default, Custom and Military paging. Inspected picker and previews at 1920x1061 and 1280x720. First frames after changing screens can show incomplete glyphs while the font atlas fills. The settled Accessibility capture showed the complete labels. No physical mouse or monitor scaling test.
+- From GenreQA, `.\make.cmd author GenreQA\author.exe` and `.\author.exe "$PWD\PackPlayer" "$PWD\..\Studio\Content\UI\GenrePacks" "$PWD\example2"` themed both buttons on a disposable LP03 Valid Screen copy. Published, inspected and re-adopted the portable screen, including the density pairs and both cues. From Runtime, `.\RenegadeRuntime.exe dx12 "--project=$PWD\..\GenreQA\PackPlayer\ScreenProject.renegade" --renegade-smoke-autoplay --renegade-smoke-exit --flow-outcome=level.complete --flow-outcome=level.complete` passed. Verified DX12, smoke_status=PASS, Play, Level One, Level Two and Complete Game. The initial run without outcomes stopped at Level One as expected for this flow.
+- `RenegadeStudio.exe dx12 startup-smoke`, `RenegadeStudioUiPolicyTests.exe` and the existing `RenegadeEditorPointLookupFocusedTests.exe` returned zero. From the repository, `cmake "-DRENEGADE_SOURCE_DIR=$PWD" -P "Tests/$test.cmake"` passed EditorPointLookupSourceContract, MarkerIconsSourceContract, SceneUiGate2SourceContract through SceneUiGate6SourceContract, StoryFlowGate10ProjectHomeCommandContract, StoryFlowGate9DSourceContract, StoryFlowJourneyRecovery9ASourceContract and StudioDisclosurePolicySourceContract. `git diff --cached --check` passed.
+
+## Limits and next task
+
+This is an explicit styling pass. It does not impose a default on future controls. Decorative artwork creates images and requires separate gameplay wiring. Default clears managed button styles. Bulk changes skip custom image states, inherited images, inventory actions and linked controls. Matching pack art follows its original key. Project preview saves pending edits first. Restore is limited to the last project theme in the current workspace and aborts on changed screen files. Imported assets remain after undo.
+
+Before release, use a different reviewer and docs/VERIFICATION_CHECKLIST.md on this exact implementation. Run a clean packaged build with the authorised art on another machine, exercise real pointer and keyboard input, check audio and silence, Studio to Story Flow preview refresh, high DPI, large-project timings and memory. Verify the standalone on a machine without a Studio content folder. The local player smoke and portable test cover a project, not a distributed game package. No release gate claimed.
+
+## Implementation paths
+
+- `EngineBridge/CMakeLists.txt`
+- `EngineBridge/include/renegade/bridge/ScreenAuthoringSession.h`
+- `EngineBridge/include/renegade/bridge/ScreenPackArtwork.h`
+- `EngineBridge/include/renegade/bridge/ScreenPackLibrary.h`
+- `EngineBridge/src/ScreenPackLibrary.cpp`
+- `EngineBridge/src/ScreenService.cpp`
+- `ScreenRenderer/include/renegade/screen/ScreenRenderer.h`
+- `ScreenRenderer/src/ScreenRenderer.cpp`
+- `Studio/CMakeLists.txt`
+- `Studio/src/RenegadeScreenEditorAdvancedInspector.h`
+- `Studio/src/RenegadeScreenEditorRenderPath.h`
+- `Studio/src/RenegadeScreenEditorWorkspace.cpp`
+- `Studio/src/RenegadeScreenEditorWorkspace.h`
+- `Studio/src/ScreenEditorLibraryPalette.h`
+- `Studio/src/ScreenPackBrowser.h`
+- `Studio/src/ScreenPackBrowser.inl`
+- `Tests/CMakeLists.txt`
+- `Tests/ScreenPackTests.cpp`
+- `docs/ARCHITECTURE.md`
+- `docs/FEATURE_MATRIX.csv`
+
+# Main Journey screen previews (21 December 2026)
+
+Local preview on `feature/studio-ui-refresh-20261220`. Implementation `e67ceb9787fd0d87ebff91c41954b05439d98207` on `ce27e501daa6a37308a0b6098aef981cd00e5d4b`. No push or alpha package.
+
+This supersedes the screen artwork and default order rules below. A fresh starter shows Title and reachable levels. Title can be moved or removed. Existing authored orders are preserved. Choose Add to Main Journey from the Screen library or a branch, then Earlier, Later, To branches or Remove card. Library-only cards, including HUDs, can be arranged independently of the graph. A separate Add to Graph action for eligible screens preserves the rank when a node takes over. The graph still controls game routes.
+
+Main Journey and Inspector preview the saved UI through the screen renderer. Hover over the Inspector preview to enlarge. Refresh on save, return from the designer, library refresh and project switch. Previews are input-free and exclude video and camera playback. Levels keep their artwork controls and branches remain compact.
+
+## Local verification
+
+- Windows x64 Release, existing isolated Ninja workspace. Linked the updated layout service ahead of the cached bridge archive. Checked changed sources against the build copies. `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe`, `RenegadeStudioUiPolicyTests.exe`, the existing `RenegadeEditorPointLookupFocusedTests.exe` and `RenegadeStudio.exe dx12 startup-smoke` passed. Production executable SHA-256 `1D420C6E704C4A3B2C20CD86038F07B2A58C88CDF97F7049D581BF597DC8DCD1`.
+- `ninja -f LiveJourneyQA\check.ninja -j 12 JourneyTests` and `Get-ChildItem .\LiveJourneyQA\StoryFlow*Tests.exe | ForEach-Object { & $_.FullName }` passed nine Story Flow executables, including layout persistence, invalid document IDs, reconciliation, authoring, level and screen lifecycle, outcome parity, thumbnails, routing and presentation. The subsequent Inspector hover change only affects Studio.
+- From the repo, `cmake "-DRENEGADE_SOURCE_DIR=$PWD" -P "Tests/$test.cmake"` passed for EditorPointLookupSourceContract, MarkerIconsSourceContract, SceneUiGate2SourceContract, SceneUiGate6SourceContract, StoryFlowGate10ProjectHomeCommandContract, StoryFlowGate9DSourceContract, StoryFlowJourneyRecovery9ASourceContract and StudioDisclosurePolicySourceContract. `git diff --cached --check` passed.
+- Local offscreen DX12 host `ninja -f LiveJourneyQA\qa.ninja -j 12 Studio\LiveJourneyCheck.exe`. From LiveJourneyQA, `.\run.ps1 liveui 168 1640 966 live`, `.\run.ps1 reopenui 136 1296 759 live` and `.\run.ps1 reopenbig 136 1936 1119 live` passed 29, 9 and 9 checks with an isolated starter and profiles. Exercised all 26 screen previews, Title movement and removal, custom order, library-only Inventory, a new passive HUD and original HUD return to Branches. Confirmed identical flow bytes, 30 nodes, 51 routes and restored five-card order across two restarts. Visually checked enlarged saved Title and reopened Journey at 1280x720 and 1920x1061. The local `python verify.py` check initially counted the explicit -1 branch preference as a rank. Corrected it to verify that preference belongs to Player HUD as well as checking all five positive ranks. Passed. Build and local test drivers stay outside the repository.
+
+## Limits and follow-up
+
+Tests simulated control selections and pointer input. The refresh test saved through the bridge and returned to Journey. Before release, have a different reviewer use `docs/VERIFICATION_CHECKLIST.md` on the exact implementation, check a clean packaged build, actual mouse input and UI Designer save, DPI and performance with large projects. Older builds with strict layout readers may reset editor preferences. Ordering stays outside semantic undo. No game format, runtime, upstream or example changes. Editor presentation only, no standalone player test. Next planned work is the UI Designer audit of the four original theme packs, sounds, states and scaling.
+
+## Implementation paths
+
+- `EngineBridge/include/renegade/bridge/StoryFlowLayoutService.h`
+- `EngineBridge/src/StoryFlowLayoutService.cpp`
+- `Studio/src/RenegadeStoryFlowJourneyCard.h`
+- `Studio/src/RenegadeStoryFlowRenderPath.h`
+- `Studio/src/RenegadeStoryFlowWorkspace.cpp`
+- `Studio/src/RenegadeStoryFlowWorkspace.h`
+- `Studio/src/StoryFlowJourneyTimeline.h`
+- `Studio/src/StoryFlowScreenPreviews.h`
+- `Studio/src/StoryFlowStudioIntegration.h`
+- `Tests/StoryFlowPresentationTests.cpp`
+- `docs/ARCHITECTURE.md`
+- `docs/FEATURE_MATRIX.csv`
+
+# Main Journey artwork and ordering (21 December 2026)
+
+Local preview on `feature/studio-ui-refresh-20261220`. Implementation `410729462f93227d4c713526e7269c89569be6c0` on `35934ba955f6d3af792b3c0d77be8e222d879718`. Changes supersede the first-exit row and tour description below. No push or alpha package.
+
+The top row starts with the reachable levels. To put a story screen there, select its branch card and use Add to Main Journey. Earlier and Later set presentation order. Select To branches to take a destination off the timeline. Main cards reserve the same portrait with or without an image. The central prompt opens the artwork picker. Use the title for selection or double-click to open the editor. Remove hides the managed project image. Restore brings it back until a replacement is chosen. Branches retain compact text at all zooms. Graph continues to own routing.
+
+## Local verification
+
+- Windows x64 Release, incremental Studio preview using the existing Ninja workspace. Compiled the updated layout service ahead of the cached bridge archive. Compared all changed Studio and bridge files with the preview sources. `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe`, `RenegadeStudioUiPolicyTests.exe`, the existing `RenegadeEditorPointLookupFocusedTests.exe` probe and `RenegadeStudio.exe dx12 startup-smoke` passed. Production executable SHA-256 `B87B54E6E9630359D543E6243CB83C7FC9CC29FEF0EDB7218FEC80FA6E48F7B0`.
+- `ninja -f CardQA\check.ninja -j 12 JourneyTests` and `Get-ChildItem .\CardQA\StoryFlow*Tests.exe | ForEach-Object { & $_.FullName }` passed nine executables covering authoring, level and screen lifecycle, outcome parity, thumbnail storage, visual routing, nonlinear authoring, UI layout and presentation. Tests include the new empty timeline, inclusion and exclusion, reordering, saved visibility, reconciliation and invalid order.
+- From the repo, `cmake "-DRENEGADE_SOURCE_DIR=$PWD" -P "Tests/$test.cmake"` passed for EditorPointLookupSourceContract, MarkerIconsSourceContract, SceneUiGate2SourceContract, SceneUiGate6SourceContract, StoryFlowGate10ProjectHomeCommandContract, StoryFlowGate9DSourceContract, StoryFlowJourneyRecovery9ASourceContract and StudioDisclosurePolicySourceContract. `git diff --cached --check` passed.
+- Local offscreen DX12 test host `ninja -f CardQA\qa.ninja -j 12 Studio\CardCheck.exe`. From CardQA, ran `.\run.ps1 cardstest 125 1640 966 journey`, `.\run.ps1 reloadtest 133 1296 759 journey` and `.\run.ps1 hiddentest 135 1936 1119 journey` in separate processes with an isolated starter and profiles. Passed 21, 7 and 6 checks. Simulated pointer and file selection, invoked Inspector callbacks, inspected the native output. Tested add, replacement, removal, restore, moving cards between rows, earlier/later, switching Graph and Journey, then reopening twice. Verified original image hashes against all three project copies, six saved layout ranks, 30 cards, 51 routes and identical flow file bytes before and after each run. An earlier test expected six after adding seven and was corrected. Visual review caught stretched images and a long 720p status. Fixed both. Local driver and build files stay outside the repo.
+
+## Limits and follow-up
+
+Portrait framing crops from the centre. At small scales the prompt shortens or shows a plus. Long labels truncate. The optional layout fields may cause older Studio builds to discard editor layout preferences. Artwork and ordering are outside semantic undo. Automatic roles use action hints. No changes to runtime, route ordering, upstream engine, sample projects or game document formats. This change is editor only. No new standalone player test. Before release, have a different reviewer use `docs/VERIFICATION_CHECKLIST.md` on the exact implementation, exercise the physical Windows picker and cancellation, DPI and keyboard, and verify a clean packaged build. Next planned work is the UI Designer audit of the four theme packs, sounds, states and scaling.
+
+## Implementation paths
+
+- `EngineBridge/include/renegade/bridge/StoryFlowLayoutService.h`
+- `EngineBridge/src/StoryFlowLayoutService.cpp`
+- `Studio/src/RenegadeStoryFlowJourneyCard.h`
+- `Studio/src/RenegadeStoryFlowJourneyChrome.h`
+- `Studio/src/RenegadeStoryFlowRenderPath.h`
+- `Studio/src/RenegadeStoryFlowWorkspace.cpp`
+- `Studio/src/RenegadeStoryFlowWorkspace.h`
+- `Studio/src/StoryFlowJourneyTimeline.h`
+- `Tests/StoryFlowJourneyRecovery9ASourceContract.cmake`
+- `Tests/StoryFlowPresentationTests.cpp`
+- `docs/ARCHITECTURE.md`
+- `docs/FEATURE_MATRIX.csv`
+
+# Story Flow overview and destination chooser (21 December 2026)
+
+Local Windows preview `feature/studio-ui-refresh-20261220`. Implementation `a90fd33b46649e38ba3c66951101f3d66738e1ba` on `bc83d369cfea2194bf4ccfdac7add5d31c7c0733`. No push, package, upstream edit, player change or format change.
+
+The supplied starter had 30 nodes and 51 routes. Fit let full-size text spill out of small cards, Graphics had the wrong branch role and the automatic Loading overlay showed a warning. Graph dropped a loose wire without an offer. Journey now uses compact labels, a separate colour key for roles and status, a selection outline, Inspector guidance and a replayable five-step tour. Graph offers existing destinations, linked screens, linked levels and endings. Existing link changes preserve identity. An ending and its route undo together. Creating a screen or level saves pending flow edits as well as the new file and link. The template and route order have not changed.
+
+## Local checks
+
+Windows x64 Release DX12, isolated cached Ninja build. The changed Studio and bridge files were compared with the staged source before committing. Three bridge translation units were rebuilt and linked ahead of the cached bridge library in that workspace. The production executable used the normal entry point and its SHA-256 is `8C0DCCA6B897CE552BC0874B7614B2BA0E8E5CB05FE9CD94A82276B04D819907`. The local QA driver and build files are outside the repository. These results are for the preview only.
+
+- From the configured build root, `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe`, `RenegadeStudioUiPolicyTests.exe`, `RenegadeEditorPointLookupFocusedTests.exe` and `RenegadeStudio.exe dx12 startup-smoke` passed. The lookup probe uses the existing focused test binary.
+- `ninja -f JourneyQA\check.ninja -j 12 JourneyTests` and `Get-ChildItem .\JourneyQA\StoryFlow*Tests.exe | ForEach-Object { & $_.FullName }` passed all eight executables. Covered authoring history, Gate 4 level and Gate 5 screen creation and rollback, Gate 8E outcome parity, Gate 9C visual routing, Gate 9E nonlinear authoring, Journey UI layout and presentation.
+- From the repo root, `cmake "-DRENEGADE_SOURCE_DIR=$PWD" -P "Tests/$test.cmake"` passed for EditorPointLookupSourceContract, MarkerIconsSourceContract, SceneUiGate2SourceContract, SceneUiGate6SourceContract, StoryFlowGate10ProjectHomeCommandContract, StoryFlowGate9DSourceContract, StoryFlowJourneyRecovery9ASourceContract and StudioDisclosurePolicySourceContract. The project-home check now covers the relocated document and Apply rows and validation below endings.
+- `ninja -f JourneyQA\qa.ninja -j 12 Studio\JourneyCheck.exe` built a separate offscreen Studio host. From JourneyQA, ran `.\run.ps1 wireproof 195 1640 966 wirefour`, `.\run.ps1 coldflow 42 1640 966 wirefour`, `.\run.ps1 smallflow 208 1296 759 finalsmall`, `.\run.ps1 overview 190 1936 1119 finallarge` and `.\run.ps1 choices 87 1640 966 finalchoice` via Windows PowerShell. Separate user profiles and disposable projects only. Simulated input at the graph and drag recovery boundaries, control callbacks and simulated tour navigation. 16 checks passed on a disposable starter, including an actual ImNodes output drop, cancellation, redirect, undo, blank input rejection, linked creation, validation, undo/redo and save. Four checks passed after a new process reopened 33 nodes and 53 routes. The two walkthroughs each passed nine checks. The extra chooser capture repeated the output drag check. Inspected native captures at 1280 by 720, 1624 by 927 and 1920 by 1061.
+- Existing standalone player, `RenegadeRuntime.exe dx12 --project "$descriptor" --flow-outcome continue --flow-outcome next --renegade-smoke-autoplay --renegade-smoke-exit`, exited 0. RuntimeBootstrap logged PASS for Game Start, Introduction, Cliffside (player_entry), Complete Game.
+- `git diff --cached --check` passed. The starter's main row still follows the first listed exit, which can lead to Credits. Role hints for custom routes are inferred from action text. Long names shorten at fit. Conditional branches require picking the specific route in Graph.
+
+## Follow-up
+
+An independent reviewer still needs to build from a clean checkout, test physical pointer and keyboard use, DPI changes, dropdown filtering, the guide and direct pin reconnection, and repeat save/reopen and player tests on the extracted alpha per `docs/VERIFICATION_CHECKLIST.md`. The disposable preview is not release approval. Next scoped outcome is the UI Designer audit, starting with the four original packs, their sounds and states and the current screen editing and scaling controls.
+
+## Implementation paths
+
+- `EngineBridge/include/renegade/bridge/StoryFlowAuthoringSession.h`
+- `EngineBridge/include/renegade/bridge/StoryFlowConnection.h`
+- `EngineBridge/include/renegade/bridge/StoryFlowLevelLifecycleService.h`
+- `EngineBridge/include/renegade/bridge/StoryFlowScreenLifecycleService.h`
+- `EngineBridge/src/StoryFlowAuthoringSession.cpp`
+- `EngineBridge/src/StoryFlowLevelLifecycleService.cpp`
+- `EngineBridge/src/StoryFlowScreenLifecycleService.cpp`
+- `Studio/src/RenegadeStoryFlowDestinationComposer.h`
+- `Studio/src/RenegadeStoryFlowGraphEditor.cpp`
+- `Studio/src/RenegadeStoryFlowGraphEditor.h`
+- `Studio/src/RenegadeStoryFlowJourneyCard.h`
+- `Studio/src/RenegadeStoryFlowJourneyChrome.h`
+- `Studio/src/RenegadeStoryFlowJourneyLane.h`
+- `Studio/src/RenegadeStoryFlowJourneyRole.h`
+- `Studio/src/RenegadeStoryFlowRenderPath.h`
+- `Studio/src/RenegadeStoryFlowWorkspace.cpp`
+- `Studio/src/RenegadeStoryFlowWorkspace.h`
+- `Studio/src/StoryFlowStudioIntegration.h`
+- `Tests/StoryFlowAuthoringSessionTests.cpp`
+- `Tests/StoryFlowGate10ProjectHomeCommandContract.cmake`
+- `Tests/StoryFlowGate4LevelLifecycleTests.cpp`
+- `Tests/StoryFlowGate5ScreenLifecycleTests.cpp`
+- `Tests/StoryFlowJourneyRecovery9ASourceContract.cmake`
+- `Tests/StoryFlowJourneyUiLayoutTests.cpp`
+- `docs/ARCHITECTURE.md`
+- `docs/FEATURE_MATRIX.csv`
+
+# Particle Picker and starter collection (21 December 2026)
+
+Local preview `feature/studio-ui-refresh-20261220`. Implementation `7df3c1aec8addcceed2c942cd93be9b515719f8c` on `abb18b338cfd2b53b78da4bba10966b1f2928bc1`. No Wicked, runtime or format change. No push or release sign-off.
+
+- `git diff --name-only abb18b3 7df3c1a` lists the 24 paths. Changed ParticlePickerWindow.cpp, the Studio, EngineBridge and Tests CMakeLists, new ParticleStarterEffects.h/.cpp, ParticleStarterTests.cpp, cmake/VerifyParticleStarters.cmake and the Build-Studio-Windows and Package-RecoveryAlpha scripts. Added eight presets and two sheets under assets/particles/StarterEffects. Updated docs/ARCHITECTURE.md, FEATURE_MATRIX.csv, PARTICLE_STARTER_EFFECTS.md and PARTICLE_PICKER_AND_LAYERED_EFFECTS.md.
+- Reproduced a project-only list, missing shipped presets and a fresh draft with no feedback that retained Solo and Advanced. The old Save As New handler worked here. The original report of a failed creation cannot be attributed to a specific save failure. Recovered eight curated starters after checking the earlier collection manifest. Only save, placement or applying a stock draft imports required images. New Effect leaves instance editing. Project updates preserve placed copies.
+- Windows x64 Release in the isolated cached Ninja workspace. Matched the changed C++ files with the implementation. `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe`, `RenegadeStudio.exe dx12 startup-smoke`, `RenegadeStudioUiPolicyTests.exe`, existing `RenegadeEditorPointLookupFocusedTests.exe` and `git diff --cached --check` passed. Studio SHA-256 `A9090F5A506E8C2B25779937E93CC99F3DFF53B0515E0B7536617731FF11C233`. The preview excludes the test driver.
+- `cmake -DRENEGADE_SOURCE_DIR=<repo> -P Tests/<name>SourceContract.cmake` passed for EditorPointLookup, MarkerIcons, ParticleEmitterOwnerFeedback, ParticleEmitter and StudioDisclosurePolicy. Parsed the two package scripts with the PowerShell parser and Python ast. Local `ParticlesQA\make.cmd check ParticlesQA\ParticleStarterTests.exe ParticlesQA\ParticleEffectTests.exe ParticlesQA\ParticleTextureLibraryTests.exe` built the focused sources. `ParticleEffectTests.exe`, `ParticleTextureLibraryTests.exe <library>` and `ParticleStarterTests.exe <library>` passed with the included TextureLibrary. The new test also passed against a staged tree.
+- Refreshed cached output from the source directories via `cmake -E copy_directory` after an initial hash mismatch on line endings. `cmake -DRENEGADE_PARTICLE_ROOT=<stage>/Content/Particles -P cmake/VerifyParticleStarters.cmake` verified 62 files. Removing and then corrupting the staged Embers preset each failed the check as expected. Restoring it passed.
+- Separate local driver `ParticlesQA\make.cmd qa Studio\EffectCheck.exe` and `run.ps1 persist 350`, `run.ps1 cold 91`, `run.ps1 custom 340`, `run.ps1 direct 340` in the QA folder on a disposable exterior test scene copy. 25 + 3 + 5 + 5 checks passed. Inspected picker screenshots showing the actual fire and a fresh draft. Opened all eight previews and tested invalid name, search, save, update, reopen, placement and edit. Captured two layers for the new preset and six layers with two fields for the brazier. Undo/redo succeeded on all three placements. A fresh Studio process found the saved six-layer effect and both fields. The driver invokes control callbacks and injects the placement hit. Physical mouse, keyboard and scaling still need testing.
+- Existing standalone `RenegadeRuntime.exe dx12 --project <copy>/Exterior.renegade` with `RENEGADE_G13E13_FRAMES=180`, `RENEGADE_G13E13_PERF_CSV=<scratch>/ordinary.csv` and `RENEGADE_G13E14_STAGE_TRACE=<scratch>/ordinary.log` loaded Main Level, ran 180 samples and exited 0. Adding `--renegade-smoke-autoplay` returned `flow_not_complete` for the terminal check. This two-node test project has only Game Start to Main Level and no Complete Game route. No claim of full game completion or independent player art review.
+- Next, check a clean configured build and extracted candidate on a fresh profile with physical controls. Confirm Add > Particle, preview, project copies, blank creation, reopening, placement and the missing-library warning. An independent reviewer must follow docs/VERIFICATION_CHECKLIST.md. Story Flow guidance and route readability remain a separate workstream. Keep the original projects intact.
+
+# Inspector sections closed on entry (21 December 2026)
+
+Local preview branch `feature/studio-ui-refresh-20261220` at implementation `e7d89aa3f73426a83af1fb1d628c17e98ba7f2ad` on `8bfa6d2ed414b6d55ffe339dc4ff843723c68f50`. No upstream change, push, packaging or release sign-off.
+
+- Inspect the 35 paths with `git diff --name-only 8bfa6d2 e7d89aa`. Studio changes cover InspectorSectionFramework, StudioApplication, S1BInspectorSectionMigration, StudioSurfaceTools, AICharacter, AICombat, AIPatrolRoute, CharacterPrefab, Phase7HairMaterial, Phase7Gate7A-F and S4B/S4D inspector headers and callbacks, NightSkyStudioIntegration, TerrainInspectorSections, the V2 particle implementation included by V3, and Phase5Gate5/7/8/9 Render controls. Contract changes cover CW04, NightSky, Phase7Gate7B, S1B, S4D and StudioDisclosurePolicy. Added transient state tests in S1AInspectorSectionFrameworkTests.cpp. See docs/ARCHITECTURE.md and docs/FEATURE_MATRIX.csv.
+- Inspector groups start closed on a new selection or workspace. Identity stays visible and groups toggle independently. Preserve temporary asset drawer edits. Explicit target actions can reveal a section. Ignore old expansion preferences without writing new ones. No change to the gameplay runtime, scene format, icon culling, animation logic, Story Flow or Screen Editor.
+- Windows x64 Release build using the existing isolated Ninja workspace. Checked changed Studio sources against Git. Ran `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe`, `RenegadeStudio.exe dx12 startup-smoke`, `RenegadeStudioUiPolicyTests.exe`, `Disclosure\sections.cmd` (MSVC S1AInspectorSectionFrameworkTests.cpp linked with the local framework and bridge), `RenegadeEditorPointLookupFocusedTests.exe` and `git diff --cached --check`. All passed. Studio SHA-256 `162c4f1c7e446efc359d63569fe5596b73a83d4796822bd9472f0a46107c5dc2`. No test driver in the preview.
+- 34 source checks passed using `cmake -DRENEGADE_SOURCE_DIR=<repo> -P Tests/<name>SourceContract.cmake` for names matching `SceneUi|PointLookup|MarkerIcons|InspectorMigration|DisclosurePolicy|Phase5Gate[45789]|Phase7Gate|CW04|CW05|CharacterAi|CharacterWorkflow|ParticleEmitter|S1AInspector|NightSky|S4[B-D]Script`. The local worktree lacks the shader submodule. Ran the unchanged test logic for NightSky against a scratch tree with the current sources and configured build's skyHF.hlsli. Updated the weather label expectation and checked both the preset and precipitation controls.
+- Local scratch harness only. Ran `ninja -f Disclosure\qa.ninja -j 12 Studio\FoldCheck.exe` and `FoldCheck.exe dx12 character-texture-review` using an isolated profile, disposable exterior test scene and a temporary in-memory Character. Initial inspection caught hidden controls being revealed each frame in Render and light fields leaking through their group. Fixed both. Desktop input affected the foreground runs, so repeated using a non-activating off-screen harness with `RG_SAVE_RUN=isolated` and `RG_SAVE_RUN=repeat`. Both passed 28 assertions, including changing targets, multi-selection, multiple open groups, layout refresh, temporary drawer, Terrain and Vegetation transitions, Environment, Render, Light and Character. Visually reviewed captures. No scene save. The disposable scene still matched SHA-256 `81d7c676e20d9a726686552e5e779589f8fa6c1a76c6844e76fc1d6a128cec21`.
+- Next steps before alpha are independent clean build verification and physical mouse, scaling, scroll and keyboard checks. Pay particular attention to particle emitter, selected rivers, long advanced panels and active mapping. The automated tests exercise handlers, not a full physical input pass. Discuss the item 6 specialist workspace redesign before starting it.
+
+# Studio inspector, weather and material tools (21 December 2026)
+
+Local branch `feature/studio-ui-refresh-20261220`, implementation `3d56b88be5cda8ff52a5642a315b976ab3e78d1d` on `e0ae02a47ec8a852f4d24af0b566d5f78c0ff10c`. No upstream changes, push or distribution. The earlier local embedded-resource fix is included. No release gate sign-off.
+
+- `Studio/src` changes cover `RenegadeStudioChrome.cpp`, `RenegadeStudioChromeAssets.cpp`, `RenegadeProjectHub.cpp`, `StudioApplication.cpp`, `StudioApplication.h`, `Phase5Gate5RenderWorkspace.cpp`, `Phase5Gate4MaterialInspector.cpp`, `NightSkyStudioIntegration.cpp`, `S1BInspectorSectionMigration.cpp`, `HeightProfile.h`, `InspectorProfile.h` and `StudioSurfaceTools.inl`.
+- `EngineBridge/include/renegade/bridge` adds `AtmosphereCommand.h` and `ProjectMaterials.h`. Coverage in `Tests/StudioUiPolicyTests.cpp`, `Tests/SurfaceMappingGraphicsProof.h` and `Tests/MaterialTextureGraphicsProof.cpp`. Design and exposure notes in `docs/ARCHITECTURE.md` and `docs/FEATURE_MATRIX.csv`.
+- Windows x64 Release using local Visual Studio environment and cached Ninja build with isolated copies of the changed sources. Ran `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe`, `RenegadeStudio.exe dx12 startup-smoke`, `ninja -f Pass5\checks.ninja -j 12 Studio\RenegadeStudioUiPolicyTests.exe Pass5\RenegadeMaterialTextureGraphicsProof.exe`, `RenegadeStudioUiPolicyTests.exe`, `RenegadeMaterialTextureGraphicsProof.exe <empty-proof-dir>`, `RenegadeEditorPointLookupFocusedTests.exe` and `RenegadeCharacterTextureArchiveTests.exe`. Passed. Studio executable SHA-256 `63963cf36a693099362b5fa4b6dd3a34c4e96573d24e24fc44fa7617d20ae0de`. No QA driver in the preview.
+- Ran `cmake -DRENEGADE_SOURCE_DIR=<repo> -P Tests/<name>SourceContract.cmake` for EditorPointLookup, MarkerIcons, Phase5Gate4, S1BInspectorMigration, SceneUiGate2 through SceneUiGate6 and StudioDisclosurePolicy. All ten passed after restoring full slider label contrast. `git diff --cached --check` passed.
+- Local QA only, with isolated profiles and a disposable exterior test scene clone. The helper targets and audit scripts live outside Git. Ran `ninja -f Pass5\qa.ninja -j 12 Studio\ToolsCheck.exe` and `ToolsCheck.exe dx12 character-texture-review` with `RENEGADE_G4_STUDIO_TEST_PROJECT` pointing at the clone and `RG_SAVE_RUN` selecting store, verify, audit, final and controls. Verified the finish dropdown callback and committed horizon, water and extinction colours through the picker handlers. Undo restored the previous channels and ocean alpha stayed unchanged. Inspected captures of Transform, Rendering, Materials, library, Render, Clouds, Fog, Ocean and the Asset Browser. Verified the Textures format selection and thumbnail drawing. The driver calls handlers directly. No full physical mouse pass, DPI sweep or exhaustive screen review.
+- Native scene save and fresh reopen found one user of the new glazed copy with three GPU maps and 114 remaining users of the original material (115 before). Make unique, library copy and the small cloud profile accepted undo and redo. Small fourth threshold 0.2 to 0.336752 and the horizon override persisted. `python Pass5/audit.py original` and `python Pass5/audit.py save1` preserved all 319 original named resource payloads (316 images and three audio files) and verified the backup. The applied snapshot added three keyed images. Existing local standalone player with isolated profile, `RENEGADE_G13E13_FRAMES=180` and `RENEGADE_G13E13_PERF_CSV=<scratch-csv>` ran `RenegadeRuntime.exe dx12 --project <disposable-project>`. DX12 Main Level, 21,585 entities, 180 frames, exit 0.
+- Presets edit shared materials unless made unique first. Copies require an unambiguous supported static slot. Library snapshots are trusted same-project files and can increase scene size. Fog uses the horizon colour. Profiles address the first volumetric layer. No shader graph. No change to weapon or character keyframing, icon visibility logic or specialist editor workflows. At `origin/main` commit `bd25930e5f9888f342952a7166a7a637c8ccde14`, the marker overlay has projection and hierarchy checks. Geometry occlusion remains unconfirmed.
+- Next review the preview with the owner and discuss item 6 (Story Flow, Screen Editor and specialist workspaces) before editing it. Independently verify the exact revision from a clean build, including DPI, mouse focus, large libraries, non-default weather and packaged runtime. Keep the old scene recovery caveats below.
+
+# Studio scene resource preservation (21 December 2026)
+
+Local preview branch `feature/studio-ui-refresh-20261220`, implementation `9b7cdefd37aecf7ad0bb40dd88195128642f81e4` on `36c033444327d1d78ea4b9ed4cdeab44d6819377`. No upstream modification, push, distribution or release sign-off. This supersedes earlier handoff warnings about the local save defect. Old binaries and previously stripped files still need care.
+
+- `EngineBridge/src/CharacterTextureArchive.cpp` scopes embedding to scene serialization regardless of character count. `EngineBridge/src/TerrainService.cpp` and `EngineBridge/src/VegetationService.cpp` preserve resolved maps and repair missing stock bindings per slot during Studio and Runtime open.
+- `Tests/CharacterTextureArchiveTests.cpp` covers native environment textures and audio in a compressed archive with no loose source files. `Tests/TerrainTests.cpp` checks map and UV preservation alongside stock normal relocation.
+- `docs/Renegade-Scene-Save-Issue.md` records the reproduction, recovery limits and archive comparisons. See also `docs/ARCHITECTURE.md` and `docs/FEATURE_MATRIX.csv` rows REN-SER-001, REN-MAT-UI-001 and REN-MAT-UI-003.
+
+Windows x64 DX12 Release evidence, isolated Ninja workspace with cached engine libraries. Relative paths refer to the local validation workspace. Temporary probes and build recipes are outside Git.
+
+- Reproduced the failure with `SaveQA\BaselineArchive.exe` linked against the old library. Ran `ninja -f SaveQA\qa.ninja -j 6 Studio\EmbeddedCheck.exe` and `EmbeddedCheck.exe dx12 character-texture-review` with fresh profiles and disposable project copies. The driver called Studio Save, then exited for each reopen. Used `python SaveQA\audit.py save1`, `python SaveQA\audit.py save2`, `python SaveQA\mapaudit.py assign` and `python SaveQA\finalcheck.py`. All 319 original file names, sizes and SHA-256 values matched after each save. Verified the original reference and both backup mechanisms. Inspected both reopened exterior views and all three Inspector tiles. Normal replacement retained its project asset ID. Only temporary copies were removed after comparison.
+- Ran `ninja -f SaveQA\clean.ninja -j 6 Studio\RenegadeStudio.exe Studio\RenegadeStudioUiPolicyTests.exe SaveQA\RenegadeCharacterTextureArchiveTests.exe SaveQA\RenegadeTerrainTests.exe` and `ninja -f SaveQA\clean.ninja -j 6 SaveQA\RenegadeBridgeTests.exe SaveQA\RenegadeMaterialTextureAssetTests.exe SaveQA\RenegadeMaterialTextureGraphicsProof.exe SaveQA\Player\RenegadeRuntime.exe`. The normal local build now links the three updated objects. `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe` was up to date. Final Studio SHA-256 `afa9dab66f3adb7dc4a06dbdf73fd991e4e867f468c9257c56de03ea3d6bda3c`. No test-driver markers in the binary.
+- Passed `RenegadeCharacterTextureArchiveTests.exe`, `RenegadeTerrainTests.exe`, `RenegadeBridgeTests.exe`, `RenegadeMaterialTextureAssetTests.exe`, `RenegadeMaterialTextureGraphicsProof.exe <empty-output-folder>`, `RenegadeStudioUiPolicyTests.exe`, `RenegadeEditorPointLookupFocusedTests.exe` and `RenegadeStudio.exe dx12 startup-smoke`. All ten `cmake -DRENEGADE_SOURCE_DIR=<checkout> -P <contract>` runs for Tests/*SourceContract.cmake matching SceneUi, PointLookup, MarkerIcons, InspectorMigration, DisclosurePolicy or Phase5Gate4 passed. `git diff --cached --check` passed.
+- `RenegadeRuntime.exe dx12 --project <copy> --renegade-smoke-autoplay --renegade-smoke-exit` entered Main Level but returned 27 (flow_not_complete). The fixture has only Game Start and Main Level. Its flow cannot reach Complete Game. Tested actual level startup and rendering with `RENEGADE_G13E13_PERF_CSV=<scratch-csv>`, `RENEGADE_G13E13_FRAMES=180` and `RenegadeRuntime.exe dx12 --project <copy>`. Both edited copies entered Main Level, recorded 180 frames after warm-up and exited 0.
+
+Next run full CI and independent verification against this implementation. Check audio playback and packaged relocation separately. File bytes were verified, audio playback was not. A missing image cannot be reconstructed from an empty archive table alone. Protect any known good archive before recovery. Automatic neighbouring surface matching remains deferred.
+
+# Scene material drops and precision mapping (20 December 2026)
+
+Local preview branch `feature/studio-ui-refresh-20261220`, implementation `093a67fb6c7bb42083f6f4156cc90dd9c164bde5`, base `a636983`. This follow-up only records the handoff. No remote push or release.
+
+- `Studio/src/StudioMaterialGallery.h` and `Studio/src/RenegadeStudioChrome.h` and `.cpp` supply material IDs from the sphere grid and large sample. Click pins. Drag previews the sphere and highlights a valid static target orange. `Studio/src/StudioApplication.h` and `.cpp` route input and foreground rendering. `Studio/src/Phase5Gate4MaterialInspector.cpp` owns the gesture, release pick, selection, Inspector and precision input. `Studio/src/StudioTextureDrag.h` supplies the step maths. W nudges one texel, E turns 22.5 degrees and R changes size by one percentage point. Shift-drag snaps to pixels, 15 degrees or 1%.
+- `EngineBridge/include/renegade/bridge/SurfaceMaterialCommand.h` binds an existing scene material to the picked slot across LODs. A shared mesh gets a local copy on change. `EngineBridge/include/renegade/bridge/SurfaceMapping.h` provides the fallback pivot and shared mesh helpers. `Tests/StudioUiPolicyTests.cpp` and `Tests/SurfaceMappingGraphicsProof.h` extend coverage. See `docs/ARCHITECTURE.md` and `docs/FEATURE_MATRIX.csv` rows REN-MAT-UI-002 and REN-MAT-UI-003.
+
+Local Windows x64 DX12 evidence using an isolated Release build and cached engine libraries.
+
+- Ran `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe`. Ran `RenegadeStudio.exe dx12 character-texture-review` twice with temporary scripted gallery, gesture and keyboard-step calls in an exterior test scene copy. Visually inspected the orange target, weathered oak on test wall 02, adjoining stone and four right taps turning the oak grain 90 degrees. The second run started with no selection. Grid and large preview, click-to-pin, cancel, outside release, fast release, no-op, drawer close, Inspector selection, shared instance isolation, separate Undo/Redo, full 16-step return, one texel, 1% and left turn passed. The graphics fixture passed shared and unique meshes, slots, LODs and a synthetic native archive round trip. exterior test scene was never saved and its scene hash was unchanged.
+- Removed all temporary hooks and rebuilt the three affected translation units. Confirmed the final executable contains no probe strings. `RenegadeStudioUiPolicyTests.exe`, `RenegadeEditorPointLookupFocusedTests.exe` and `RenegadeStudio.exe dx12 startup-smoke` passed. Ran `cmake -DRENEGADE_SOURCE_DIR=<checkout> -P <contract>` for all ten Tests/*SourceContract.cmake matches of SceneUi, PointLookup, MarkerIcons, InspectorMigration, DisclosurePolicy or Phase5Gate4. All passed, as did `git diff --cached --check`.
+
+Next verify physical keyboard, mouse and DPI behaviour, dense slots (above 20,000 triangles the hover overlay draws the hit triangle and object bounds), the standalone graphics target and full CI. Slots can span multiple faces. Static UV0 mapping only. The [embedded texture save issue](docs/Renegade-Scene-Save-Issue.md) remains open. Use disposable copies. Automatic matching of neighbouring surfaces is deferred.
+
+# Studio per-object mapping and rotation (20 December 2026)
+
+Local preview branch `feature/studio-ui-refresh-20261220`, base `1ce1bfa`, implementation `f93df310c472107f59c53981c344c61ba4c40429`. This follow-up only updates HANDOFF.md. Supersedes the shared mapping behaviour below.
+
+- `Studio/src/Phase5Gate4MaterialInspector.cpp`, `Studio/src/StudioApplication.h` and `Studio/src/StudioTextureDrag.h` add E to rotate around the grab with horizontal LMB drag. Hold Shift to snap the stroke in 15 degree steps. W moves, R scales, Enter applies one command and Esc cancels. The selected object’s numeric mapping sliders are relative and reset after each adjustment. A direct material entity edit still changes its shared defaults.
+- `EngineBridge/include/renegade/bridge/SurfaceMapping.h` edits one static UV0 slot and its corresponding LOD slots. A shared mesh gets a private copy only when edited. Subset edges are split as needed. Undo and Cancel restore the original data and sharing. Material bindings and source textures stay intact. `docs/ARCHITECTURE.md` and `docs/FEATURE_MATRIX.csv` document this boundary.
+- `Tests/StudioUiPolicyTests.cpp` verifies anchoring, snap, turn, move and scale. `Tests/SurfaceMappingGraphicsProof.h` is wired into `Tests/MaterialTextureGraphicsProof.cpp`. The fixture passed on DX12 inside the temporary Studio test harness, including two instances, shared corners, a second slot, LODs, Undo/Redo, re-edit and in-memory native scene serialization/deserialization. The full standalone graphics-proof executable was not run.
+
+Local Windows x64 verification in the isolated Release build with cached engine libraries and matching changed sources.
+
+- Ran `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe`. Used `RenegadeStudio.exe dx12 character-texture-review` with a temporary scripted input harness and a disposable exterior test scene project. Inspected native captures of test wall 02 before, rotated 90 degrees and after a combined edit. The adjoining masonry stayed horizontal. test wall 01 and a temporary instance sharing the original mesh kept their UVs and tangents. No material or object transform change. Pivot and move errors stayed below 0.000001 UV. A stationary drag after rotation was stable for 120 updates. Verified one history entry, Undo/Redo, re-grab, cancellation, selection change, offset slider and unique mesh rollback. exterior test scene scene SHA-256 remained unchanged. No owner scene save.
+- Restored both clean entry sources, forced their recompilation, relinked and checked that the resulting executable contains neither test probe string. `RenegadeStudioUiPolicyTests.exe`, `RenegadeEditorPointLookupFocusedTests.exe` and `RenegadeStudio.exe dx12 startup-smoke` passed. Ran `cmake -DRENEGADE_SOURCE_DIR=<checkout> -P <contract>` for all ten Tests/*SourceContract.cmake matches of SceneUi, PointLookup, MarkerIcons, InspectorMigration, DisclosurePolicy or Phase5Gate4. All passed. `git diff --cached --check` passed.
+
+Limitations and next checks. A material slot can span several faces on one object. Animated, skinned and unsafe split cases are excluded. Assess dense mesh upload cost during dragging, physical keyboard and mouse input and DPI settings, then run the full graphics target and independent release checklist. The [unrelated embedded texture save issue](docs/Renegade-Scene-Save-Issue.md) remains open. Use disposable copies only.
+
+# Studio viewport texture mapping (20 December 2026)
+
+Local preview on `feature/studio-ui-refresh-20261220`, base `f2305f7`, implementation `701fd44c691a02fd70a347bdb853083aaae54461`. This follow-up only changes HANDOFF.md.
+
+- `Studio/src/Phase5Gate4MaterialInspector.cpp` and `Studio/src/S1BInspectorSectionMigration.cpp` expose Materials > Edit Mapping. Hold LMB on the selected surface to move the material, lift to re-grab, use R for anchored scale or W for move. Enter/Apply commits a single undoable command. Esc/Cancel restores the original. A shared material affects all its users.
+- `Studio/src/StudioTextureDrag.h` implements the mapping maths. `Studio/src/StudioApplication.cpp` and `Studio/src/StudioApplication.h` handle viewport input and suppress competing tools. `Tests/StudioUiPolicyTests.cpp` covers drag and scale behaviour. `docs/FEATURE_MATRIX.csv` tracks REN-MAT-UI-003.
+
+Windows x64 DX12 local verification used the isolated Release preview build described below. The incremental build reused the engine and bridge libraries.
+
+- Ran `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe`. Ran `RenegadeStudio.exe dx12 character-texture-review` with a temporary scripted gesture harness on a disposable exterior test scene copy. A 30-step drag and a single fast drag produced identical offsets on test wall 02 after switching picking to the unjittered camera. Scaling to 0.5 tiling held the grabbed point fixed. Checked selection and object transform, release over UI, one edit on Apply, Undo, Redo, cancellation and selection change. The scene file hash stayed unchanged.
+- Removed the harness and rebuilt. `RenegadeStudioUiPolicyTests.exe`, `RenegadeEditorPointLookupFocusedTests.exe` and `RenegadeStudio.exe dx12 startup-smoke` passed. Ran `cmake -DRENEGADE_SOURCE_DIR=<checkout> -P <contract>` on the ten Tests/*SourceContract.cmake files matching SceneUi, PointLookup, MarkerIcons, InspectorMigration, DisclosurePolicy or Phase5Gate4. All passed, as did `git diff --cached --check`.
+
+Static UV0 only. No rotation, geometry changes, new serialization or runtime changes. The [existing scene save issue](docs/Renegade-Scene-Save-Issue.md) remains open. Use disposable copies. Did not save or reload exterior test scene. Before release, check physical mouse input and DPI scaling, verify persistence on a safe fixture, and run the full checklist and CI on the candidate commit.
+
+# Studio material sphere gallery (20 December 2026)
+
+Local branch `feature/studio-ui-refresh-20261220`, base `68da75a`, implementation `504a6be24ca0681f4082182b205c287adf5120e6`. This follow-up only updates HANDOFF.md. This is a preview. The [existing scene save issue](docs/Renegade-Scene-Save-Issue.md) remains open. The gallery never invokes a save or changes a material.
+
+- `Studio/src/RenegadeStudioChrome.cpp` and `Studio/src/RenegadeStudioChrome.h` add a transient Materials tab beside Asset Browser. Hover enlarges a sample and clicking pins it for comparison. The wheel moves between rows. `Studio/src/StudioApplication.cpp` retains the four existing preference keys and restores this temporary view to Assets after restart. The individual texture replacement workflow stays available.
+- `Studio/src/StudioMaterialGallery.h`, `Studio/shaders/RenegadeMaterialSphere.hlsl` and `Studio/CMakeLists.txt` supply the visible grid, GPU shading and shader deployment. `docs/FEATURE_MATRIX.csv` records the feature. The gallery reads live material state and texture views for the visible cells plus the large sample. Fixed lighting approximates PBR shading. Per-object vertex colours, custom shader effects, extra UV sets, animated decals and specialised material models may differ from the scene.
+
+Local evidence on Windows x64 DX12 using the same isolated Release Ninja build described below.
+
+1. `python sphereBase.py`, `python sphereChrome.py` and `python sphereQA.py` prepared temporary capture builds outside the checkout. `.\build.cmd` ran `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe`. Staged the HLSL file in Content/shaders manually for the cached build. The CMake deployment rule was reviewed but packaging and full CI were not run.
+2. Ran `.\RenegadeStudio.exe dx12 character-texture-review` from Studio with RENEGADE_G4_STUDIO_TEST_PROJECT set to a fresh exterior test scene copy and RGUI_PROBE set to spheres and then gallery. Both exited 0. Inspected native 1920 x 1009 captures with 638 real scene material records. Scripted pointer coordinates exercised scroll and preview selection in 238 and 340 px drawers. No scene save or physical mouse automation. `Get-FileHash` confirmed the scene still matched the intact source SHA-256 below. Separately extracted the Grid struct and ran `g++ -std=c++17 -Wall material-grid.cpp -o material-grid` and `./material-grid` in a scratch directory. All 168 layout and hit coverage cases passed.
+3. Restored normal sources, settings and entry point, reran `.\build.cmd`, `.\Studio\RenegadeStudioUiPolicyTests.exe` and from Studio `.\RenegadeStudio.exe dx12 startup-smoke`. All passed. Verified the final binary contains no RGUI_PROBE and source and shader bytes matched the checkout. Ran the same ten CMake source contracts and EditorPointLookupWorkProbe as below. All passed, as did `git diff --cached --check`.
+
+Next verify physical input at different DPI settings and the installed shader in an independently packaged preview. No release or upstream changes.
+
+# Studio Materials Inspector preview (20 December 2026)
+
+Branch `feature/studio-ui-refresh-20261220`. Base `1ae6c8a63c6f799b73f7b983636c01ae8aa93869`. Implementation `1e5e77e2503917a6675ead0abf5eff2ece1ee408`. This follow-up only updates HANDOFF.md. Local preview only. No release, main branch, upstream or serialization changes.
+
+**Open data-loss issue.** See [the scene save report](docs/Renegade-Scene-Save-Issue.md). The exterior test scene lost all 316 embedded textures and three embedded audio records from the archive on a save and fresh-process reopen, including when no materials were edited. A 17 December Studio save already had an empty table. A project-managed texture and tint did survive. Use disposable copies only. Original and two pre-test scene backups have identical SHA-256. The owner requested documentation only for this issue. The scene writer remains out of scope.
+
+## Changes
+
+- Under `Studio/src/`, `Phase5Gate4MaterialInspector.cpp`, `S1BInspectorSectionMigration.cpp` and `StudioApplication.h` implement material and shader selection, Albedo / Normal / Surface previews, base colour with the existing wheel and outlined Apply, U/V tiling, optional advanced controls, draft identity checks and texture assignment through the existing bridge.
+- `Studio/src/RenegadeStudioChrome.cpp`, `Studio/src/RenegadeStudioChrome.h` and `Studio/src/RenegadeStudioChromeAssets.cpp` add a texture-only drawer, exact dragged-path lookup and on-demand image card previews. A single background WIC decode at a time is limited to 8192 x 8192 pixels in total. Files unsupported by WIC or above that budget can use the fallback card.
+- `Studio/src/StudioUiPolicy.h`, `Tests/StudioUiPolicyTests.cpp` and `Tests/Phase5Gate4SourceContract.cmake` cover layout and material interaction guards. `docs/FEATURE_MATRIX.csv` records exposure. `docs/Renegade-Scene-Save-Issue.md` records the separate save failure.
+
+## Local checks
+
+1. Used the isolated Windows x64 DX12 preview build from the workspace preview below. `.\build.cmd` runs the VS x64 environment and `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe` with the matching cached engine and bridge libraries. Incremental Release build only. Packaging and full CI were not run.
+2. Disposable capture build only, `python matharness.py` and `.\build.cmd`, then from its Studio directory `.\RenegadeStudio.exe dx12 character-texture-review` with RENEGADE_G4_STUDIO_TEST_PROJECT pointing at each copy and RGUI_PROBE selecting matsave, matreload, matcontrol or controlreload. Temporary capture/probe scripts are excluded from Git. Inspected native 1920 x 1009 captures of the compact section, Advanced settings, inline wheel and texture drawer. The filtered fresh project had 380 matching cards and no non-texture results. Visible image previews rendered. Initial map hit tests, Cancel, colour Apply preserving opacity, Undo/Redo, rejection outside tiles, direct assignment of a loose image to Normal and registered texture to Surface, and Undo of Clear passed in the scripted checks. The material tint and assigned Normal ID returned after restart. Embedded textures failed as described above. Read-only archive counts via `python auditmaps.py` and file comparisons via `Get-FileHash` are described in the report.
+3. Restored the normal entry point and StudioApplication.cpp, removed capture hooks from the build, restored the isolated settings and rebuilt. The final path lookup for unregistered drops and browser button enablement received compile and source checks after capture. Built source hashes matched the checkout. `.\Studio\RenegadeStudioUiPolicyTests.exe`, `.\RenegadeStudio.exe dx12 startup-smoke` from Studio and the unchanged `RenegadeEditorPointLookupFocusedTests.exe` passed. Verified the binary lacks RGUI_PROBE.
+4. From the source checkout, `$repo=(Get-Location).Path; Get-ChildItem Tests\*SourceContract.cmake | Where-Object Name -match 'SceneUi|PointLookup|MarkerIcons|InspectorMigration|DisclosurePolicy|Phase5Gate4' | ForEach-Object { cmake "-DRENEGADE_SOURCE_DIR=$repo" -P $_.FullName }` passed all ten contracts. `git diff --cached --check` passed.
+
+Next Inspector check is a manual pointer run on a disposable copy, including a loose image other than the first card, registered assets, changing selection, scrolling and toggling Advanced. Automated probes called handlers and checked positions without driving a physical mouse. Check high DPI and narrow layouts. No standalone gameplay or performance claim. Release remains blocked by scene data loss and requires independent verification.
+
+# Studio scene workspace preview (20 December 2026)
+
+Local branch `feature/studio-ui-refresh-20261220`, base `bd25930e5f9888f342952a7166a7a637c8ccde14`, implementation `1bc4bdc5f04fb9999e1adf0ad38f141cadcb79af`. This follow-up changes HANDOFF.md only. No release or upstream change.
+
+- Studio/src/RenegadeStudioChrome.cpp and .h, RenegadePhysicsLabStudioChrome.cpp, StudioApplication.cpp, StudioTheme.h, StudioButtonVisual.h and StudioUiPolicy.h. First-run panel widths, readable scene labels, real search field, icon-backed hierarchy and drawer, labelled Test Game where space permits, charcoal panels and outlined primary buttons. Category counts come from the supplied row snapshot. Deeply nested rows use the same bounded indent for clicks and drawing.
+- Tests/StudioUiPolicyTests.cpp and Tests/SceneUiGate3SourceContract.cmake. Width checks cover 1024 through 3840 logical px. The existing preference format, drawer behaviour, feature exposure, gameplay, serialized scenes and renderer are unchanged.
+
+Local Windows x64 Release DX12 checks on a copy of exterior test scene. Commands below use the dedicated preview build directory or the source checkout as appropriate. The preview reuses the matching cached engine and bridge libraries and MSVC Release Ninja rules. This was an incremental Studio build with packaging disabled. The temporary capture harness is outside the branch.
+
+1. `python prepare.py`, `.\build.cmd` (VS x64, `ninja -j 14 Studio\RenegadeStudioUiPolicyTests.exe Studio\RenegadeStudio.exe`) and `.\Studio\RenegadeStudioUiPolicyTests.exe` passed. `RenegadeEditorPointLookupFocusedTests.exe` from the unchanged engine build printed EditorPointLookupWorkProbe PASS.
+2. From the checkout, `$repo=(Get-Location).Path; Get-ChildItem Tests\*SourceContract.cmake | Where-Object Name -match 'SceneUi|PointLookup|MarkerIcons|InspectorMigration|DisclosurePolicy|Phase5Gate4' | ForEach-Object { cmake "-DRENEGADE_SOURCE_DIR=$repo" -P $_.FullName }` passed all ten contracts. `git diff --cached --check` passed.
+3. Capture only, in the disposable build copy, `python probe.py` then `.\build.cmd`. From its Studio directory, with RENEGADE_G4_STUDIO_TEST_PROJECT set to the copied project and RGUI_PROBE set to base, refresh or custom, run `.\RenegadeStudio.exe dx12 character-texture-review`. The harness used the active Studio render path, warmed up for 180 frames and timed 480 frames using QPC. Both compared runs had 8701 objects, eye (108,101,-137), VSync on, 1920 x 1009 and drawer closed. Base 1240 x 851, 74.66 fps, p95 13.5161 ms. Refresh 1388 x 851, 74.97 fps, p95 13.5204 ms. The 11.94% viewport area increase is measured. VSync prevents conclusions about uncapped performance. Inspected the native captures. The existing cyan world markers still obscure parts of this exterior.
+4. A separate launch with isolated Saved/RenegadeStudio.ini seeded with the existing workspace preference bits for 287 / 341 / 264 px and drawer_open true restored bounds (287,98)-(1579,685) exactly. Inspected the open browser and restored the temporary preferences. Splitter input and writing new settings were not exercised interactively.
+5. Restored the original entry point with `tar -xf src.zip Studio/src/main_Windows.cpp`, touched the timestamp, ran `.\build.cmd` and verified main_Windows.cpp recompiled and Studio relinked. The executable contains no RGUI_PROBE. UI policy checks and `.\RenegadeStudio.exe dx12 startup-smoke` returned 0. Compared the built sources with the checkout.
+
+Next step is owner review at full size, then validate the shared colours on other workspaces, compact layouts, splitter drag/restart and real Test Game input. Keep the planned PBR Inspector, texture picker/drop targets, Basic/Advanced controls and material previews in a separate change. Full CI, packaged distribution and independent exact-commit verification are outstanding. Follow docs/VERIFICATION_CHECKLIST.md before release.
+
 # Post-merge maximum-terrain GPU CI recovery (19 December 2026)
 
 Base main: `872ff43ea397ceb8093b59258b3c3b37c26c696d`.

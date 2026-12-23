@@ -82,7 +82,9 @@ int main()
     Check(Binding(map, GameplayAction::CancelEquipment).keyboard == "C", "cancel default is not C");
     Check(Binding(map,GameplayAction::OffHandUse).mouse=="MOUSE_RIGHT",
         "off-hand default is not right mouse");
+    Check(Binding(map, GameplayAction::AltFire).keyboard=="V", "alternate fire default");
     auto rebound = map;
+    rebound.bindings[static_cast<std::size_t>(GameplayAction::AltFire)].keyboard="Z";
     rebound.bindings[static_cast<std::size_t>(GameplayAction::OffHandUse)].keyboard="B";
     rebound.bindings[static_cast<std::size_t>(GameplayAction::OffHandUse)].mouse="";
     rebound.bindings[static_cast<std::size_t>(GameplayAction::CancelEquipment)].keyboard = "X";
@@ -94,6 +96,7 @@ int main()
     GameplayInputMap reopened;
     Check(ReadGameplayInputMap(root.generic_u8string(), reopened, error),
         "persisted input map did not reopen: " + error);
+    Check(Binding(reopened, GameplayAction::AltFire).keyboard=="Z", "alternate fire rebind lost");
     Check(Binding(reopened, GameplayAction::MoveForward).keyboard == "I" &&
             Binding(reopened, GameplayAction::MoveBackward).keyboard == "K",
         "keyboard rebinds did not round-trip");
@@ -166,6 +169,9 @@ int main()
         Check(ReadGameplayInputMapFile(
                 legacyPath.generic_u8string(), legacyMap, error),
             "pre-S7 version-1 input map did not migrate in memory: " + error);
+        Check(Binding(legacyMap, GameplayAction::AltFire).keyboard=="V" &&
+            Binding(legacyMap,GameplayAction::Aim).mouse=="MOUSE_RIGHT",
+            "legacy input map lost aim or alt fire");
         Check(Binding(legacyMap, GameplayAction::Interact).keyboard == "E",
             "legacy input map did not receive the S7 E Interact default");
         Check(Binding(legacyMap, GameplayAction::Reset).keyboard == "F8" &&

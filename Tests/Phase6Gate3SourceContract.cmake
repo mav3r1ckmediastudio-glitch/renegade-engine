@@ -100,15 +100,27 @@ endif()
 
 file(READ "${studio_audio_workspace}" studio_workspace_text)
 foreach(token IN ITEMS
-    "ADD GLOBAL SOUND"
-    "ADD 3D SOUND"
+    "Add global sound"
+    "Add 3D sound"
+    "CreateGlobalSound"
     "CreateSpatialSound"
-    "PREVIEW PLAY"
-    "AUDIO ASSET..."
+    "previewPlay.SetText(\"Preview\")"
+    "Choose clip"
+    "FinishDialog()"
     "Content/Audio"
-    "USE // SFX"
-    "USE // MUSIC"
-    "USE // AMBIENCE")
+    "Output   /   Effects"
+    "Output   /   Music"
+    "Output   /   Ambience"
+    "Output   /   Voice"
+    "sources.SetSelectedByUserdataWithoutCallback"
+    "sources.OnSelect"
+    "SelectSource(args.userdata)"
+    "section = Section::None"
+    "Toggle(Section::Advanced)"
+    "Toggle(Section::Mixer)"
+    "bridge::DescribeAudioClip"
+    "GetTotalSamplesPlayed(&previewInstance)"
+    "Commands().Revision()")
     string(FIND "${studio_workspace_text}" "${token}" found)
     if(found EQUAL -1)
         message(FATAL_ERROR "Phase 6 Gate 3 Audio workspace contract missing ${token}")
@@ -182,7 +194,7 @@ foreach(token IN ITEMS
 endforeach()
 foreach(token IN ITEMS
     "previewInstance"
-    "2D AUDITION"
+    "Playing once in 2D."
     "StopPreview"
     "CreateSoundInstance")
     string(FIND "${studio_workspace_text}" "${token}" found)

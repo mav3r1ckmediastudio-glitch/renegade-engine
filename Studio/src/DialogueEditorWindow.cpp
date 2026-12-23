@@ -84,7 +84,25 @@ class DialogueOutline : public wi::gui::TreeList
         }
         return rows;
     }
-    float RowHeight() const { return 52 * uiScale; }
+    float RowHeight() const { return 46 * uiScale; }
+    bool reveal = false;
+    void MarkMatch(int row) { for (int i = 0; i < int(items.size()); ++i) items[i].selected = i == row; }
+    void RevealSelection()
+    {
+        for (int row = 0; row < GetItemCount(); ++row)
+        {
+            if (!items[row].selected) continue;
+            int depth = items[row].level;
+            for (int p = row-1; p >= 0 && depth > 0; --p)
+                if (items[p].level < depth)
+                {
+                    items[p].open = true;
+                    depth = items[p].level;
+                }
+            reveal = true;
+            break;
+        }
+    }
     void Update(const wi::Canvas &canvas, float dt) override
     {
         if (!IsVisible()) return;
@@ -94,6 +112,18 @@ class DialogueOutline : public wi::gui::TreeList
         scrollbar.SetOverScroll(0);
         scrollbar.SetSize({10 * uiScale, scale.y});
         scrollbar.SetPos({translation.x + scale.x - 10 * uiScale, translation.y});
+        if (reveal && scale.y > RowHeight())
+        {
+            reveal = false;
+            for (size_t i = 0; i < rows.size(); ++i)
+                if (items[rows[i]].selected)
+                {
+                    const auto y = scrollbar.GetOffset() + float(i)*RowHeight();
+                    if (y < 0) scrollbar.Scroll(-y);
+                    else if (y + RowHeight() > scale.y) scrollbar.Scroll(scale.y - y - RowHeight());
+                    break;
+                }
+        }
         scrollbar.Update(canvas, dt);
         if (!IsEnabled() || dt <= 0) return;
         auto pointer = GetPointerHitbox();
@@ -131,7 +161,7 @@ class DialogueOutline : public wi::gui::TreeList
     {
         if (!IsVisible()) return;
         ApplyScissor(canvas, scissorRect, cmd);
-        Rect(translation.x, translation.y, scale.x, scale.y, Panel, cmd);
+        Rect(translation.x, translation.y, scale.x, scale.y, theme::Canvas, cmd);
         const auto rows = VisibleRows();
         for (size_t n = 0; n < rows.size(); ++n)
         {
@@ -149,10 +179,10 @@ class DialogueOutline : public wi::gui::TreeList
                                 item.name.rfind("Action:", 0) != 0 &&
                                 item.name.rfind("Show if:", 0) != 0;
             const auto fill = item.selected ? theme::Selected :
-                index == item_highlight ? theme::Active : theme::Focus;
-            Rect(left + 24 * uiScale, y + 3 * uiScale, width - 24 * uiScale,
+                index == item_highlight ? theme::Focus : theme::Idle;
+            theme::ButtonRect(left + 24 * uiScale, y + 3 * uiScale, width - 24 * uiScale,
                  RowHeight() - 6 * uiScale, item.selected ? Accent : theme::Border, cmd);
-            Rect(left + 25 * uiScale, y + 4 * uiScale, width - 26 * uiScale,
+            theme::ButtonRect(left + 25 * uiScale, y + 4 * uiScale, width - 26 * uiScale,
                  RowHeight() - 8 * uiScale, fill, cmd);
             auto draw = [&](std::string label, float x, float top, int size, wi::Color color, float bold = 0.f) {
                 wi::font::Params fp(x, top, size);
@@ -181,14 +211,14 @@ class DialogueOutline : public wi::gui::TreeList
             const float x = left + 38 * uiScale;
             if (spoken)
             {
-                draw(item.name.substr(0, colon), x, y + 7 * uiScale, theme::CaptionSize, Accent, .15f);
-                draw(item.name.substr(colon + 2), x, y + 24 * uiScale, theme::ScriptSize, Text, .12f);
+                draw(item.name.substr(0, colon), x, y + 5 * uiScale, theme::CaptionSize, Accent, .15f);
+                draw(item.name.substr(colon + 2), x, y + 22 * uiScale, 15, Text, .12f);
             }
             else if (reply)
             {
-                draw(item.name.substr(7), x, y + 8 * uiScale, theme::ScriptSize, Text, .12f);
+                draw("Reply    " + item.name.substr(7), x, y + 5 * uiScale, 15, Text, .12f);
                 if (size_t(index) < hints.size())
-                    draw(hints[index], x, y + 32 * uiScale, theme::CaptionSize, theme::Muted);
+                    draw(hints[index], x, y + 25 * uiScale, theme::CaptionSize, theme::Muted);
             }
             else
                 draw(reply ? item.name.substr(7) : item.name, x, y + 17 * uiScale,
@@ -249,18 +279,16 @@ struct DialogueEditorWindow::Impl
     std::vector<Ref> refs;
     std::vector<std::string> rowKeys;
     std::map<std::string, bool> expanded;
-    struct LayoutItem
-    {
-        wi::gui::Widget *widget;
-        XMFLOAT2 pos, size;
-    };
-    std::vector<LayoutItem> layout;
-    float uiScale = 1, canvasWidth = 0, canvasHeight = 0, canvasDpi = 0;
+    float canvasWidth = 0, canvasHeight = 0, canvasDpi = 0;
+    std::uint64_t footerRevision = ~std::uint64_t(0);
+    bool unsaved = false, example = false;
+    std::string workflow, gameHint;
     std::vector<DialogueDocument> assets;
     std::vector<DialogueDocument> undo, redo;
     DialogueButton save, newDoc, load, discard, assign, addLine, addReply, remove, undoButton, redoButton, play,
         addOutcome, addCondition, addAction;
-    DialogueButton advancedBox;
+    DialogueButton advancedBox, findNext;
+    wi::gui::TextInputField search;
     DialogueCheckBox onceBox, permitBox, matchAllBox;
     wi::gui::ComboBox library, next, kind, voice, target;
     wi::gui::ComboBox display;
@@ -272,8 +300,8 @@ struct DialogueEditorWindow::Impl
     wi::gui::TextInputField name, speaker, key, value, textSize, opacity;
     DialogueText text;
     DialogueOutline tree;
-    wi::gui::Label help, selectionLabel, previewHeading, previewHint, appearanceHeading, conversationHeading, textHeading, destinationHeading, ruleSummary, voiceHeading;
-    wi::gui::Label workflow, voiceHint, gameHeading, gameHint, exampleNote;
+    wi::gui::Label help, selectionLabel, previewHeading, appearanceHeading, conversationHeading, textHeading, destinationHeading, ruleSummary, voiceHeading;
+    wi::gui::Label exampleNote;
     DialogueButton showAdvanced, audition, importVoice, voiceFolder, refreshVoices, testGame;
     explicit Impl(DialogueEditorWindow *w) : owner(w)
     {
@@ -283,7 +311,6 @@ struct DialogueEditorWindow::Impl
         w.SetPos({x, y});
         w.SetSize({width, height});
         owner->AddWidget(&w);
-        layout.push_back({&w, {x, y}, {width, height}});
     }
     void Button(DialogueButton &b, const char *label, float x, float y, float w, std::function<void()> fn)
     {
@@ -339,6 +366,7 @@ struct DialogueEditorWindow::Impl
     {
         ++editRevision;
         Rebuild();
+        tree.RevealSelection();
         RefreshFields();
     }
     void Row(std::string label, int depth, Ref ref)
@@ -455,16 +483,18 @@ struct DialogueEditorWindow::Impl
     {
         sync = true;
         advancedBox.primary = advanced;
+        conversationHeading.SetText("Conversation    /    " + std::to_string(doc.lines.size()) +
+            (doc.lines.size()==1 ? " line" : " lines"));
         advancedBox.SetText(advanced ? "Advanced: On" : "Advanced");
         auto *l = L();
         auto *r = R();
         auto *o = O();
         auto *c = C();
         auto *a = A();
-        workflow.SetText(!advanced ? "Select a line to edit. Add replies, then select a reply and Add response."
+        workflow = !advanced ? "Select a line to edit. Add replies, then select a reply and Add response."
             : !r ? "Advanced is on. Select or add a player reply to edit conditions and alternative outcomes."
             : o ? "Advanced: edit this outcome's conditions and destination. Add actions with + Action."
-                : "Advanced: add conditions or outcomes to this reply. Select an outcome below it to add actions.");
+                : "Advanced: add conditions or outcomes to this reply. Select an outcome below it to add actions.";
         name.SetValue(doc.name);
         textSize.SetValue(doc.theme.textSize);
         opacity.SetValue(doc.theme.panelOpacity);
@@ -491,6 +521,8 @@ struct DialogueEditorWindow::Impl
         voice.SetSelectedWithoutCallback(voiceIndex);
         voice.SetVisible(l && !r);
         voiceHeading.SetVisible(l && !r);
+        exampleNote.SetVisible(l && !r);
+        speaker.SetDescription("Speaker: ");
         importVoice.SetVisible(l && !r);
         voiceFolder.SetVisible(l && !r);
         refreshVoices.SetVisible(l && !r);
@@ -503,7 +535,9 @@ struct DialogueEditorWindow::Impl
         ruleSummary.SetText(r && r->outcomes.size() > 1 ? "Conditional replies are preserved." : "");
         ruleSummary.SetVisible(!advanced && r && r->outcomes.size() > 1);
         showAdvanced.SetVisible(!advanced && r && r->outcomes.size() > 1);
-        selectionLabel.SetText(c ? "CONDITION" : a ? "ACTION" : o ? "OUTCOME" : r ? "PLAYER REPLY" : "NPC LINE");
+        selectionLabel.SetText(c ? "Condition" : a ? "Action" : o ? "Outcome" : r ? "Player reply" :
+            l && l->id == doc.entry ? "Opening line" : "NPC line");
+        textHeading.SetText(r ? "Reply text" : "Dialogue text");
         speaker.SetVisible(l && !r);
         text.SetVisible(l && !o && !c && !a);
         next.ClearItems();
@@ -661,6 +695,9 @@ struct DialogueEditorWindow::Impl
             return false;
         }
         saved = EncodeDialogue(doc);
+        example = false;
+        footerRevision = editRevision;
+        unsaved = false;
         status = "Conversation saved. Choose an NPC below, then Save & attach.";
         ReloadLibrary();
         RefreshFields();
@@ -738,6 +775,8 @@ struct DialogueEditorWindow::Impl
         std::sort(voicePaths.begin(), voicePaths.end());
         for (const auto &path : voicePaths) voice.AddItem(fs::u8path(path).stem().u8string());
         library.ClearItems();
+        if (assets.empty()) library.AddItem("No saved conversations");
+        load.SetEnabled(!assets.empty());
         for (auto &d : assets)
             library.AddItem(d.name);
         for (size_t n = 0; n < assets.size(); ++n)
@@ -746,7 +785,12 @@ struct DialogueEditorWindow::Impl
     void SelectDocument(DialogueDocument d)
     {
         doc = std::move(d);
+        example = false;
+        status.clear();
+        search.SetValue("");
         selected = {0};
+        for (int i=0; i<int(doc.lines.size()); ++i)
+            if (doc.lines[i].id == doc.entry) { selected.l = i; break; }
         saved = EncodeDialogue(doc);
         undo.clear();
         redo.clear();
@@ -761,8 +805,6 @@ struct DialogueEditorWindow::Impl
             Add(label, x, y, w, 24);
         };
         heading(previewHeading, "2. Try the replies", 32, 575, 340);
-        heading(previewHint, "Try the conversation as your player will see it.", 32, 606, 650);
-        heading(workflow, "Select a line to edit. Add replies, then select a reply and Add response.", 32, 118, 800);
         exampleNote.Create("Example voice recordings");
         exampleNote.SetText("Included clips are examples. Add your own WAV/OGG; unvoiced lines display text.");
         Add(exampleNote, 740, 612, 550, 24);
@@ -865,10 +907,21 @@ struct DialogueEditorWindow::Impl
                 }
                 else status = "Advanced enabled. Select a player reply or its outcome to edit rules.";
             }
-            else selected.o = selected.c = selected.a = -1;
+            else
+            {
+                selected.o = selected.c = selected.a = -1;
+                status.clear();
+            }
             Changed();
         });
-        advancedBox.accented = true;
+        search.Create("Find a line or reply");
+        search.SetDescription("");
+        search.SetTooltip("Search speaker names, lines and replies. Press Enter or Next to reveal a match.");
+        search.SetCancelInputEnabled(false);
+        search.OnInputAccepted([this](const auto&){ FindNext(); });
+        Add(search,0,0,154,27);
+        Button(findNext,"Next",0,0,64,[this]{FindNext();});
+        findNext.SetTooltip("Find the next match, including collapsed branches.");
         Button(undoButton, "Undo", 824, 20, 85, [this] {
             if (undo.empty())
                 return;
@@ -887,7 +940,6 @@ struct DialogueEditorWindow::Impl
             selected = {0};
             Changed();
         });
-        heading(gameHeading, "3. Attach to an NPC", 32, 853, 230);
         target.Create("NPC or scene object");
         target.SetText("");
         Add(target, 260, 848, 360, 32);
@@ -899,8 +951,6 @@ struct DialogueEditorWindow::Impl
             owner->SetVisible(false);
         });
         testGame.primary = true;
-        heading(gameHint, "Choose the object that should speak this conversation.", 32, 890, 1260);
-        heading(voiceHint, "In game: approach the NPC (within 3 m), press Interact (E by default). Use arrows + Enter; Esc closes.", 32, 910, 1260);
         name.Create("Conversation name");
         name.SetDescription("Name: ");
         Add(name, 88, 76, 730, 30);
@@ -1212,6 +1262,17 @@ struct DialogueEditorWindow::Impl
         for (auto *input :
              std::vector<wi::gui::TextInputField *>{&name, &speaker, &text, &key, &value, &textSize, &opacity})
             input->SetCancelInputEnabled(false);
+        importVoice.SetText("Import...");
+        audition.SetText("Play line");
+        voiceFolder.SetText("Folder");
+        refreshVoices.SetText("Refresh");
+        exampleNote.SetText("Optional. Import WAV or OGG, or leave the line unvoiced.");
+        voiceHeading.SetText("Voice recording");
+        previewHeading.SetText("Live preview");
+        appearanceHeading.SetText("In-game display");
+        target.SetSize({282,32});
+        assign.SetSize({140,32});
+        testGame.SetSize({128,32});
         help.Create("Dialogue status");
         help.font.params.size = 13;
         Add(help, 24, 938, 1270, 24);
@@ -1255,6 +1316,38 @@ struct DialogueEditorWindow::Impl
         };
         for (const auto &tip : tips) tip.first->SetTooltip(tip.second);
     }
+    float editorWidth = 1200, previewTop = 400, previewHeight = 164;
+    ScreenRect PreviewArea() const
+    {
+        const auto origin = owner->ContentOrigin();
+        return {origin.x + 16, origin.y + previewTop, editorWidth - 32, previewHeight};
+    }
+
+    void FindNext()
+    {
+        auto lower = [](std::string s) {
+            for (auto& c : s) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+            return s;
+        };
+        const auto query = lower(search.GetValue());
+        if (query.empty()) { status = "Type part of a speaker, line or reply to search."; return; }
+        int start = -1;
+        for (int n = 0; n < tree.GetItemCount(); ++n)
+            if (tree.GetItem(n).selected) start = n;
+        for (int n = 1; n <= tree.GetItemCount(); ++n)
+        {
+            const int index = (start + n) % tree.GetItemCount();
+            if (lower(tree.GetItem(index).name).find(query) == std::string::npos) continue;
+            selected = refs[tree.GetItem(index).userdata];
+            tree.MarkMatch(index);
+            tree.RevealSelection();
+            RefreshFields();
+            status = "Match selected. Use Next to keep searching.";
+            return;
+        }
+        status = "No match in the current outline.";
+    }
+
     void FitToCanvas(wi::RenderPath2D &path)
     {
         const float width = float(path.GetLogicalWidth());
@@ -1265,10 +1358,75 @@ struct DialogueEditorWindow::Impl
         canvasWidth = width;
         canvasHeight = height;
         canvasDpi = dpi;
-        uiScale = 1.f;
-        owner->SetSize({1320,990});
-        tree.uiScale = uiScale;
+        // Keep the real dialogue renderer embedded below the outline. The two
+        // panels share spare height on large screens. Smaller windows scroll
+        // the content without moving the attachment and save controls.
+        editorWidth = std::clamp(width - 40, 964.f, 1312.f);
+        const float h = std::clamp(height - 24, 696.f, 860.f);
+        owner->SetSize({editorWidth,h});
+        const float w = editorWidth;
+        previewHeight = std::min(218.f, 156.f + (h - 696.f)*.40f);
+        previewTop = h - 118 - previewHeight;
+        const float lower = previewTop - 46;
+        const float split = w - std::clamp(w * .394f, 410.f, 488.f);
+        const float left = split - 48, right = w - split - 32;
+        auto place = [](wi::gui::Widget& control, float x, float y, float width, float height = 29) {
+            control.SetPos({x,y});
+            control.SetSize({width,height});
+        };
+        place(library, 16, 10, 189);
+        place(load, 213, 10, 61);
+        place(newDoc, 282, 10, 61);
+        place(name, 409, 10, w-704);
+        place(undoButton,w-280,10,68);
+        place(redoButton,w-206,10,68);
+        place(advancedBox,w-130,10,114);
+
+        place(conversationHeading, 18, 51, left-230, 25);
+        place(search, split-247, 49, 153, 27);
+        place(findNext, split-87, 49, 63, 27);
+        place(tree, 16, 84, split-38, lower-133);
+        place(addLine, 16, lower-41, 143);
+        place(addReply, 166, lower-41, 121);
+        place(remove, split-156, lower-41, 134);
+        const float x = split + 12;
+        place(selectionLabel, x, 51, right, 24);
+        place(speaker,x+74,83,right-74);
+        place(textHeading,x,116,right,21);
+        place(text,x,139,right,63);
+        place(destinationHeading,x,211,97,23);
+        place(next,x+102,207,right-102);
+        place(voiceHeading,x,244,right,22);
+        place(voice,x,268,right);
+        const float unit = (right-18)/4;
+        place(importVoice,x,304,unit);
+        place(audition,x+unit+6,304,unit);
+        place(voiceFolder,x+2*(unit+6),304,unit);
+        place(refreshVoices,x+3*(unit+6),304,unit);
+        place(exampleNote,x,340,right,22);
+        place(kind,x,83,right);
+        place(key,x+64,130,right-64);
+        place(value,x+64,174,right-64);
+        place(ruleSummary,x,249,right,24);
+        place(showAdvanced,x,281,178);
+        place(onceBox,x,246,20,20);
+        place(matchAllBox,x,246,20,20);
+        const float third = (right-12)/3;
+        place(addOutcome,x,273,third);
+        place(addCondition,x+third+6,273,third);
+        place(addAction,x+2*(third+6),273,third);
+        place(appearanceHeading,x,306,right,21);
+        place(textSize,x+76,329,right*.5f-79,26);
+        place(opacity,x+right*.5f+73,329,right*.5f-73,26);
+
+        place(previewHeading,16,lower+6,140,24);
+        place(play,159,lower+2,82);
+        place(permitBox,251,lower+7,20,20);
+        place(display,w-393,lower+2,213);
+        place(editDisplay,w-173,lower+2,157);
+        tree.RevealSelection();
     }
+
     void ApplyTheme()
     {
         wi::gui::Theme theme;
@@ -1290,14 +1448,24 @@ struct DialogueEditorWindow::Impl
         owner->SetColor(Panel, wi::gui::WIDGET_ID_COMBO_DROPDOWN);
         owner->font.params.size = 16;
         owner->font.params.bolden = .15f;
-        for (auto *label : {&help, &selectionLabel, &previewHeading, &previewHint, &appearanceHeading, &conversationHeading, &textHeading, &destinationHeading, &ruleSummary, &voiceHeading, &workflow, &voiceHint, &gameHeading, &gameHint, &exampleNote})
+        for (auto *label : {&help, &selectionLabel, &previewHeading, &appearanceHeading, &conversationHeading, &textHeading, &destinationHeading, &ruleSummary, &voiceHeading, &exampleNote})
         {
             label->SetColor(wi::Color::Transparent());
-            const bool caption = label == &help || label == &previewHint || label == &workflow || label == &voiceHint || label == &gameHint || label == &exampleNote;
+            const bool caption = label == &help || label == &exampleNote;
             label->font.params.size = caption ? 13 : 16;
             label->font.params.bolden = caption ? 0 : .15f;
         }
-        previewHint.font.params.color = theme::Muted;
+        exampleNote.font.params.color = theme::Muted;
+        selectionLabel.font.params.color = Accent;
+        search.SetColor(theme::Idle, wi::gui::IDLE);
+        search.SetDescription("Find: ");
+        search.font_description.params.size = 13;
+        search.font.params.size = 14;
+        for (auto* label : {&textHeading,&voiceHeading,&destinationHeading,&appearanceHeading})
+        {
+            label->font.params.size = 14;
+            label->font.params.color = theme::Muted;
+        }
         for (auto *input : std::vector<wi::gui::TextInputField *>{&name, &speaker, &text, &key, &value, &textSize, &opacity})
         {
             input->font.params.size = input->font_description.params.size = 14;
@@ -1326,8 +1494,9 @@ void DialogueEditorWindow::Create()
     SetControlSize(28);
     impl_->Create();
     PinFooter(impl_->save,18,8);
-    PinFooter(impl_->assign,132,8);
-    PinFooter(impl_->testGame,316,8);
+    PinFooter(impl_->target,128,8);
+    PinFooter(impl_->assign,420,8);
+    PinFooter(impl_->testGame,568,8);
     PinFooter(impl_->discard,120,8,true);
     PinFooter(impl_->help,18,44,false,true);
     impl_->ApplyTheme();
@@ -1365,6 +1534,11 @@ void DialogueEditorWindow::Open(StudioSession &s, wi::RenderPath2D &path)
         i.refreshPreview=true;
         return;
     }
+    i.advanced = false;
+    i.expanded.clear();
+    i.rowKeys.clear();
+    i.permitBox.SetCheck(false);
+    i.status.clear();
     i.ReloadDisplays();
     i.targets.clear();
     i.target.ClearItems();
@@ -1378,7 +1552,7 @@ void DialogueEditorWindow::Open(StudioSession &s, wi::RenderPath2D &path)
     else
     {
         i.SelectDocument(MakeGuardDialogue(i.project, GenerateStableId()));
-        i.saved.clear();
+        i.example = true;
     }
     i.canvasWidth = i.canvasHeight = i.canvasDpi = 0;
     i.FitToCanvas(path);
@@ -1417,10 +1591,10 @@ void DialogueEditorWindow::Tick(StudioSession &s, wi::RenderPath2D &path)
     {
         const auto &npc = i.targets[targetIndex - 1];
         const bool attached = AssignedDialogue(s.Scenes().GetScene(), npc.entity) == i.doc.id;
-        i.gameHint.SetText((attached ? "Attached to " : "Ready to attach to ") + npc.name +
-            (s.Scenes().CurrentPath().empty() ? ". Save your level once before testing." : ". Save & attach keeps the conversation and level together."));
+        i.gameHint = (attached ? "Attached to " : "Ready to attach to ") + npc.name +
+            (s.Scenes().CurrentPath().empty() ? ". Save your level once before testing." : ". Save & attach keeps the conversation and level together.");
     }
-    else i.gameHint.SetText("Choose the NPC or scene object that should speak this conversation. No assignment yet.");
+
     auto action = i.panel.TakeAction();
     if (!action.empty())
     {
@@ -1440,8 +1614,7 @@ void DialogueEditorWindow::Tick(StudioSession &s, wi::RenderPath2D &path)
     if (i.refreshPreview)
     {
         i.refreshPreview = false;
-        auto viewport = ScreenRect{ContentOrigin().x + 24 * i.uiScale, ContentOrigin().y + 640 * i.uiScale,
-                                   1270 * i.uiScale, 190 * i.uiScale};
+        auto viewport = i.PreviewArea();
         auto view = i.preview.View();
         if (!i.preview.Active())
         {
@@ -1455,12 +1628,18 @@ void DialogueEditorWindow::Tick(StudioSession &s, wi::RenderPath2D &path)
             i.panel.EmbedInWindow(path, ContentWindow());
     }
     else
-        i.panel.Layout(path, {ContentOrigin().x + 24 * i.uiScale, ContentOrigin().y + 640 * i.uiScale,
-                              1270 * i.uiScale, 190 * i.uiScale});
-    i.previewHint.SetText(!i.previewError.empty() ? "Complete the edit to update the preview: " + i.previewError
-                        : i.preview.Active() ? "Live preview: edits update automatically. Restart resets your test progress."
-                                            : "This branch has ended. The preview stays here so you can restart or keep editing.");
-    i.help.SetText((i.Dirty() ? "UNSAVED  |  " : "") + i.status);
+        i.panel.Layout(path, i.PreviewArea());
+    const std::string message = !i.previewError.empty() ? "Preview paused. " + i.previewError :
+        !i.status.empty() ? i.status : hasTarget ? i.gameHint :
+        i.advanced ? i.workflow : "Select a line to edit it. Choose a reply to add a response, or try the choices in the preview.";
+    // Serialise once per edit for the footer. Close and replacement guards
+    // still check the document directly.
+    if (i.footerRevision != i.editRevision)
+    {
+        i.footerRevision = i.editRevision;
+        i.unsaved = i.Dirty();
+    }
+    i.help.SetText((i.unsaved ? "Unsaved    /    " : i.example ? "Example    /    " : "Saved    /    ") + message);
     i.undoButton.SetEnabled(!i.undo.empty());
     i.redoButton.SetEnabled(!i.redo.empty());
 }
@@ -1469,8 +1648,10 @@ void DialogueEditorWindow::Render(const wi::Canvas &canvas, wi::graphics::Comman
     if (!IsVisible())
         return;
     ApplyScissor(canvas, scissorRect, cmd);
-    Rect(translation.x, translation.y, scale.x, scale.y, Panel, cmd);
-    Rect(translation.x, translation.y, scale.x, control_size, theme::Idle, cmd);
+    Rect(translation.x, translation.y, scale.x, scale.y, theme::Canvas, cmd);
+    Rect(translation.x, translation.y, scale.x, control_size, Panel, cmd);
+    Rect(translation.x + 1, translation.y + 5, 3, control_size-10, Accent, cmd);
+    Rect(translation.x, translation.y + scale.y-76, scale.x, 76, Panel, cmd);
     wi::gui::Window::Render(canvas, cmd);
 }
 bool DialogueEditorWindow::TakeTestGameRequest()

@@ -2,7 +2,7 @@
 #include <iostream>
 #include <memory>
 
-#include "renegade/bridge/SoftBodyPhysicsService.h"
+#include "renegade/bridge/ClothAuthoring.h"
 
 namespace
 {
@@ -80,6 +80,30 @@ int main()
         return Fail("soft-body creation must preserve a barricade board and its parent collider");
     }
     scene.rigidbodies.Remove(barricade);
+
+    {
+        using namespace renegade::bridge;
+        wi::vector<uint32_t> pins;
+        if (CollectClothEdge(mesh, ClothEdge::Front, pins) || !pins.empty() ||
+            !CollectClothEdge(mesh, ClothEdge::Left, pins) ||
+            pins.size() != 2 || pins[0] != 0 || pins[1] != 2)
+            return Fail("cloth edge did not respect the mesh plane");
+
+        CreateClothCommand cloth(scene, objectEntity, ClothEdge::Top);
+        mesh.vertex_boneweights = {XMFLOAT4(1,0,0,0)};
+        if (cloth.Execute() || mesh.vertex_boneweights.size() != 1)
+            return Fail("cloth replaced existing skinning data");
+        mesh.vertex_boneweights.clear();
+        for (int pass = 0; pass < 2; ++pass)
+        {
+            if (!cloth.Execute() || !GetSoftBodyPinnedVertices(scene, objectEntity, pins) ||
+                pins.size() != 1 || pins[0] != 2 ||
+                !CaptureSoftBodyPhysics(*scene.softbodies.GetComponent(meshEntity)).windEnabled)
+                return Fail("cloth creation and redo must include wind and initial pins");
+            cloth.Undo();
+            if (scene.softbodies.Contains(meshEntity)) return Fail("cloth undo left a body");
+        }
+    }
 
     const auto sharedObject = wi::ecs::CreateEntity();
     scene.objects.Create(sharedObject).meshID = meshEntity;

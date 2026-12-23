@@ -14,6 +14,7 @@
 #include "EditableExamplePreparation.h"
 #include "StudioProjectLoading.h"
 #include "WeaponEditor/WeaponWorkspace.h"
+#include "renegade/bridge/EquipmentAssetService.h"
 #include "renegade/bridge/MatchingRigAnimationService.h"
 #include "StudioTheme.h"
 #include "MarkerIconOverlay.h"
@@ -25,6 +26,7 @@
 #include <future>
 #include "PlayerStartFrameCache.h"
 #include "TerrainInspectorEntity.h"
+#include "TerrainBrushGuidance.h"
 #include "../../Tools/night_sky/CloudStudioReplay.h"
 #include "RiverNodeWidthGizmoAxis.h"
 #include "renegade/bridge/CompoundColliderService.h"
@@ -124,14 +126,14 @@ namespace
     constexpr wi::Color HologramBorder = renegade::studio::theme::Border;
     constexpr wi::Color HologramPanel = renegade::studio::theme::Panel;
     constexpr wi::Color HologramSelected = renegade::studio::theme::Selected;
-    constexpr wi::Color HubBackground = wi::Color(4, 7, 10, 255);
-    constexpr wi::Color HubSurface = wi::Color(8, 14, 18, 255);
-    constexpr wi::Color HubSurfaceRaised = wi::Color(11, 20, 25, 255);
-    constexpr wi::Color HubBorder = wi::Color(28, 68, 82, 255);
-    constexpr wi::Color HubCyan = wi::Color(92, 208, 236, 255);
-    constexpr wi::Color HubOrange = wi::Color(222, 91, 29, 255);
-    constexpr wi::Color HubMuted = wi::Color(139, 158, 166, 255);
-    constexpr wi::Color HubSelected = wi::Color(13, 35, 43, 255);
+    constexpr wi::Color HubBackground = renegade::studio::theme::Canvas;
+    constexpr wi::Color HubSurface = renegade::studio::theme::Panel;
+    constexpr wi::Color HubSurfaceRaised = renegade::studio::theme::Focus;
+    constexpr wi::Color HubBorder = renegade::studio::theme::Border;
+    constexpr wi::Color HubCyan = renegade::studio::theme::Accent;
+    constexpr wi::Color HubOrange = renegade::studio::theme::AccentHover;
+    constexpr wi::Color HubMuted = renegade::studio::theme::Muted;
+    constexpr wi::Color HubSelected = renegade::studio::theme::Selected;
     constexpr wi::Color WarningAmber = wi::Color(255, 150, 40, 255);
     constexpr int LayoutPreferenceBits = 10;
 
@@ -1264,7 +1266,8 @@ namespace renegade::studio
         hierarchySearch_.Create("Hierarchy Search");
         hierarchySearch_.SetDescription("");
         hierarchySearch_.SetValue("");
-        hierarchySearch_.SetPlaceholder("SEARCH SCENE...");
+        hierarchySearch_.SetPlaceholder("Search scene...");
+        hierarchySearch_.SetRenderTextSize(13);
         hierarchySearch_.SetTooltip("Filter the visible scene hierarchy");
         hierarchySearch_.SetCancelInputEnabled(false);
         hierarchySearch_.OnInput([this](const wi::gui::EventArgs& args)
@@ -2781,7 +2784,7 @@ namespace renegade::studio
         inspectorPanel_.AddWidget(&createTerrainButton_);
 
         terrainSizeReadout_.Create("Current Terrain Size");
-        terrainSizeReadout_.SetText("CURRENT TERRAIN // 1.25 KM x 1.25 KM");
+        terrainSizeReadout_.SetText("Select terrain to see its size");
         terrainSizeReadout_.SetTooltip(
             "Authored finite terrain size. Expansion preserves every existing chunk.");
         inspectorPanel_.AddWidget(&terrainSizeReadout_);
@@ -2789,7 +2792,7 @@ namespace renegade::studio
         expandTerrainButton_.Create("Expand Terrain");
         expandTerrainButton_.SetText("EXPAND TERRAIN // +1 RING");
         expandTerrainButton_.SetTooltip(
-            "Add one 66 m chunk ring on every side without restarting or erasing sculpting.");
+            "Add one chunk ring on every side without restarting or erasing sculpting.");
         expandTerrainButton_.OnClick([this](const wi::gui::EventArgs&)
         {
             RequestDiagnosticAction(EditorAction::ExpandTerrain);
@@ -2823,27 +2826,27 @@ namespace renegade::studio
             inspectorPanel_.AddWidget(&input);
         };
         createTerrainSlider(terrainChunkScale_, "Terrain Resolution",
-            "VERTEX SPACING (M)",
+            "Grid spacing (m)",
             "Distance between sculptable terrain samples. 1 m is standard; "
             "larger spacing trades local detail for world coverage.",
             TerrainField::ChunkScale, 0.25f, 16.0f, 1575.0f);
         createTerrainSlider(terrainMinimumHeight_, "Terrain Minimum Height",
-            "MIN HEIGHT", "Lowest generated terrain elevation.",
+            "Minimum height (m)", "Lowest generated terrain elevation.",
             TerrainField::MinimumHeight, -2000.0f, 1999.0f, 3999.0f);
         createTerrainSlider(terrainMaximumHeight_, "Terrain Maximum Height",
-            "MAX HEIGHT", "Highest generated terrain elevation.",
+            "Maximum height (m)", "Highest generated terrain elevation.",
             TerrainField::MaximumHeight, -1999.0f, 2000.0f, 3999.0f);
         createTerrainSlider(terrainLowAltitudeBlend_, "Terrain Rock Slope",
-            "ROCK ON SLOPES", "Steepness required before rock appears; lower values put rock on gentler slopes.",
+            "Rock on slopes", "Steepness required before rock appears; lower values put rock on gentler slopes.",
             TerrainField::LowAltitudeBlend, 0.0f, 1.0f, 1000.0f);
         createTerrainSlider(terrainBaseBlend_, "Terrain Low Height",
-            "LOW-GROUND MATERIAL", "How far the low-ground material reaches up from minimum height.",
+            "Low ground", "How far the low-ground material reaches up from minimum height.",
             TerrainField::BaseBlend, 0.0f, 1.0f, 1000.0f);
         createTerrainSlider(terrainSlopeBlend_, "Terrain High Height",
-            "HIGH-GROUND MATERIAL", "How far the high-ground material reaches down from maximum height.",
+            "High ground", "How far the high-ground material reaches down from maximum height.",
             TerrainField::SlopeBlend, 0.0f, 1.0f, 1000.0f);
         createTerrainSlider(terrainLodBias_, "Terrain LOD Bias",
-            "LOD BIAS", "Terrain detail bias; zero is the safe default.",
+            "LOD bias", "Terrain detail bias; zero is the safe default.",
             TerrainField::LodBias, -4.0f, 4.0f, 800.0f);
 
         createSectionLabel(
@@ -2926,10 +2929,10 @@ namespace renegade::studio
 
         createSectionLabel(terrainSculptLabel_, "Terrain Sculpt Section", "SCULPT // VIEWPORT BRUSH");
         terrainSculptMode_.Create("Terrain Sculpt Mode");
-        terrainSculptMode_.AddItem("RAISE", static_cast<std::uint64_t>(bridge::TerrainSculptMode::Raise));
-        terrainSculptMode_.AddItem("LOWER", static_cast<std::uint64_t>(bridge::TerrainSculptMode::Lower));
-        terrainSculptMode_.AddItem("SMOOTH", static_cast<std::uint64_t>(bridge::TerrainSculptMode::Smooth));
-        terrainSculptMode_.AddItem("FLATTEN", static_cast<std::uint64_t>(bridge::TerrainSculptMode::Flatten));
+        terrainSculptMode_.AddItem("Raise", static_cast<std::uint64_t>(bridge::TerrainSculptMode::Raise));
+        terrainSculptMode_.AddItem("Lower", static_cast<std::uint64_t>(bridge::TerrainSculptMode::Lower));
+        terrainSculptMode_.AddItem("Smooth", static_cast<std::uint64_t>(bridge::TerrainSculptMode::Smooth));
+        terrainSculptMode_.AddItem("Flatten", static_cast<std::uint64_t>(bridge::TerrainSculptMode::Flatten));
         terrainSculptMode_.SetTooltip("Choose how dragging the left mouse button changes terrain.");
         terrainSculptMode_.OnSelect([this](const wi::gui::EventArgs& args)
         {
@@ -2954,9 +2957,9 @@ namespace renegade::studio
             {
                 *target = value;
                 std::ostringstream brush;
-                brush << "BRUSH // SIZE " << std::fixed
+                brush << "Radius " << std::fixed
                       << std::setprecision(0) << terrainBrushRadiusValue_
-                      << " // STRENGTH " << std::setprecision(2)
+                      << " m   /   Strength " << std::setprecision(2)
                       << terrainBrushStrengthValue_;
                 terrainBrushReadout_.SetText(brush.str());
             };
@@ -2964,18 +2967,18 @@ namespace renegade::studio
             slider.OnValueCommitted(update);
             inspectorPanel_.AddWidget(&slider);
         };
-        createBrushSlider(terrainBrushRadius_, "Terrain Brush Radius", "BRUSH SIZE",
+        createBrushSlider(terrainBrushRadius_, "Terrain Brush Radius", "Radius (m)",
             "Radius of the brush in world units.", 1.0f, 100.0f, 12.0f, 990.0f, &terrainBrushRadiusValue_);
-        createBrushSlider(terrainBrushStrength_, "Terrain Brush Strength", "STRENGTH",
+        createBrushSlider(terrainBrushStrength_, "Terrain Brush Strength", "Strength",
             "Height change applied while dragging.", 0.05f, 5.0f, 1.0f, 990.0f, &terrainBrushStrengthValue_);
-        createBrushSlider(terrainBrushFalloff_, "Terrain Brush Falloff", "FALLOFF",
+        createBrushSlider(terrainBrushFalloff_, "Terrain Brush Falloff", "Falloff",
             "Zero is soft; one concentrates the effect at the centre.", 0.0f, 1.0f, 0.55f, 1000.0f, &terrainBrushFalloffValue_);
 
         terrainBrushReadout_.Create("Terrain Brush Readout");
         terrainBrushReadout_.SetText("BRUSH // SIZE 12 // STRENGTH 1.00");
         inspectorPanel_.AddWidget(&terrainBrushReadout_);
         terrainStrokeDiagnostic_.Create("Terrain Stroke Diagnostic");
-        terrainStrokeDiagnostic_.SetText("LAST STROKE // READY");
+        terrainStrokeDiagnostic_.SetText("Drag on the ground to sculpt");
         inspectorPanel_.AddWidget(&terrainStrokeDiagnostic_);
 
         CreateZoneControls();
@@ -3007,7 +3010,7 @@ namespace renegade::studio
         });
         inspectorPanel_.AddWidget(&terrainRiverBrushButton_);
         terrainRiverWidth_.Create(1.0f, 50.0f, 8.0f, 490.0f,
-            "River Width", "RIVER WIDTH");
+            "River Width", "River width (m)");
         terrainRiverWidth_.SetTooltip(
             "Total generated river ribbon width in world metres.");
         terrainRiverWidth_.OnValuePreview([this](float value)
@@ -3020,7 +3023,7 @@ namespace renegade::studio
         });
         inspectorPanel_.AddWidget(&terrainRiverWidth_);
         terrainRiverCarveDepth_.Create(0.1f, 3.0f, bridge::DefaultRiverBedDepthMeters, 490.0f,
-            "Riverbed Depth", "BED DEPTH");
+            "Riverbed Depth", "Depth (m)");
         terrainRiverCarveDepth_.SetTooltip(
             "Depth in metres below the river surface. This cannot extend "
             "below the authored terrain's heightmap minimum.");
@@ -3035,10 +3038,10 @@ namespace renegade::studio
         });
         inspectorPanel_.AddWidget(&terrainRiverCarveDepth_);
         terrainRiverCarveBank_.Create(0.5f, 15.0f, bridge::DefaultRiverBankWidthMeters, 490.0f,
-            "Riverbank Width", "BANK WIDTH");
+            "Riverbank Width", "Bank slope width (m)");
         terrainRiverCarveBank_.SetTooltip(
-            "Extra metres beyond the water's edge to blend the riverbed "
-            "back into the existing sculpted terrain.");
+            "Metres of slope inside each bank. Increase to ease sharp edges. "
+            "Narrow sections limit this distance. Committing links or updates the bed.");
         terrainRiverCarveBank_.OnValuePreview([this](float value)
         {
             terrainRiverCarveBankValue_ = value;
@@ -3050,7 +3053,7 @@ namespace renegade::studio
         });
         inspectorPanel_.AddWidget(&terrainRiverCarveBank_);
         terrainRiverFitButton_.Create("Fit Mountain Stream");
-        terrainRiverFitButton_.SetText("FIT MOUNTAIN STREAM + BED");
+        terrainRiverFitButton_.SetText("Fit mountain stream");
         terrainRiverFitButton_.SetTooltip(
             "Explicitly fit a downhill water surface below both banks and link the channel. "
             "Adds editable points; Undo restores the previous river and sculpt. "
@@ -3060,7 +3063,7 @@ namespace renegade::studio
         { QueueSelectedRiverLayer(true, true); });
         inspectorPanel_.AddWidget(&terrainRiverFitButton_);
         terrainRiverReflectionAlignButton_.Create("Align Native Water Reflection");
-        terrainRiverReflectionAlignButton_.SetText("ALIGN WATER REFLECTION (TEST)");
+        terrainRiverReflectionAlignButton_.SetText("Align reflection (test)");
         terrainRiverReflectionAlignButton_.SetTooltip(
             "Optional native-Wicked WATER correction for a near-planar downhill river. "
             "Aligns the root reflection orientation while preserving its existing "
@@ -3072,7 +3075,7 @@ namespace renegade::studio
         { QueueSelectedRiverReflectionAlignment(); });
         inspectorPanel_.AddWidget(&terrainRiverReflectionAlignButton_);
         terrainRiverRockyBedButton_.Create("Paint Rocky Riverbed");
-        terrainRiverRockyBedButton_.SetText("PAINT ROCKY BED (TEST)");
+        terrainRiverRockyBedButton_.SetText("Paint rocky bed (test)");
         terrainRiverRockyBedButton_.SetTooltip(
             "Apply your supplied 2K Rocky Rugged Terrain PBR as a new FIFTH "
             "material layer on the actual carved terrain. This does not "
@@ -3093,8 +3096,25 @@ namespace renegade::studio
         terrainRiverCarveButton_.OnClick([this](const wi::gui::EventArgs&)
         { QueueSelectedRiverLayer(true); });
         inspectorPanel_.AddWidget(&terrainRiverCarveButton_);
+        terrainRiverSoftenButton_.Create("Soften river banks");
+        terrainRiverSoftenButton_.SetText("Soften banks");
+        terrainRiverSoftenButton_.SetTooltip(
+            "Widen the slope of this linked river using the existing terrain grid. "
+            "Tapered sections may need wider river points. Undo restores the previous bed.");
+        terrainRiverSoftenButton_.OnClick([this](const wi::gui::EventArgs&)
+        {
+            if (!session_ || !terrainRiverInspectorLinked_) return;
+            const auto& scene = session_->Scenes().GetScene();
+            const auto* spline = scene.splines.GetComponent(terrainRiverInspectorEntity_);
+            const auto* terrain = scene.terrains.GetComponent(terrainRiverInspectorTerrain_);
+            if (!spline || !terrain || scene.terrains.GetCount() != 1) return;
+            const auto guide = GuideRiverBank(terrain->chunk_scale, spline->width,
+                terrainRiverCarveDepthValue_, terrainRiverCarveBankValue_);
+            if (guide.canSoften) QueueSelectedRiverLayer(true, false, guide.width);
+        });
+        inspectorPanel_.AddWidget(&terrainRiverSoftenButton_);
         terrainRiverUnlinkButton_.Create("Remove Riverbed");
-        terrainRiverUnlinkButton_.SetText("REMOVE BED");
+        terrainRiverUnlinkButton_.SetText("Unlink riverbed");
         terrainRiverUnlinkButton_.SetTooltip(
             "Remove this river's channel and restore the sculpted base beneath it. "
             "The water and other linked channels remain. Undo restores the channel.");
@@ -3367,15 +3387,6 @@ namespace renegade::studio
         studioChrome_.OnAction(
             [this](const RenegadeStudioChrome::Action action)
         {
-            if (action == RenegadeStudioChrome::Action::ProjectHub ||
-                action == RenegadeStudioChrome::Action::SceneWorkspace ||
-                action == RenegadeStudioChrome::Action::EnvironmentWorkspace ||
-                action == RenegadeStudioChrome::Action::TerrainWorkspace ||
-                action == RenegadeStudioChrome::Action::VegetationWorkspace ||
-                action == RenegadeStudioChrome::Action::RenderWorkspace)
-            {
-                ResetS1BInspectorDisclosure();
-            }
             switch (action)
             {
             case RenegadeStudioChrome::Action::ProjectHub:
@@ -3546,7 +3557,9 @@ namespace renegade::studio
         {
             if (tab >= 0)
             {
-                lastDrawerTab_ = tab;
+                // The material gallery is a transient view. Keep the existing four
+                // workspace preference keys and reopen on Assets next session.
+                lastDrawerTab_ = tab == 4 ? 0 : tab;
             }
             if (tab == 0)
             {
@@ -4020,15 +4033,15 @@ namespace renegade::studio
         CreateAssemblyEditor();
         CreateEquipmentEditor();
         weaponWorkspacePanel_.Create("Weapon Editor");
-        weaponWorkspacePanel_.SetSize({470,160});
-        weaponWorkspaceOptions_.Create("Preset or setup");
-        weaponWorkspaceOptions_.SetPos({132,22}); weaponWorkspaceOptions_.SetSize({310,29});
+        weaponWorkspacePanel_.SetSize({570,160});
+        weaponWorkspaceOptions_.Create("Start with");
+        weaponWorkspaceOptions_.SetPos({105,22}); weaponWorkspaceOptions_.SetSize({425,29});
         weaponWorkspacePanel_.AddWidget(&weaponWorkspaceOptions_);
         weaponWorkspaceOpen_.Create("OPEN"); weaponWorkspaceOpen_.SetText("OPEN");
-        weaponWorkspaceOpen_.SetPos({204,80}); weaponWorkspaceOpen_.SetSize({110,30});
+        weaponWorkspaceOpen_.SetPos({292,80}); weaponWorkspaceOpen_.SetSize({110,30});
         weaponWorkspacePanel_.AddWidget(&weaponWorkspaceOpen_);
         weaponWorkspaceCancel_.Create("CANCEL"); weaponWorkspaceCancel_.SetText("CANCEL");
-        weaponWorkspaceCancel_.SetPos({332,80}); weaponWorkspaceCancel_.SetSize({110,30});
+        weaponWorkspaceCancel_.SetPos({420,80}); weaponWorkspaceCancel_.SetSize({110,30});
         weaponWorkspacePanel_.AddWidget(&weaponWorkspaceCancel_);
         weaponWorkspaceCancel_.OnClick([this](const wi::gui::EventArgs&){ weaponWorkspacePanel_.SetVisible(false); });
         weaponWorkspaceOpen_.OnClick([this](const wi::gui::EventArgs&){
@@ -4379,7 +4392,7 @@ namespace renegade::studio
         // Wicked cannot repaint its rounded cyan window or section pills.
         inspectorPanel_.wi::gui::Widget::SetColor(wi::Color::Transparent());
         inspectorPanel_.SetColor(
-            wi::Color(8, 11, 13, 255),
+            theme::Canvas,
             wi::gui::WIDGET_ID_WINDOW_BASE);
         inspectorPanel_.SetShadowRadius(0.0f);
 
@@ -4576,12 +4589,78 @@ namespace renegade::studio
     void StudioRenderPath::Update(const float dt)
     {
         scenePopupInputCaptured_ = studioChrome_.HasOpenMenuPopup();
+        if (mapping_.active) GuardTextureMapping();
+        if (materialDrop_.source && (!session_ || !SceneOverlaysVisible() ||
+            scenePopupInputCaptured_ || !GetGUI().IsVisible() || projectHubVisible_ ||
+            session_->Scenes().Revision()!=materialDrop_.revision))
+            materialDrop_ = {};
         UpdateVehicleCockpitPreview();
         CaptureCloudBodyReplay();
         DiagnosticInputFrame diagnosticInput(diagnosticService_,
             wi::input::Down(wi::input::MOUSE_BUTTON_LEFT), wi::input::Down(wi::input::MOUSE_BUTTON_RIGHT));
         PollTestLevel();
         if (dialogueEditor_.TakeTestGameRequest()) StartTestLevel();
+        weapons::PlayerWeaponRequest weapon;
+        if (weapons::TakePlayerWeaponRequest(weapon))
+        {
+            // Consume once, after the weapon render path has returned to the level.
+            const auto equipAndTest = [&]() {
+                if (!session_ || !session_->Projects().HasProject() || testLevelRuntime_.IsActive()) return;
+                const auto& project = session_->Projects().CurrentProject();
+                if (project.projectId != weapon.projectId) return;
+                RefreshAssetBrowser();
+                auto& scene = session_->Scenes().GetScene();
+                auto player = bridge::ResolvePlayerStart(scene);
+                const bool create = player.resolution == bridge::PlayerStartResolution::Missing;
+                if (!create && player.resolution != bridge::PlayerStartResolution::Success) {
+                    ShowStudioMessageBox("Keep one valid Player Start in this level, then try again.", "Equip weapon");
+                    return;
+                }
+                const auto confirm = [&](const std::string& question) {
+                    if (wi::helper::messageBoxCustom(question, "Equip " + weapon.name, "YesNoCancel") ==
+                        wi::helper::MessageBoxResult::Yes) return true;
+                    studioChrome_.SetStatusText("Weapon saved to library. Player unchanged.");
+                    return false;
+                };
+                std::string error;
+                auto offHand = create ? std::string{} : player.start.settings.offHandEquipmentAssetId;
+                if (!bridge::ValidateStartingEquipment(project.rootPath, project.projectId, weapon.equipmentId, offHand, error)) {
+                    if (offHand.empty() || !bridge::ValidateStartingEquipment(project.rootPath, project.projectId,
+                            weapon.equipmentId, {}, error)) {
+                        ShowStudioMessageBox(error, "Equip weapon");
+                        return;
+                    }
+                    if (!confirm("This weapon needs both hands. Replace the current loadout and empty the off hand for this level?")) return;
+                    offHand.clear();
+                } else if (create) {
+                    if (!confirm("This level has no Player Start. Add one at the current view and test with this weapon?")) return;
+                    CreatePlayerStartFromView();
+                    player = bridge::ResolvePlayerStart(scene);
+                    if (player.resolution != bridge::PlayerStartResolution::Success) {
+                        ShowStudioMessageBox("Place a Player Start in this level and try again.", "Equip weapon");
+                        return;
+                    }
+                } else if (!player.start.settings.primaryEquipmentAssetId.empty() &&
+                    player.start.settings.primaryEquipmentAssetId != weapon.equipmentId &&
+                    !confirm("Replace the player's starting weapon for this level and test? Undo restores the previous choice.")) return;
+
+                auto settings = bridge::CapturePlayerControllerSettings(scene, player.start.entity);
+                if (settings.primaryEquipmentAssetId != weapon.equipmentId || settings.offHandEquipmentAssetId != offHand) {
+                    settings.primaryEquipmentAssetId = weapon.equipmentId;
+                    settings.offHandEquipmentAssetId = offHand;
+                    if (!session_->Commands().Execute(std::make_unique<bridge::SetPlayerControllerSettingsCommand>(
+                            scene, player.start.entity, settings))) {
+                        ShowStudioMessageBox("Could not change Starting Equipment. Your weapon is saved in the library.", "Equip weapon");
+                        return;
+                    }
+                    RefreshInspector();
+                    RefreshStatus();
+                    if (equipmentPanel_.IsVisible()) RefreshEquipmentEditor();
+                }
+                StartTestLevel();
+            };
+            equipAndTest();
+        }
         std::string displayId,displayPath;
         if(dialogueEditor_.TakeDisplayEditorRequest(displayId,displayPath) && dialogueDisplayEditor_)
             dialogueDisplayEditor_(displayId,displayPath);
@@ -4633,8 +4712,8 @@ namespace renegade::studio
         {
             // The Window owns child transforms while it processes scrolling and
             // pointer state. Never relayout its children from the frame loop.
-            renderWorkspacePanel_.SetVisible(
-                !projectHubVisible_);
+            // Window::SetVisible(true) would re-enable every collapsed child.
+            renderWorkspacePanel_.wi::gui::Widget::SetVisible(!projectHubVisible_);
             inspectorPanel_.SetVisible(false);
             TickGate8BakeControls();
         }
@@ -4749,6 +4828,12 @@ namespace renegade::studio
             TickWeatherPresetTransition(dt);
             bridge::RefreshPrecipitationVisual(session_->Scenes().GetScene());
         }
+        // Specialist docks commit commands during the GUI tick. Rebuild the
+        // hierarchy only when their selection changes, never for slider edits.
+        const bool dockOpen = session_ && (studioChrome_.IsAudioWorkspaceActive() ||
+            studioChrome_.IsNavigationWorkspaceActive() || studioChrome_.IsPhysicsLabActive());
+        const auto dockSelection = dockOpen ? session_->Selection().Revision() : 0;
+        const auto dockHistory = dockOpen ? session_->Commands().Revision() : 0;
         if (pathTracePreviewActive_)
         {
             RenderPath3D_PathTracing::Update(dt);
@@ -4815,6 +4900,20 @@ namespace renegade::studio
                     RefreshStatus();
                 }
             }
+        }
+
+        if (dockOpen && session_)
+        {
+            const bool selected = dockSelection != session_->Selection().Revision();
+            if (selected)
+            {
+                RefreshHierarchy();
+                inspectorRefreshPending_ = true;
+                SyncGizmoSelection();
+                SyncSelectionOutline();
+            }
+            if (selected || dockHistory != session_->Commands().Revision())
+                RefreshStatus();
         }
 
         PollHubExample();
@@ -4944,6 +5043,17 @@ namespace renegade::studio
             if(wi::input::Press(wi::input::KEYBOARD_BUTTON_ESCAPE))scenePrefabSavePanel_.SetVisible(false);
             return;
         }
+        // Material gestures own the viewport before the selection box, marker
+        // icons, transform gizmo, navigation or editor shortcuts can react.
+        if (materialDrop_.source || (studioChrome_.MaterialPress() &&
+            wi::input::Press(wi::input::MOUSE_BUTTON_LEFT)))
+        {
+            using namespace wi::input;
+            if (UpdateMaterialDrop(pointer,Press(MOUSE_BUTTON_LEFT) ? studioChrome_.MaterialPress() : 0,
+                Down(MOUSE_BUTTON_LEFT),Release(MOUSE_BUTTON_LEFT),
+                Press(KEYBOARD_BUTTON_ESCAPE) || Press(MOUSE_BUTTON_RIGHT))) return;
+        }
+        if (mapping_.active && UpdateTextureMapping(pointer)) return;
         const bool sceneOverlayAvailable = SceneOverlaysVisible() && !IsTerrainPropBrushActive();
         if (selectionGesture_)
         {
@@ -5309,7 +5419,7 @@ namespace renegade::studio
         device->BindScissorRects(1, &viewportScissor, cmd);
 
         const bool showSceneTools = overlays.Visible() && !cockpitPreviewCamera_;
-        if (showSceneTools)
+        if (showSceneTools && !mapping_.active && !materialDrop_.dragging)
             DrawMarkerIconOverlay(*this,*this,cmd);
 
         // Draw the capsule after temporal postprocessing, before GUI, alongside the gizmo.
@@ -5438,7 +5548,7 @@ namespace renegade::studio
             physicsAuthoringGizmo = scene.constraints.Contains(gizmoEntity_) ||
                 bridge::GetCompoundPartParent(scene, gizmoEntity_) != wi::ecs::INVALID_ENTITY;
         }
-        if ((showSceneTools || physicsAuthoringGizmo) && !projectHubVisible_ && !handGripPanel_.IsVisible() &&
+        if (!mapping_.active && !materialDrop_.dragging && (showSceneTools || physicsAuthoringGizmo) && !projectHubVisible_ && !handGripPanel_.IsVisible() &&
             !assemblyPanel_.IsVisible() && !projectileCreatePanel_.IsVisible() && !launchSocketPanel_.IsVisible() &&
             !scenePrefabSavePanel_.IsVisible() &&
             !gizmoSuppressedForCameraView_ && !cockpitPreviewCamera_ &&
@@ -5477,6 +5587,10 @@ namespace renegade::studio
             projectLoadingOverlay_.Render(*this,cmd);
             return;
         }
+        if (materialDrop_.dragging && SceneOverlaysVisible() && GetGUI().IsVisible())
+            DrawMaterialDrop(cmd);
+        if (mapping_.active && SceneOverlaysVisible() && GetGUI().IsVisible())
+            DrawTextureMapping(cmd);
         if (!dialogueFrameSuspended_ && !lightPickerFrameSuspended_ &&
             !testLevelRuntime_.IsActive() && GetGUI().IsVisible())
             studioChrome_.RenderPopups(*this,cmd);
@@ -5570,8 +5684,8 @@ namespace renegade::studio
         hierarchyTree_.SetSize(XMFLOAT2(
             leftWidth - 20.0f,
             height - toolbarHeight - 82.0f));
-        hierarchySearch_.SetPos(XMFLOAT2(12.0f, 117.0f));
-        hierarchySearch_.SetSize(XMFLOAT2(leftWidth - 24.0f, 31.0f));
+        hierarchySearch_.SetPos(XMFLOAT2(34.0f, 117.0f));
+        hierarchySearch_.SetSize(XMFLOAT2(leftWidth - 46.0f, 31.0f));
 
         inspectorPanel_.SetPos(XMFLOAT2(
             projectHubVisible_ ? width - rightWidth - 8.0f :
@@ -6080,8 +6194,32 @@ namespace renegade::studio
         inspectorRefreshPending_ = true;
     }
 
+    void StudioRenderPath::SyncInspectorDisclosure()
+    {
+        // A drawer is temporary UI over the current workspace. Opening it to
+        // pick a texture must leave the target and any other open rows intact.
+        const int view = projectHubVisible_ ? 1 :
+            environmentWorkspaceActive_ ? 2 :
+            terrainWorkspaceActive_ ? (vegetationWorkspace_ ? 4 : 3) :
+            renderWorkspaceActive_ ? 5 :
+            studioChrome_.IsParticleWorkspaceActive() ? 6 :
+            studioChrome_.IsNavigationWorkspaceActive() ? 7 :
+            studioChrome_.IsAudioWorkspaceActive() ? 8 :
+            studioChrome_.IsPhysicsLabActive() ? 9 : 0;
+        const auto revision = session_ ? session_->Selection().Revision() : 0;
+        if (inspectorDisclosureViewToken_ == view && inspectorDisclosureSelectionRevision_ == revision)
+            return;
+        inspectorDisclosureViewToken_ = view;
+        inspectorDisclosureSelectionRevision_ = revision;
+        ResetS1BInspectorDisclosure();
+        locationAdvancedOpen_ = false;
+        inspectorPanel_.scrollbar_vertical.SetOffset(0);
+        inspectorPanel_.scrollbar_horizontal.SetOffset(0);
+    }
+
     void StudioRenderPath::RefreshInspector()
     {
+        SyncInspectorDisclosure();
         if (LayoutZoneInspector()) return;
         // Standalone waterfall selection owns a dedicated panel, not the generic component inspector.
         if(session_ && session_->Selection().Entities().size()<2 && LayoutWaterfallInspector())return;
@@ -6262,9 +6400,9 @@ namespace renegade::studio
             hasCamera || hasDecal || hasEnvironmentProbe,
             hasPlayerStart);
 
-        const auto setPlayerVisible = [hasPlayerStart](wi::gui::Widget& widget)
+        const auto setPlayerVisible = [this, hasPlayerStart](wi::gui::Widget& widget)
         {
-            widget.SetVisible(hasPlayerStart);
+            widget.SetVisible(hasPlayerStart && componentExpanded_);
         };
         setPlayerVisible(playerPrefab_);
         setPlayerVisible(playerPrefabSave_);
@@ -6386,26 +6524,26 @@ namespace renegade::studio
                 settings.maximumPitch / XM_PI * 180.0f);
         }
 
-        cameraLabel_.SetVisible(hasCamera);
-        cameraProjection_.SetVisible(hasCamera);
-        cameraFieldOfView_.SetVisible(hasCamera);
-        cameraNearPlane_.SetVisible(hasCamera);
-        cameraFarPlane_.SetVisible(hasCamera);
-        cameraFocalLength_.SetVisible(hasCamera);
-        cameraApertureSize_.SetVisible(hasCamera);
-        cameraOrthoVerticalSize_.SetVisible(hasCamera);
-        cameraAlignToView_.SetVisible(hasCamera);
-        cameraViewFrom_.SetVisible(hasCamera);
+        cameraLabel_.SetVisible(componentExpanded_ && hasCamera);
+        cameraProjection_.SetVisible(componentExpanded_ && hasCamera);
+        cameraFieldOfView_.SetVisible(componentExpanded_ && hasCamera);
+        cameraNearPlane_.SetVisible(componentExpanded_ && hasCamera);
+        cameraFarPlane_.SetVisible(componentExpanded_ && hasCamera);
+        cameraFocalLength_.SetVisible(componentExpanded_ && hasCamera);
+        cameraApertureSize_.SetVisible(componentExpanded_ && hasCamera);
+        cameraOrthoVerticalSize_.SetVisible(componentExpanded_ && hasCamera);
+        cameraAlignToView_.SetVisible(componentExpanded_ && hasCamera);
+        cameraViewFrom_.SetVisible(componentExpanded_ && hasCamera);
 
-        decalLabel_.SetVisible(hasDecal);
-        decalBaseColorOnlyAlpha_.SetVisible(hasDecal);
-        decalSlopeBlend_.SetVisible(hasDecal);
-        decalMaterialLabel_.SetVisible(hasDecal && decalMaterial != nullptr);
-        decalBaseColorRed_.SetVisible(hasDecal && decalMaterial != nullptr);
-        decalBaseColorGreen_.SetVisible(hasDecal && decalMaterial != nullptr);
-        decalBaseColorBlue_.SetVisible(hasDecal && decalMaterial != nullptr);
-        decalOpacity_.SetVisible(hasDecal && decalMaterial != nullptr);
-        decalBaseColorTexture_.SetVisible(hasDecal && decalMaterial != nullptr);
+        decalLabel_.SetVisible(componentExpanded_ && hasDecal);
+        decalBaseColorOnlyAlpha_.SetVisible(componentExpanded_ && hasDecal);
+        decalSlopeBlend_.SetVisible(componentExpanded_ && hasDecal);
+        decalMaterialLabel_.SetVisible(componentExpanded_ && hasDecal && decalMaterial != nullptr);
+        decalBaseColorRed_.SetVisible(componentExpanded_ && hasDecal && decalMaterial != nullptr);
+        decalBaseColorGreen_.SetVisible(componentExpanded_ && hasDecal && decalMaterial != nullptr);
+        decalBaseColorBlue_.SetVisible(componentExpanded_ && hasDecal && decalMaterial != nullptr);
+        decalOpacity_.SetVisible(componentExpanded_ && hasDecal && decalMaterial != nullptr);
+        decalBaseColorTexture_.SetVisible(componentExpanded_ && hasDecal && decalMaterial != nullptr);
         if (hasDecal && decalMaterial != nullptr)
         {
             decalBaseColorTexture_.SetText(
@@ -6429,13 +6567,13 @@ namespace renegade::studio
             }
         }
 
-        environmentProbeLabel_.SetVisible(hasEnvironmentProbe);
-        environmentProbeResolution_.SetVisible(hasEnvironmentProbe);
-        environmentProbeRealtime_.SetVisible(hasEnvironmentProbe);
-        environmentProbeInterval_.SetVisible(hasEnvironmentProbe);
-        environmentProbeMsaa_.SetVisible(hasEnvironmentProbe);
-        environmentProbeViewDistance_.SetVisible(hasEnvironmentProbe);
-        environmentProbeRefresh_.SetVisible(hasEnvironmentProbe);
+        environmentProbeLabel_.SetVisible(componentExpanded_ && hasEnvironmentProbe);
+        environmentProbeResolution_.SetVisible(componentExpanded_ && hasEnvironmentProbe);
+        environmentProbeRealtime_.SetVisible(componentExpanded_ && hasEnvironmentProbe);
+        environmentProbeInterval_.SetVisible(componentExpanded_ && hasEnvironmentProbe);
+        environmentProbeMsaa_.SetVisible(componentExpanded_ && hasEnvironmentProbe);
+        environmentProbeViewDistance_.SetVisible(componentExpanded_ && hasEnvironmentProbe);
+        environmentProbeRefresh_.SetVisible(componentExpanded_ && hasEnvironmentProbe);
         if (hasEnvironmentProbe)
         {
             const auto state = bridge::CaptureEnvironmentProbe(*environmentProbe);
@@ -6526,13 +6664,13 @@ namespace renegade::studio
             rotationLabel_.SetText("ROTATION // DEGREES");
         }
 
-        const auto setLightVisible = [hasLight](wi::gui::Widget& widget)
+        const auto setLightVisible = [this, hasLight](wi::gui::Widget& widget)
         {
-            widget.SetVisible(hasLight);
+            widget.SetVisible(hasLight && componentExpanded_);
         };
         setLightVisible(lightLabel_);
         const bool particleEffectSelected=hasSession&&!environmentWorkspaceActive_&&!terrainWorkspaceActive_&&(bridge::ParticleEffectRoot(session_->Scenes().GetScene(),selectedEntity)!=wi::ecs::INVALID_ENTITY||session_->Scenes().GetScene().emitters.Contains(selectedEntity));
-        lightPickerButton_.SetVisible(hasLight||particleEffectSelected);lightPickerButton_.SetText(particleEffectSelected?"EDIT EFFECT...":"COLOUR / LIGHT PICKER...");
+        lightPickerButton_.SetVisible((hasLight && componentExpanded_) || particleEffectSelected);lightPickerButton_.SetText(particleEffectSelected?"EDIT EFFECT...":"COLOUR / LIGHT PICKER...");
         setLightVisible(lightType_);
         setLightVisible(lightColorRed_);
         setLightVisible(lightColorGreen_);
@@ -6667,6 +6805,7 @@ namespace renegade::studio
         setTerrainVisible(terrainRiverCarveDepth_);
         setTerrainVisible(terrainRiverCarveBank_);
         setTerrainVisible(terrainRiverCarveButton_);
+        setTerrainVisible(terrainRiverSoftenButton_);
         setTerrainVisible(terrainRiverRockyBedButton_);
         setTerrainVisible(terrainRiverUnlinkButton_);
         setTerrainVisible(terrainRiverExtendFloorButton_);
@@ -6846,7 +6985,7 @@ namespace renegade::studio
             const auto* name =
                 session_->Scenes().GetScene().names.GetComponent(entity);
             SetInspectorHeading(
-                (terrainWorkspaceActive_ && vegetationWorkspace_ ? "VEGETATION // " : "TERRAIN // ") +
+                (terrainWorkspaceActive_ && vegetationWorkspace_ ? "Vegetation   /   " : "Terrain   /   ") +
                 (multiple ? std::to_string(session_->Selection().Entities().size())+" OBJECTS" :
                     name != nullptr && !name->name.empty()
                     ? name->name
@@ -6856,10 +6995,12 @@ namespace renegade::studio
                 state.visibleChunkRadius,
                 state.chunkScale) / 1000.0f;
             std::ostringstream terrainSize;
-            terrainSize << "CURRENT TERRAIN // " << std::fixed
+            terrainSize << std::fixed
                         << std::setprecision(2) << terrainWidthKm
-                        << " KM x " << terrainWidthKm << " KM";
+                        << " km wide   /   " << state.chunkScale << " m grid";
             terrainSizeReadout_.SetText(terrainSize.str());
+            terrainSizeReadout_.SetTooltip("CURRENT TERRAIN // " + terrainSize.str() +
+                ". Expansion preserves existing chunks.");
             expandTerrainButton_.SetEnabled(
                 !state.centerToCamera && !state.removeDistantChunks &&
                 state.visibleChunkRadius < bridge::MaximumTerrainChunkRadius);
@@ -6889,8 +7030,8 @@ namespace renegade::studio
             }
             terrainMaterialPreset_.SetSelectedWithoutCallback(materialPreset);
             std::ostringstream brush;
-            brush << "BRUSH // SIZE " << std::fixed << std::setprecision(0)
-                  << terrainBrushRadiusValue_ << " // STRENGTH "
+            brush << "Radius " << std::fixed << std::setprecision(0)
+                  << terrainBrushRadiusValue_ << " m   /   Strength "
                   << std::setprecision(2) << terrainBrushStrengthValue_;
             terrainBrushReadout_.SetText(brush.str());
             SyncGizmoSelection();
@@ -6934,11 +7075,11 @@ namespace renegade::studio
             const bool rectangle = state.type ==
                 wi::scene::LightComponent::RECTANGLE;
             lightRange_.SetEnabled(!directional);
-            lightOuterCone_.SetVisible(spot);
-            lightInnerCone_.SetVisible(spot);
-            lightRadius_.SetVisible(directional || point || spot);
-            lightLength_.SetVisible(point || rectangle);
-            lightHeight_.SetVisible(rectangle);
+            lightOuterCone_.SetVisible(componentExpanded_ && (spot));
+            lightInnerCone_.SetVisible(componentExpanded_ && (spot));
+            lightRadius_.SetVisible(componentExpanded_ && (directional || point || spot));
+            lightLength_.SetVisible(componentExpanded_ && (point || rectangle));
+            lightHeight_.SetVisible(componentExpanded_ && (rectangle));
             lightVolumetricBoost_.SetEnabled(state.volumetrics);
         }
 
@@ -6947,7 +7088,7 @@ namespace renegade::studio
             if (!hasLight)
             {
                 SetInspectorHeading(terrainWorkspaceActive_
-                    ? "TERRAIN // CREATE OR EDIT LANDSCAPE"
+                    ? "Terrain"
                     : "TRANSFORM // SELECT AN ENTITY");
             }
             translationX_.SetValue(0.0f);
@@ -9161,26 +9302,23 @@ void StudioRenderPath::QueueSelectedRiverFlow(const int operation, const float r
     });
 }
 
-void StudioRenderPath::QueueSelectedRiverLayer(const bool enabled, const bool mountainFit)
+void StudioRenderPath::QueueSelectedRiverLayer(const bool enabled, const bool mountainFit, const float suggestedBank)
 {
     if (!session_ || testLevelRuntime_.IsActive() || projectHubVisible_ ||
         environmentWorkspaceActive_ || renderWorkspaceActive_) return;
     auto& scene=session_->Scenes().GetScene();
-    auto river=session_->Selection().SelectedEntity();
-    if (!scene.splines.Contains(river))
-        for (std::size_t i=0;i<scene.splines.GetCount();++i)
-            if (scene.Entity_IsDescendant(river,scene.splines.GetEntity(i)))
-            { river=scene.splines.GetEntity(i);break; }
-    const auto* water=scene.materials.GetComponent(river);
-    if (!scene.splines.Contains(river) || !water || water->shaderType !=
-        wi::scene::MaterialComponent::SHADERTYPE_WATER || scene.terrains.GetCount()!=1)
+    const auto river=InspectorRiver(scene,session_->Selection().SelectedEntity());
+    if (river==wi::ecs::INVALID_ENTITY || scene.terrains.GetCount()!=1)
     {
         studioChrome_.SetStatusText("CHANNEL // Select a river or one of its points; one terrain is required");
         return;
     }
     const auto terrainID=scene.terrains.GetEntity(0);
     const auto revision=session_->Scenes().Revision();
-    const float depth=terrainRiverCarveDepthValue_,bank=terrainRiverCarveBankValue_;
+    if (suggestedBank > 0 && (river != terrainRiverInspectorEntity_ ||
+        terrainID != terrainRiverInspectorTerrain_)) return;
+    const float depth=terrainRiverCarveDepthValue_;
+    const float bank=suggestedBank > 0 ? suggestedBank : terrainRiverCarveBankValue_;
     wi::eventhandler::Subscribe_Once(wi::eventhandler::EVENT_THREAD_SAFE_POINT,
         [this,river,terrainID,revision,depth,bank,enabled,mountainFit](std::uint64_t)
     {
@@ -9228,6 +9366,7 @@ void StudioRenderPath::QueueSelectedRiverLayer(const bool enabled, const bool mo
             return;
         }
         terrainRiverStatus_.SetText(enabled ? "CHANNEL // LINKED // UNDO READY" : "CHANNEL // REMOVED // UNDO READY");
+        QueueInspectorRefresh();
         RefreshStatus();
         studioChrome_.SetStatusText(enabled
             ? "CHANNEL LINKED // Move spline points to reshape it; manual sculpting preserves the base"
@@ -10307,11 +10446,11 @@ bool StudioRenderPath::HandleCameraSceneIcons(
                         std::chrono::milliseconds>(
                             std::chrono::steady_clock::now() - finishStarted);
                     terrainStrokeDiagnostic_.SetText(
-                        "LAST STROKE // " +
+                        "Last stroke    " +
                         std::to_string(affectedChunks) +
-                        " TILES // " +
+                        " tiles    /    " +
                         std::to_string(elapsed.count()) +
-                        " MS");
+                        " ms");
                     RefreshStatus();
                 }
                 return;
@@ -13005,7 +13144,7 @@ bool StudioRenderPath::HandleCameraSceneIcons(
         for (const auto& choice:weapons::WorkspaceChoices(project.rootPath))
             weaponWorkspaceOptions_.AddItem(choice.second,choice.first);
         weaponWorkspaceOptions_.SetSelectedWithoutCallback(0);
-        weaponWorkspacePanel_.SetPos({std::max(4.f,(GetLogicalWidth()-470)*.5f),std::max(40.f,(GetLogicalHeight()-160)*.5f)});
+        weaponWorkspacePanel_.SetPos({std::max(4.f,(GetLogicalWidth()-570)*.5f),std::max(40.f,(GetLogicalHeight()-160)*.5f)});
         weaponWorkspacePanel_.SetVisible(true);
         weaponWorkspacePanel_.SetMinimized(false);
     }

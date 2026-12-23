@@ -80,7 +80,9 @@ require_text(global_source "RemoveAttachment" "GLOBAL SCRIPT removal")
 
 require_text(registry_source "RegisterS4DGlobalScriptInspector" "shared Inspector registration")
 require_text(registry_source "PrepareS4DGlobalScriptInspector" "stale GLOBAL widget reset")
-require_text(registry_source "S4DGlobalScriptSectionId" "shared disclosure policy")
+require_text(registry_source "inspectorSectionRegistry_.SetAllExpanded(expanded)" "shared disclosure policy")
+require_text(global_source "ToggleExpanded(S4DGlobalScriptSectionId)" "independent global script disclosure")
+forbid_text(global_source "registry_->SetExpanded(" "global script must not close unrelated sections")
 
 # S3 already consumes Level attachments in deterministic runtime order. S4D
 # must close authoring without introducing a second execution path.
